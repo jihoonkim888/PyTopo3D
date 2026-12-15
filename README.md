@@ -16,8 +16,10 @@ It is intended for research, teaching and early design exploration.
 Read the [scope, equations and limitations](docs/verification/scope.md),
 [verification protocol](docs/verification/plan.md) and
 [measured results](docs/verification/results.md).
-For changes since the published 0.3.1 package, see the
-[migration guide](docs/verification/migration.md).
+For 0.4.0, see the [migration guide](docs/verification/migration.md).
+**Replication note.** In the official 30 × 10 × 2 Top3d example, 12% of
+cells differed by more than 0.05 at convergence and compliance was 0.92%
+higher. See the [comparison script, measurements and OC diagnosis](docs/verification/top3d.md).
 
 ### Rechecking results from earlier versions
 
@@ -60,8 +62,10 @@ can require more memory. Grids with equal Y and Z counts retain the same filter.
   - [Roadmap](#roadmap)
     - [Version 0.2.0 (Performance \& Coordinate Fix) — released](#version-020-performance--coordinate-fix--released)
     - [Version 0.3.0 (Force-direction Fix) — released](#version-030-force-direction-fix--released)
-    - [Version 0.4.0 (Core Functionality \& Interface)](#version-040-core-functionality--interface)
-    - [Version 0.5.0 (Pre-release Stabilization)](#version-050-pre-release-stabilization)
+    - [Version 0.4.0 (Numerical verification)](#version-040-numerical-verification)
+    - [Version 0.5.0 (Optimization)](#version-050-optimization)
+    - [Version 0.6.0 (Problem definition)](#version-060-problem-definition)
+    - [Version 0.7.0 (Interfaces)](#version-070-interfaces)
     - [Version 1.0.0 (Stable Release)](#version-100-stable-release)
 
 ## Overview
@@ -470,17 +474,26 @@ Below is the roadmap for future releases of PyTopo3D:
 ### Version 0.3.0 (Force-direction Fix) — released
 - ✅ **`force_field` x/y transpose fix**: `Fx` and `Fy` now act along the correct axes (a regression where `Fx` acted along the `y` axis); see [CHANGELOG](CHANGELOG.md). Breaking only for `force_field` loads carrying distinct `Fx`/`Fy`; default `-z` loads and the golden master are unchanged.
 
-### Version 0.4.0 (Core Functionality & Interface)
+### Version 0.4.0 (Numerical verification)
 
-Proposed features remain conditional on numerical verification. No release date is implied.
-- **Interactive GUI**: Basic graphical user interface for parameter configuration and visualization (replacing the current `matplotlib`-based visualization which slows down with high voxel counts)
-- **Optimization for Mass Minimization** — minimize mass/volume under a performance (compliance) constraint
-- **Improved Convergence Methods** *(conditional)* — penalty continuation / projection, brought in alongside mass minimization only where an observed need (residual gray regions, poor local minima) justifies them, rather than as a standalone change
+- Shared CPU/GPU evaluator and masked derivatives.
+- Independent FEM checks, solver diagnostics, reproducible CLI records and corrected mesh coordinates.
+- [Verification results and limitations](docs/verification/top3d.md).
 
-### Version 0.5.0 (Pre-release Stabilization)
-- **API Stabilization**: Finalize API design for 1.0 release
-- **Comprehensive Testing**: Extensive test suite for all components (probably with `pytest`). *An initial `pytest` suite (CPU core + packaging guards) and GitHub Actions CI landed early, in 0.1.1.*
-- **Performance Benchmarking**: Establish baseline performance metrics
+The following milestones are proposals. No release dates are committed.
+
+### Version 0.5.0 (Optimization)
+
+- Evaluate MMA and mass minimization under a compliance constraint.
+- Evaluate continuation and projection where benchmark results justify them.
+
+### Version 0.6.0 (Problem definition)
+
+- Investigate multiple load cases, passive solid regions and more flexible boundary conditions.
+
+### Version 0.7.0 (Interfaces)
+
+- Consider a GUI, progress callbacks and visualization improvements.
 
 ### Version 1.0.0 (Stable Release)
 - **Production-ready SIMP Implementation**: Stable, well-tested implementation of all core topology optimization features

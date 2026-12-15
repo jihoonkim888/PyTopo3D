@@ -61,6 +61,6 @@ engineering certification.
 
 No multiple independent load cases, unstructured meshes, nonlinear or dynamic
 analysis, stress/buckling constraints, multiphysics, multi-material designs
-or manufacturing constraints. GUI, web integration, mass minimization, MMA,
+or manufacturing constraints. See the [known Top3d shape difference](top3d.md). GUI, web integration, mass minimization, MMA,
 projection, continuation and callbacks are future decisions. A prototype
 or roadmap entry does not imply support.

@@ -35,22 +35,6 @@ def test_filter_matches_direct_distances(grid, rmin):
     np.testing.assert_allclose(Hs, expected.sum(axis=1), rtol=0, atol=ATOL)
 
 
-def test_filter_notice_is_targeted_and_emitted_once(monkeypatch):
-    import warnings
-    from pytopo3d.utils import filter as filters
-
-    monkeypatch.setattr(filters, "_FILTER_WARNED", False)
-    with warnings.catch_warnings(record=True) as notices:
-        warnings.simplefilter("always")
-        build_filter(5, 3, 3, 3.0)
-        build_filter(5, 3, 2, 1.0)
-        assert not notices
-        build_filter(5, 3, 2, 3.0)
-        build_filter(5, 2, 3, 3.0)
-        assert len(notices) == 1
-        assert "corrected the density filter" in str(notices[0].message)
-
-
 def test_asymmetric_mask_excludes_obstacles():
     from pytopo3d.core.optimizer import top3d
     from tests.cases import ASYMMETRIC_CASE

@@ -6,6 +6,7 @@ from numbers import Integral, Real
 from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
+from pytopo3d.utils.release_notice import warn_040_once
 import scipy.sparse as sp
 
 
@@ -119,6 +120,7 @@ def top3d(
     if peak < np.sqrt(limits.tiny) or peak > np.sqrt(limits.max):
         raise ValueError("Squared force is outside normal float64 range, rescale the load")
 
+    warn_040_once()
     gpu = HAS_CUPY and use_gpu
     if use_gpu and not gpu:
         logger.warning("GPU requested but CuPy is unavailable, falling back to CPU")

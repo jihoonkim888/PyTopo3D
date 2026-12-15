@@ -1,6 +1,7 @@
-# Moving from 0.3.1 to the reviewed source tree
+# Moving from 0.3.1 to 0.4.0
 
-These changes are in the source tree. No new package version is implied.
+See the [external comparison](top3d.md) for a documented difference in the
+final topology on the official 30 × 10 × 2 Top3d example.
 Keep the old package, input files and results when comparing historical runs.
 Use a new results directory for each version.
 

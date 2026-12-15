@@ -1,9 +1,9 @@
 # Numerical review and measured results
 
-Reviewed 2026-12-15 against v0.3.1 (9c405bb). See the
+Reviewed 2026-12-15 against v0.3.1 (9c405bb). For the 2026-12-16 release checks, see the [external comparison and known 12% shape discrepancy](top3d.md). See the
 [contract](scope.md), [predefined acceptance checks](plan.md) and
 [migration guide](migration.md). This is a local verification record for
-the reviewed changes. Published wheels have not been replaced.
+the reviewed changes. The measurements below describe the pre-release review.
 
 ## What the original tests missed
 
@@ -111,7 +111,8 @@ load, a cylinder and 20% volume. This tree filters physical density and
 differentiates that map. Its default load covers an edge. The public
 element force input also spreads a load over eight nodes. The paper's
 example lacks a complete numerical fixture. No exact replication of its
-figures, timings or a MATLAB run is claimed. The independent dense
+figures, timings or a MATLAB runtime is claimed. A subsequent [GNU Octave
+run](top3d.md) compares against the authors’ MATLAB source. The independent dense
 implementation above supplies the numerical comparison.
 
 Before a release, repeat the solver matrix for the candidate wheel, inspect

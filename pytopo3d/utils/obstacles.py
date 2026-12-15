@@ -7,6 +7,7 @@ obstacle configuration files.
 
 import json
 import numpy as np
+from pytopo3d.utils.release_notice import warn_040_once
 from typing import Dict, Tuple
 
 
@@ -103,6 +104,7 @@ def parse_obstacle_config_file(config_file: str, shape: Tuple[int, int, int]) ->
     np.ndarray
         Combined boolean mask with True values where any obstacle is located.
     """
+    warn_040_once()
     with open(config_file, "r") as f:
         config = json.load(f)
 

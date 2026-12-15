@@ -4,7 +4,6 @@ Filter utilities for 3D topology optimization.
 This module contains functions for building spatial density filters.
 """
 
-import warnings
 from typing import Tuple, Union
 
 import numpy as np
@@ -19,23 +18,6 @@ try:
     HAS_CUPY = True
 except ImportError:
     HAS_CUPY = False
-
-
-# Remove this transitional notice in the release after 0.3.1.
-_FILTER_WARNED = False
-
-
-def _warn_filter_change_once():
-    global _FILTER_WARNED
-    if not _FILTER_WARNED:
-        warnings.warn(
-            "PyTopo3D 0.3.1 corrected the density filter for unequal Y and Z counts. "
-            "Results may differ from 0.1.0–0.3.0. Recheck earlier designs. "
-            "See CHANGELOG.md (#35).",
-            UserWarning,
-            stacklevel=3,
-        )
-        _FILTER_WARNED = True
 
 
 def build_filter(nelx: int, nely: int, nelz: int, rmin: float) -> Tuple[sp.csr_matrix, np.ndarray]:
@@ -56,8 +38,6 @@ def build_filter(nelx: int, nely: int, nelz: int, rmin: float) -> Tuple[sp.csr_m
     """
     if not np.isfinite(rmin) or rmin <= 0:
         raise ValueError("rmin must be finite and positive")
-    if nely != nelz and rmin > 1.0:
-        _warn_filter_change_once()
 
     # Rows use the same y-fastest order as x.ravel(order="F").
     centers = np.indices((nelz, nelx, nely)).reshape(3, -1).T

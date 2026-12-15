@@ -19,7 +19,7 @@ Flat layout — the package and its packaging files both live at the repo root:
   - `cli/` — argument parsing (`parser.py`)
   - `preprocessing/` — geometry / design-space loading
   - `runners/` — experiment setup / orchestration (`experiment.py`, the path `main.py` actually uses)
-  - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `axis_convention`, results manager, logger
+  - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `release_notice`, results manager, logger
   - `visualization/` — 3D display and animation generation
 - `main.py` — the **only working, maintained entry point** (`python main.py ...`)
 - `tests/` — pytest suite (CPU); `tests/gpu/` holds the manual GPU parity tests

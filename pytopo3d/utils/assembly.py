@@ -9,8 +9,6 @@ from typing import Optional, Tuple
 
 import numpy as np
 
-from pytopo3d.utils.axis_convention import warn_force_xy_change_once
-
 
 def build_force_vector(
     nelx: int,
@@ -75,11 +73,6 @@ def build_force_vector(
                 f"force_field has shape {force_field.shape}, "
                 f"but expected {expected_shape}"
             )
-
-        # The x/y force-direction transpose was fixed in 0.3.0; warn once if this load
-        # carries Fx or Fy components (whose behaviour changed). Fz-only loads are unaffected.
-        if np.any(force_field[..., 0]) or np.any(force_field[..., 1]):
-            warn_force_xy_change_once()
 
         # Iterate through each element and distribute its force to its 8 nodes
         for elz in range(nelz):
