@@ -1,0 +1,83 @@
+# Moving from 0.3.1 to the reviewed source tree
+
+These changes are in the source tree. No new package version is implied.
+Keep the old package, input files and results when comparing historical runs.
+Use a new results directory for each version.
+
+## Which designs should be rerun?
+
+1. Recheck **GPU** runs, especially near boundaries. Both sensitivities now
+   use the transpose of the normalized density operator (#32).
+2. Recheck **obstacles and STL cutouts** on either backend. The volume
+   derivative excludes masked physical cells (#31). This also fixes
+   compliance derivatives for p = 1 at masked cells. JSON obstacles use
+   cell centres instead of truncating coordinates and radii. Compare the
+   masks before comparing designs. To isolate the solver change, pass the
+   same saved boolean mask to both API versions.
+3. Recheck earlier **history** analyses. Older records paired a new design
+   with the preceding compliance and put zero in the first frame. Recompute
+   compliance from each density or regenerate the history.
+4. All designs can move slightly. The self-distance of each filter entry
+   is now zero. The OC multiplier search scales with the gradient, uses the
+   feasible side of the bracket and evaluates physical volume via its exact
+   linear derivative. An inactive volume constraint can leave unused material.
+   Compare objectives, volume and change as well as density fields.
+
+## Python API
+
+The positional signature and default density-only return are preserved.
+Use this small example to record the actual solver and stop condition.
+
+```python
+from pytopo3d.core.optimizer import OptimizationError, top3d
+
+try:
+    rho, info = top3d(12, 8, 6, .3, 3., 3., .5, return_info=True)
+except OptimizationError as error:
+    print(error.history["iterations"])
+    raise
+
+print(info["solver"], info["stop_reason"], info["compliance"])
+```
+
+* Use `return_info=True` for a summary or `save_history=True` for a summary
+  plus all requested snapshots. Both perform one final evaluation. State 0
+  represents the initial design. A final off-cadence frame is included once.
+  The summary names `converged` (maximum design change <= tolx) or `maxloop`.
+  Neither is a proof of optimality. On numerical failure, catch
+  `OptimizationError` for the last saved snapshots, if requested.
+* Use positive integral grid sizes, maxloop and history frequency, finite
+  0 < volfrac <= 1, penal >= 1, rmin > 0, tolx >= 0 and 0 <= disp_thres <= 1.
+  Radii at most 1 implement identity filtering. Use ordinary float64 force
+  scales for which stiffness, displacement and squared work are representable.
+* Use boolean masks shaped (nely, nelx, nelz). Inspect integer masks before
+  casting. Use None for the default clamp. Empty explicit supports, empty
+  designs, zero effective loads and loads on excluded elements now raise.
+  Every loaded node and at least one supported node must touch designable
+  material. This local check cannot certify connectivity or stability.
+  Arbitrary STL domains may require custom loads and supports via Python.
+* Low-level OC callers must pass the exact unguarded derivative of the
+  **total** physical volume, zero on obstacles. Do not add a division offset.
+  A CuPy installation without a GPU solver now fails explicitly. If CuPy is
+  absent, top3d retains its logged CPU fallback. Check the reported solver.
+
+## CLI and geometry
+
+* A repeated experiment name now gets a numeric suffix. Read the actual
+  path printed by the CLI. Pass a plain .npy filename to --output.
+  config.json records effective dimensions, options and dependency versions.
+  metrics.json records solver, stop reason, final compliance and volume.
+  An explicitly requested export or animation failure gives nonzero exit.
+* Use a JSON object with an obstacles list. Centres use fractions of each
+  extent in x,y,z order. Shapes include cells whose centres lie on or inside
+  the boundary. An obstacle covering no cells raises an error. An empty
+  list is valid. Save masks if subsequent comparisons require exact geometry.
+* Regular STL export uses unit grid coordinates, cell centre i + 0.5 and
+  outward winding. Smoothing can shrink features. Use --no-smooth-stl for
+  comparison. Upscaling uses linear interpolation between samples. STL
+  import does not preserve CAD units, origin or an inverse transform.
+  Inversion only complements the voxelized bounding box.
+* TPMS is an illustrative gyroid and shell construction. Its threshold and
+  thickness mapping can turn low densities into solid features. It has
+  **no volume or stiffness equivalence guarantee**. Check the exported
+  geometry separately before using it for downstream work.

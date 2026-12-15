@@ -9,8 +9,7 @@ import pytest
 
 from pytopo3d.utils.filter import build_filter
 
-# build_filter uses sqrt(DIST_EPSILON) = 1e-6, not 0, as an element's distance to itself.
-ATOL = 1.01e-6
+ATOL = 1e-12
 
 
 def _direct_filter(nelx, nely, nelz, rmin):

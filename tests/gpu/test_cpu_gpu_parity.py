@@ -53,3 +53,49 @@ def test_cpu_gpu_density_parity(nx, ny, nz, radius):
         f"(allowed {MAX_FRAC_DISAGREE:.0%})"
     )
     assert abs(float(cpu.mean()) - float(gpu.mean())) < MEAN_TOL
+
+
+def test_masked_first_step(monkeypatch):
+    """Inspect sensitivities at the actual OC boundary for both backends."""
+    from pytopo3d.core import optimizer
+    from tests.test_independent_fem import CASE
+
+    original = optimizer.optimality_criteria_update
+    snapshots = []
+
+    def capture(x, dc, dv, *args, **kwargs):
+        snapshots.append((isinstance(x, cp.ndarray), cp.asnumpy(dc), cp.asnumpy(dv)))
+        return original(x, dc, dv, *args, **kwargs)
+
+    monkeypatch.setattr(optimizer, "optimality_criteria_update", capture)
+    obstacle = np.zeros((3, 4, 2), bool)
+    obstacle[1, 2, 0] = True
+    case = dict(CASE, obstacle_mask=obstacle, maxloop=1, save_history=True)
+    cpu, hc = top3d(**case)
+    gpu, hg = top3d(**case, use_gpu=True)
+    assert [s[0] for s in snapshots] == [False, True]
+    for a, b in zip(snapshots[0][1:], snapshots[1][1:]):
+        np.testing.assert_allclose(a, b, rtol=1e-4, atol=1e-6)
+    np.testing.assert_allclose(cpu, gpu, rtol=0, atol=.002)
+    np.testing.assert_allclose(hc["compliance_history"], hg["compliance_history"],
+                               rtol=1e-4, atol=1e-6)
+
+
+def test_cylinder_to_convergence():
+    """A separate stop-by-tolerance test, independent of the fixed-budget cases."""
+    from pathlib import Path
+    from pytopo3d.utils.obstacles import parse_obstacle_config_file
+
+    config = Path(__file__).resolve().parents[2] / "examples/obstacles_config_cylinder.json"
+    mask = parse_obstacle_config_file(config, (8, 12, 6))
+    case = dict(SMALL_CASE, nely=8, rmin=3., obstacle_mask=mask, maxloop=2000, return_info=True)
+    cpu, a = top3d(**case)
+    gpu, b = top3d(**dict(case, use_gpu=True))
+    assert "CuPy" in b["solver"]
+    for rho, result in ((cpu, a), (gpu, b)):
+        assert result["stop_reason"] == "converged"
+        assert result["change"] <= case["tolx"]
+        assert not rho[mask].any()
+        assert abs(result["volume_fraction"] - case["volfrac"]) < MEAN_TOL
+    assert np.mean(np.abs(cpu-gpu) > VOXEL_DELTA) <= MAX_FRAC_DISAGREE
+    assert a["compliance"] == pytest.approx(b["compliance"], rel=1e-4)

@@ -45,11 +45,19 @@ class ResultsManager:
         self.experiment_name = experiment_name or f"experiment_{timestamp}"
         self.description = description
 
-        # Create the full experiment path
-        self.experiment_dir = os.path.join(base_dir, self.experiment_name)
-
-        # Create directory structure
-        os.makedirs(self.experiment_dir, exist_ok=True)
+        # Reserve the directory atomically, including concurrent same-name runs.
+        name = self.experiment_name
+        if name in (".", "..") or os.path.basename(name) != name:
+            raise ValueError("experiment_name must be a single directory name")
+        suffix = 1
+        while True:
+            self.experiment_dir = os.path.join(base_dir, self.experiment_name)
+            try:
+                os.makedirs(self.experiment_dir)
+                break
+            except FileExistsError:
+                suffix += 1
+                self.experiment_name = f"{name}_{suffix}"
         os.makedirs(os.path.join(self.experiment_dir, "visualizations"), exist_ok=True)
         os.makedirs(os.path.join(self.experiment_dir, "exports"), exist_ok=True)
 

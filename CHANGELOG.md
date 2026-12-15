@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+See the [migration guide](docs/verification/migration.md) before comparing designs.
+
+### Fixed
+
+- Use the same masked filter adjoint for CPU and GPU sensitivity calculations
+  (#31, #32), including compliance for unit SIMP exponent.
+- Correct filter self-distance, scale the OC search to the load and report
+  failed solves. Record density, objective and GIF iteration at the same state.
+- Preserve existing experiment outputs and record effective configuration.
+  Correct JSON obstacle positions, STL grid offsets, winding, TPMS spacing and
+  single-layer support. Smoothing no longer globally rescales the result.
+
+### Changed
+
+- Reject invalid problems, excluded loads and unresolved obstacles. Optional
+  return_info provides solver and stop diagnostics without retaining snapshots.
+- CLI honours --output and --no-smooth-stl and reports failed exports.
+  Repeated run names receive distinct directories.
+
 ## [0.3.1] - 2026-12-15
 
 ### Fixed

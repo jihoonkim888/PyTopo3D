@@ -68,6 +68,8 @@ except ImportError:
 # ──────────────────────────────────────────────────────────────────── API
 def get_solver(use_gpu: bool = False) -> Tuple[Callable, str]:
     """Return (solver_func, solver_name)."""
-    if use_gpu and "gpu" in solvers:
+    if use_gpu:
+        if "gpu" not in solvers:
+            raise RuntimeError("GPU solver unavailable. Check the CuPy sparse linear algebra installation.")
         return solvers["gpu"], solvers["gpu_name"]
     return solvers["cpu"], solvers["cpu_name"]

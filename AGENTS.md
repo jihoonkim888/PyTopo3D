@@ -2,6 +2,8 @@
 
 Guidance for AI coding agents (and human contributors) working in this repository. This is the single source of truth; `CLAUDE.md` just imports it.
 
+Read [memory/MEMORY.md](memory/MEMORY.md) for the current verification record and document index.
+
 ## What this is
 
 PyTopo3D is a 3D structural **topology optimization** framework implementing the **SIMP** (Solid Isotropic Material with Penalization) method in pure Python. It is a port and extension of the MATLAB `top3d` reference, adding obstacle regions, STL import/export, and optional CUDA (CuPy) GPU acceleration.
@@ -55,7 +57,7 @@ pytest          # from the repo root
 - `test_stl_orientation.py` — STL axis-convention round-trip
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
-CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + import to guard the packaging.
+CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging.
 
 ## Conventions and invariants you must respect
 

@@ -122,10 +122,14 @@ def calculate_compliance(xPhys, u, KE, penal) -> float:
     Returns:
         Compliance value
     """
-    # This is a placeholder for the actual compliance calculation
-    # In a real implementation, this would compute the compliance
-    # based on the physical design and displacement
-    return 0.0  # TODO: Replace with actual calculation
+    from pytopo3d.core.compliance import element_compliance
+    from pytopo3d.utils.assembly import build_edof
+
+    ny, nx, nz = xPhys.shape
+    edof, _, _ = build_edof(nx, ny, nz)
+    energy = element_compliance(u, edof, KE)
+    modulus = 1e-9 + (1 - 1e-9) * xPhys.ravel(order="F")**penal
+    return float(modulus @ energy)
 
 
 def summarize_optimization_results(metrics: Dict[str, Any]) -> str:

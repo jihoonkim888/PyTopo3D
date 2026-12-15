@@ -1,46 +1,33 @@
-"""
-Main optimizer for 3-D topology optimization – fixed CSR scatter version
-(24 April 2025).
-
-Changes relative to the previous refactor
------------------------------------------
-* Keep the 576 × nele COO coordinates (with duplicates) **and** build a
-  mapping `dup2uniq` → CSR.data so we can scatter-add each iteration.
-* Still reuse the CSR structure – no allocation inside the loop.
-* Compatible with the CG + Jacobi GPU solver provided in solver.py.
-"""
+"""3D SIMP optimization with a shared CPU/GPU physics and OC loop."""
 
 from __future__ import annotations
 
-import time
+from numbers import Integral, Real
 from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
 import scipy.sparse as sp
-import matplotlib.pyplot as plt
 
-from pytopo3d.core.compliance import element_compliance
+
 from pytopo3d.core.evaluator import ComplianceEvaluator
-from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports
+from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
 from pytopo3d.utils.filter import HAS_CUPY, apply_filter, build_filter
 from pytopo3d.utils.logger import get_logger
 from pytopo3d.utils.oc_update import optimality_criteria_update
 from pytopo3d.utils.solver import get_solver
 from pytopo3d.utils.stiffness import lk_H8
-from pytopo3d.visualization.display import display_3D
 
 logger = get_logger(__name__)
 
 if HAS_CUPY:
     import cupy as cp
     import cupyx.scipy.sparse as cusp
-    logger.info("CuPy is available for GPU acceleration")
 
 
 # ──────────────────────────────────────────────────────────────────────────
 def _make_scatter_map(i_full, j_full, ndof):
     """Memory– and speed-optimised scatter map builder."""
-    linear = i_full.astype(np.int64) * ndof + j_full        # 1-D key
+    linear = i_full.astype(np.int64) * ndof + j_full  # 1-D key
     uniq_lin, dup2uniq = np.unique(linear, return_inverse=True)
     i_uniq = uniq_lin // ndof
     j_uniq = uniq_lin % ndof
@@ -48,6 +35,14 @@ def _make_scatter_map(i_full, j_full, ndof):
 
 
 # ──────────────────────────────────────────────────────────────────────────
+class OptimizationError(RuntimeError):
+    """Numerical failure with the last valid saved snapshots, if requested."""
+
+    def __init__(self, cause, step, history):
+        super().__init__(f"Optimization failed at state {step}: {cause}")
+        self.history = dict(history, stop_reason="failed", iterations=step)
+
+
 def top3d(
     nelx: int,
     nely: int,
@@ -64,216 +59,153 @@ def top3d(
     save_history: bool = False,
     history_frequency: int = 10,
     use_gpu: bool = False,
+    *,
+    return_info: bool = False,
 ) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
-    # ─────────────────────── setup
-    gpu = HAS_CUPY and use_gpu
-    if use_gpu and not HAS_CUPY:
-        logger.warning("GPU requested, but CuPy not found – falling back to CPU.")
-    elif gpu:
-        logger.info("Using GPU acceleration with CuPy.")
+    """Solve a single load case, returning physical density indexed [y, x, z].
 
-    E0, Emin, nu = 1.0, 1e-9, 0.3
-    nele = nelx * nely * nelz
+    With return_info or save_history, also return a dict with stop_reason,
+    iterations, change, solver, volume_fraction and compliance. Only
+    save_history retains density snapshots. See docs/verification/scope.md.
+    """
+    for name, value in dict(
+        nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency
+    ).items():
+        if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
+    for name, value in dict(
+        volfrac=volfrac, penal=penal, rmin=rmin, tolx=tolx, disp_thres=disp_thres
+    ).items():
+        if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
+            raise ValueError(f"{name} must be a finite real number")
+    if not 0 < volfrac <= 1 or penal < 1 or rmin <= 0:
+        raise ValueError("Require 0 < volfrac <= 1, penal >= 1 and rmin > 0")
+    if tolx < 0 or not 0 <= disp_thres <= 1:
+        raise ValueError("Require tolx >= 0 and 0 <= disp_thres <= 1")
+
+    shape = (nely, nelx, nelz)
+    for name, mask in (("obstacle_mask", obstacle_mask), ("support_mask", support_mask)):
+        if mask is not None and (
+            not isinstance(mask, np.ndarray) or mask.dtype != bool or mask.shape != shape
+        ):
+            raise ValueError(f"{name} must be a boolean array of shape {shape}")
+    if obstacle_mask is None:
+        obstacle_mask = np.zeros(shape, dtype=bool)
+    design_nele = int(np.count_nonzero(~obstacle_mask))
+    if not design_nele:
+        raise ValueError("No designable elements remain")
+    if force_field is not None:
+        force_field = np.asarray(force_field)
+        if force_field.dtype.kind not in "fiu" or not np.isfinite(force_field).all():
+            raise ValueError("force_field must contain finite real forces")
+
     ndof = 3 * (nelx + 1) * (nely + 1) * (nelz + 1)
-
-    obstacle_mask = (
-        np.zeros((nely, nelx, nelz), dtype=bool)
-        if obstacle_mask is None
-        else obstacle_mask
-    )
-    design_nele = nele - obstacle_mask.sum()
-    logger.debug(f"design elements: {design_nele}/{nele}")
-
-    # History dict
-    history = (
-        {"density_history": [], "iteration_history": [], "compliance_history": []}
-        if save_history
-        else None
-    )
-
-    # Force / supports
     F = build_force_vector(nelx, nely, nelz, ndof, force_field)
-    freedofs0, _ = build_supports(nelx, nely, nelz, ndof, support_mask)
+    free, fixed = build_supports(nelx, nely, nelz, ndof, support_mask)
+    if not free.size or not np.any(F[free]):
+        raise ValueError("At least one free degree of freedom must have a nonzero load")
 
-    # Element stiffness
-    KE = lk_H8(nu)
-    edofMat, iK, jK = build_edof(nelx, nely, nelz)
-    iK0, jK0 = iK - 1, jK - 1
+    if obstacle_mask.any():
+        if force_field is not None and np.any(force_field[obstacle_mask]):
+            raise ValueError("force_field applies loads to excluded cells")
+        available = incident_nodes(~obstacle_mask).ravel(order="F")
+        if not available[fixed // 3].any():
+            raise ValueError("No fixed node touches the designable region")
+        if not available[np.flatnonzero(F) // 3].all():
+            raise ValueError("Every loaded node must touch the designable region")
 
-    # Solver
-    solver_func, solver_name = get_solver(use_gpu)
-    logger.info(f"Linear solver: {solver_name}")
+    peak = np.max(np.abs(F[free]))
+    limits = np.finfo(float)
+    if peak < np.sqrt(limits.tiny) or peak > np.sqrt(limits.max):
+        raise ValueError("Squared force is outside normal float64 range, rescale the load")
 
-    # GPU transfers
-    if gpu:
-        KE_gpu = cp.asarray(KE)
-        iK0_gpu, jK0_gpu = cp.asarray(iK0), cp.asarray(jK0)
-        F_gpu = cp.asarray(F)
-        freedofs0_gpu = cp.asarray(freedofs0)
-        obstacle_gpu = cp.asarray(obstacle_mask)
-        U_gpu = cp.zeros(ndof)
-
-    # Filter
+    gpu = HAS_CUPY and use_gpu
+    if use_gpu and not gpu:
+        logger.warning("GPU requested but CuPy is unavailable, falling back to CPU")
+    solver, solver_name = get_solver(gpu)
+    xp = cp if gpu else np
+    logger.info("Linear solver: %s", solver_name)
     H, Hs = build_filter(nelx, nely, nelz, rmin)
+    edof, rows, cols = build_edof(nelx, nely, nelz)
+    i, j, scatter = _make_scatter_map(rows - 1, cols - 1, ndof)
+    del rows, cols
+    K = sp.csr_matrix((np.zeros(i.size), (i, j)), shape=(ndof, ndof))
+    del i, j
     if gpu:
-        H_gpu = cusp.csr_matrix(
-            (cp.asarray(H.data), cp.asarray(H.indices), cp.asarray(H.indptr)),
-            shape=H.shape,
-        )
-        Hs_gpu = cp.asarray(Hs)
-
-    # Initial design
-    if gpu:
-        x_gpu = cp.full((nely, nelx, nelz), volfrac)
-        x_gpu[obstacle_gpu] = 0.0
-        xPhys_gpu = apply_filter(H_gpu, x_gpu, Hs_gpu, x_gpu.shape, use_gpu=True)
-        xPhys_gpu[obstacle_gpu] = 0.0
-    else:
-        x = np.full((nely, nelx, nelz), volfrac)
-        x[obstacle_mask] = 0.0
-        xPhys = (H * x.ravel(order="F") / Hs).reshape((nely, nelx, nelz), order="F")
-        xPhys[obstacle_mask] = 0.0
-
-    # ─────────────────────── sparsity pattern + scatter map
-    logger.debug("Building global stiffness pattern & scatter map")
-    i_unique, j_unique, dup2uniq = _make_scatter_map(iK0, jK0, ndof)
-
-    if gpu:
-        dup2uniq_gpu = cp.asarray(dup2uniq)
-        K_gpu = cusp.csr_matrix(
-            (cp.zeros(len(i_unique)), (cp.asarray(i_unique), cp.asarray(j_unique))),
-            shape=(ndof, ndof),
-        )
-    else:
-        K = sp.csr_matrix((np.zeros(len(i_unique)), (i_unique, j_unique)), shape=(ndof, ndof))
-        # Physics evaluator (the swappable seam): assembles K(xPhys), solves, and returns
-        # (c, dc, dv). The CPU loop below calls it; the GPU branch keeps its own inline
-        # physics for now. Returns the clean dv (no OC +1e-9 guard) — added at the OC call.
-        cpu_evaluator = ComplianceEvaluator(
-            KE=KE,
-            dup2uniq=dup2uniq,
-            K=K,
-            freedofs0=freedofs0,
-            F=F,
-            ndof=ndof,
-            solver_func=solver_func,
-            edofMat=edofMat,
-            shape=(nely, nelx, nelz),
-            H=H,
-            Hs=Hs,
-            obstacle_mask=obstacle_mask,
-            E0=E0,
-            Emin=Emin,
-        )
-
-    # ─────────────────────── main loop
-    loop, change, c_prev = 0, 1.0, np.inf
+        K, H = cusp.csr_matrix(K), cusp.csr_matrix(H)
+    Hs = xp.asarray(Hs)
+    mask = xp.asarray(obstacle_mask)
+    ev = ComplianceEvaluator(
+        KE=xp.asarray(lk_H8(0.3)),
+        dup2uniq=xp.asarray(scatter),
+        K=K,
+        freedofs0=xp.asarray(free),
+        F=xp.asarray(F),
+        ndof=ndof,
+        solver_func=solver,
+        edofMat=xp.asarray(edof),
+        shape=shape,
+        H=H,
+        Hs=Hs,
+        obstacle_mask=mask,
+        xp=xp,
+    )
+    del scatter, edof
+    x = xp.full(shape, float(volfrac))
+    x[mask] = 0.0
+    history = {}
     if save_history:
-        # Cap the interval at 500 so even long runs save frames, while still honouring
-        # a smaller requested frequency. `max(...)` here forced a *minimum* interval of
-        # 500, so any run converging in <500 iterations saved only the first and last
-        # frame (issue #8: "GIF animation limited to 2 frames").
-        history_frequency = min(history_frequency, 500)
-        if gpu:
-            history["density_history"].append(cp.asnumpy(xPhys_gpu))
-        else:
-            history["density_history"].append(xPhys.copy())
-        history["iteration_history"].append(0)
-        history["compliance_history"].append(0.0)
+        history.update(density_history=[], iteration_history=[], compliance_history=[])
 
-    while change > tolx and loop < maxloop:
-        loop += 1
-        t0 = time.time()
+    def physical(design):
+        rho = apply_filter(H, design, Hs, shape, use_gpu=gpu)
+        rho[mask] = 0.0
+        return rho
 
-        # ================================================= GPU
-        if gpu:
-            # Element-wise stiffness coefficients
-            stiff_gpu = Emin + (xPhys_gpu.ravel(order="F") ** penal) * (E0 - Emin)
-            elem_vals_gpu = cp.kron(stiff_gpu, KE_gpu.ravel())  # 576×nele
-
-            # Scatter-add into CSR.data
-            K_gpu.data.fill(0.0)
-            cp.add.at(K_gpu.data, dup2uniq_gpu, elem_vals_gpu)
-
-            # Solve
-            Kff_gpu = K_gpu[freedofs0_gpu, :][:, freedofs0_gpu]
-            Uf_gpu = solver_func(Kff_gpu, F_gpu[freedofs0_gpu])
-            U_gpu.fill(0)
-            U_gpu[freedofs0_gpu] = Uf_gpu
-
-            # Compliance & sensitivities
-            ce_flat_gpu = element_compliance(U_gpu, cp.asarray(edofMat), KE_gpu)
-            ce_gpu = ce_flat_gpu.reshape(nely, nelx, nelz, order="F")
-            c = cp.sum((Emin + xPhys_gpu ** penal * (E0 - Emin)) * ce_gpu).item()
-
-            dc_gpu = -penal * (E0 - Emin) * xPhys_gpu ** (penal - 1) * ce_gpu
-            dv_gpu = cp.ones_like(xPhys_gpu)
-
-            dc_gpu = apply_filter(H_gpu, dc_gpu, Hs_gpu, xPhys_gpu.shape, use_gpu=True)
-            dv_gpu = apply_filter(H_gpu, dv_gpu, Hs_gpu, xPhys_gpu.shape, use_gpu=True)
-            dc_gpu[obstacle_gpu] = dv_gpu[obstacle_gpu] = 0.0
-            dv_gpu += 1e-9
-
-            xnew_gpu, change = optimality_criteria_update(
-                x_gpu,
-                dc_gpu,
-                dv_gpu,
-                volfrac,
-                H_gpu,
-                Hs_gpu,
-                nele,
-                obstacle_gpu,
-                design_nele,
-                use_gpu=True,
-            )
-            xnew_gpu[obstacle_gpu] = 0.0
-            xPhys_gpu = apply_filter(H_gpu, xnew_gpu, Hs_gpu, xnew_gpu.shape, use_gpu=True)
-            xPhys_gpu[obstacle_gpu] = 0.0
-            x_gpu = xnew_gpu
-            current_vol = cp.mean(xPhys_gpu[~obstacle_gpu]).item()
-
-        # ================================================= CPU
-        else:
-            c, dc, dv = cpu_evaluator.evaluate(xPhys, penal)
-            dv += 1e-9  # OC divides by dv (oc_update); MMA/NLopt would use the clean dv
-
-            xnew, change = optimality_criteria_update(
+    rho = physical(x)
+    change = float("inf")
+    try:
+        for step in range(maxloop + 1):
+            done = change <= tolx or step == maxloop
+            if done and not (save_history or return_info):
+                break
+            c, dc, dv = ev.evaluate(rho, penal)
+            volume = float(rho.sum()) / design_nele
+            logger.info("State %d: Obj=%.8g, Vol=%.6f", step, c, volume)
+            if save_history and (done or step % history_frequency == 0):
+                history["density_history"].append(cp.asnumpy(rho) if gpu else rho.copy())
+                history["iteration_history"].append(step)
+                history["compliance_history"].append(c)
+            if done:
+                break
+            x, change = optimality_criteria_update(
                 x,
                 dc,
                 dv,
                 volfrac,
                 H,
                 Hs,
-                nele,
-                obstacle_mask,
+                x.size,
+                mask,
                 design_nele,
-                use_gpu=False,
+                use_gpu=gpu,
             )
-            xnew[obstacle_mask] = 0.0
-            xPhys = (H * xnew.ravel(order="F") / Hs).reshape((nely, nelx, nelz), order="F")
-            xPhys[obstacle_mask] = 0.0
-            x = xnew
-            current_vol = xPhys[~obstacle_mask].mean()
+            rho = physical(x)
 
-        # ------------------------------------------------ logging / history
-        c_delta, c_prev = c - c_prev, c
-        iter_t = time.time() - t0
+    except (RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
+        raise OptimizationError(exc, step, history) from exc
 
-        if save_history and (loop % history_frequency == 0 or change <= tolx):
-            history["density_history"].append(
-                cp.asnumpy(xPhys_gpu) if gpu else xPhys.copy()
-            )
-            history["iteration_history"].append(loop)
-            history["compliance_history"].append(c)
-
-        logger.info(
-            f"Iter {loop:4d}: Obj={c:9.4f}, ΔObj={c_delta:9.4f}, "
-            f"Vol={current_vol:6.3f}, change={change:6.3f}, "
-            f"time={iter_t:5.2f}s"
+    reason = "converged" if change <= tolx else "maxloop"
+    logger.info("Stopped at update %d (%s), change=%.6g", step, reason, change)
+    result = cp.asnumpy(rho) if gpu else rho
+    if save_history or return_info:
+        history.update(
+            stop_reason=reason,
+            iterations=step,
+            change=change,
+            solver=solver_name,
+            volume_fraction=volume,
+            compliance=c,
         )
-
-    # ─────────────────────── final output
-    final_xPhys = cp.asnumpy(xPhys_gpu) if gpu else xPhys
-    if save_history:
-        return final_xPhys, history
-    return final_xPhys
+        return result, history
+    return result

@@ -30,6 +30,8 @@ def import_stl(stl_file: str) -> trimesh.Trimesh:
 
     try:
         mesh = trimesh.load(stl_file)
+        if not isinstance(mesh, trimesh.Trimesh) or mesh.is_empty or not np.isfinite(mesh.vertices).all():
+            raise ValueError("STL must contain a nonempty mesh with finite vertices")
         return mesh
     except Exception as e:
         raise ImportError(f"Failed to load STL file: {e}")
@@ -52,6 +54,8 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     np.ndarray
         Boolean array where True values represent the interior of the mesh.
     """
+    if not np.isfinite(pitch) or pitch <= 0:
+        raise ValueError("pitch must be finite and positive")
     # Get and print the mesh extents
     mesh_extents = mesh.extents  # [x_extent, y_extent, z_extent]
     print(f"Mesh extents: {mesh_extents}")

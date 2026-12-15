@@ -1,0 +1,14 @@
+# PyTopo3D project memory
+
+Start with AGENTS.md. Use the [problem definition](../docs/verification/scope.md)
+and [verification gates](../docs/verification/plan.md) for numerical changes.
+The [review record](../docs/verification/results.md) indexes the measurements
+and limitations. The [migration guide](../docs/verification/migration.md)
+lists changes affecting existing designs.
+
+## Notes
+### 2026-12-15 23:44 KST · Numerical verification
+
+The reviewed source shares the masked filter adjoint and OC update across
+backends. Preserve the independent FEM tests and the original golden data.
+The baseline is v0.3.1. A local review does not publish a new release.

@@ -1,12 +1,11 @@
 import logging
 import time
-from typing import Any, List, Optional, Tuple, Union
+from typing import Optional, Union
 
 import matplotlib.pyplot as plt
 import numpy as np
 import trimesh
 from scipy import ndimage
-from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
@@ -61,7 +60,9 @@ def voxel_to_stl(
     # exported mesh's x corresponds to the domain's x (nelx), mirroring the import
     # convention in import_design_space.stl_to_design_space. Without this an STL that is
     # imported and then exported comes back with its x and y transposed.
-    voxel_data = voxel_data.swapaxes(0, 1)
+    if voxel_data.ndim != 3 or not np.isfinite(voxel_data).all():
+        raise ValueError("Expected a finite three-dimensional density field")
+    voxel_data = voxel_data.swapaxes(0, 1).astype(float, copy=False)
 
     # 2. Pad the voxel data with zeros to ensure a closed mesh
     if padding > 0:
@@ -73,41 +74,29 @@ def voxel_to_stl(
 
     # 3. Upscale the voxel data if requested
     if upscale_factor and upscale_factor > 1:
-        # Get the original shape
-        original_shape: np.ndarray = np.array(padded_data.shape)
-        # Calculate the new shape
-        new_shape: np.ndarray = original_shape * upscale_factor
-        # Create coordinates for the original data
-        orig_coords: List[np.ndarray] = [np.arange(s) for s in original_shape]
-        # Create coordinates for the upscaled data
-        new_coords: List[np.ndarray] = [
-            np.linspace(0, s - 1, ns) for s, ns in zip(original_shape, new_shape)
-        ]
-        # Use scipy's map_coordinates for smooth interpolation
-        grid: List[np.ndarray] = np.meshgrid(*new_coords, indexing="ij")
-        upscaled_data: np.ndarray = ndimage.map_coordinates(
-            padded_data, grid, order=3, mode="nearest"
+        # Subdivide intervals between sample centres, keeping both endpoints.
+        new_shape = (np.asarray(padded_data.shape) - 1) * upscale_factor + 1
+        padded_data = ndimage.zoom(
+            padded_data, new_shape / np.asarray(padded_data.shape), order=1
         )
-        padded_data = upscaled_data
 
     # 4. Generate a triangulated mesh using marching cubes algorithm
     vertices: np.ndarray
     faces: np.ndarray
     normals: np.ndarray
-    vertices, faces, normals, _ = measure.marching_cubes(padded_data, level=level)
+    vertices, faces, normals, _ = measure.marching_cubes(padded_data, level=level, gradient_direction="ascent")
 
     # 5. Create a mesh object
     mesh: trimesh.Trimesh = trimesh.Trimesh(
         vertices=vertices, faces=faces, normals=normals
     )
 
-    # 6. Apply Laplacian smoothing to the mesh if requested
+    # Unconstrained Laplacian averaging keeps vertices inside the input
+    # bounds. A global volume-restoring rescale can expand beyond the grid.
     if smooth_mesh and smooth_iterations > 0:
-        # Check if the mesh has any vertices to smooth
-        if len(mesh.vertices) > 0:
-            # Laplacian smoothing while preserving volume
-            for _ in range(smooth_iterations):
-                trimesh.smoothing.filter_laplacian(mesh, iterations=1, lamb=0.5)
+        trimesh.smoothing.filter_laplacian(
+            mesh, iterations=smooth_iterations, lamb=0.5, volume_constraint=False
+        )
 
     # 7. Fix mesh if requested (fill holes, remove duplicate vertices, etc.)
     if fix_mesh:
@@ -119,15 +108,9 @@ def voxel_to_stl(
             # Remove duplicate vertices
             mesh = mesh.process(validate=True)
 
-    # 8. If we padded the data, adjust the vertices to compensate
-    if padding > 0:
-        # Calculate the scale factor if we upscaled
-        scale_factor: float = 1.0
-        if upscale_factor and upscale_factor > 1:
-            scale_factor = 1.0 / upscale_factor
-
-        # Shift the vertices back by the padding amount, adjusted for any scaling
-        mesh.vertices = (mesh.vertices * scale_factor) - (padding * scale_factor)
+    # Marching cubes uses sample indices. FE cell i has centre i + 0.5.
+    scale = upscale_factor if upscale_factor and upscale_factor > 1 else 1
+    mesh.vertices = mesh.vertices / scale - padding + 0.5
 
     # 9. Save the mesh as an STL file or return the mesh object
     if output_file:
@@ -223,29 +206,16 @@ def voxel_to_stl_tpms(
     # ── 2. Define regular & evaluation grids ─────────────────────────────────
     logging.info("2. Defining grids...")
     t1 = time.time()
-    Nx, Ny, Nz = V.shape
-    phys = np.array([Nx, Ny, Nz]) * vox_len
-    x_cent = np.linspace(vox_len / 2, phys[0] - vox_len / 2, Nx)
-    y_cent = np.linspace(vox_len / 2, phys[1] - vox_len / 2, Ny)
-    z_cent = np.linspace(vox_len / 2, phys[2] - vox_len / 2, Nz)
-
-    eval_dims = np.maximum(phys / vox_len * res_factor, 2).astype(int)
-    x_eval = np.linspace(0, phys[0], eval_dims[0])
-    y_eval = np.linspace(0, phys[1], eval_dims[1])
-    z_eval = np.linspace(0, phys[2], eval_dims[2])
-    Xg, Yg, Zg = np.meshgrid(x_eval, y_eval, z_eval, indexing="ij")
-    logging.debug(f"   Eval dims: {eval_dims}   (took {time.time() - t1:.2f}s)")
-
-    # ── 3. Interpolate density to fine grid ──────────────────────────────────
-    logging.info("3. Interpolating density...")
-    t1 = time.time()
-    interp = RegularGridInterpolator(
-        (x_cent, y_cent, z_cent), V, method="linear", bounds_error=False, fill_value=0
-    )
-    density = interp(np.stack([Xg, Yg, Zg], axis=-1))
-    logging.debug(
-        f"   Density range: {density.min():.4f} to {density.max():.4f}   (took {time.time() - t1:.2f}s)"
-    )
+    if not isinstance(res_factor, int) or res_factor < 1 or min(vox_len, unit_len) <= 0:
+        raise ValueError("Expected positive res_factor, vox_len and unit_len")
+    if not np.isfinite(V).all() or not 0 < zero_thresh <= 1 or t_shell < 0:
+        raise ValueError("Invalid density field, zero threshold or shell thickness")
+    dx = vox_len / res_factor
+    # Sample at subcell centres and extend edge values over their outer half cells.
+    axes = [(np.arange(n * res_factor) + .5) * dx for n in V.shape]
+    Xg, Yg, Zg = np.meshgrid(*axes, indexing="ij", sparse=True)
+    density = ndimage.zoom(V.astype(float), res_factor, order=1,
+                           mode="nearest", grid_mode=True)
 
     # ── 4. Strömberg nonlinear κ-mapping ─────────────────────────────────────
     logging.info("4. Applying Strömberg nonlinear κ-mapping...")
@@ -302,53 +272,22 @@ def voxel_to_stl_tpms(
         f"   Scalar field range: {scalar_field.min():.4f} to {scalar_field.max():.4f}   (took {time.time() - t1:.2f}s)"
     )
 
-    # ── 6. Mask zero-density regions ─────────────────────────────────────────
-    logging.info("6. Masking zero-density regions...")
-    t1 = time.time()
-    mask0 = density < zero_thresh
-    valid = scalar_field[~mask0]
-    lv = (np.max(np.abs(valid)) * 10 + 1) if valid.size > 0 else 1e9
-    scalar_field[mask0] = lv
-    logging.debug(f"   Masked {mask0.sum()} / {mask0.size} points   (took {time.time() - t1:.2f}s)")
-
-    # ── 7. Generate shell field & mask TPMS outside core ────────────────────
-    logging.info("7. Computing shell from density mask (pure shell + pure TPMS core)...")
-    t1 = time.time()
-
-    # 7.1 domain mask & signed‐distance (as before)
-    domain_mask = density >= zero_thresh  # where any material exists
-    dx = x_eval[1] - x_eval[0]
-    dist_in = distance_transform_edt(domain_mask) * dx
-    dist_out = distance_transform_edt(~domain_mask) * dx
-    signed_dist = dist_in - dist_out
-
-    # 7.2 shell field
-    shell_field = signed_dist - t_shell
-    shell_field[~domain_mask] = np.inf  # outside original domain, no shell
-
-    # 7.3 carve out TPMS so it only lives **inside core** (signed_dist > t_shell)
-    #     i.e. remove any TPMS inside the shell thickness band
-    shell_region = signed_dist <= t_shell
-    scalar_field[shell_region] = +np.inf  # force combined_field to pick shell_field there
-
-    # 7.4 combine for final union:
-    #      - inside shell band → shell_field <= 0 gives solid shell
-    #      - outside shell band → combined_field = scalar_field (gyroid carve)
-    combined_field = np.minimum(scalar_field, shell_field)
-
-    logging.info(f"   Shell+core field built   (took {time.time() - t1:.2f}s)")
-
-    # ── 8. Marching cubes & export STL ─────────────────────────────────────
-    logging.info("8. Generating mesh with marching cubes...")
-    t1 = time.time()
+    # A finite exterior layer closes full blocks, including single-voxel slabs.
+    # Distances to the face are half a sample less than centre distances.
+    domain = np.pad(density >= zero_thresh, 1)
+    inside = (distance_transform_edt(domain) - .5) * dx
+    shell = inside - t_shell
+    combined_field = np.maximum(-inside, np.minimum(np.pad(scalar_field, 1), shell))
+    combined_field[~domain] = dx / 2
     verts, faces, normals, _ = measure.marching_cubes(
         combined_field, level=0, spacing=(dx, dx, dx)
     )
+    verts -= dx / 2
     logging.debug(
         f"   Mesh: {len(verts)} verts, {len(faces)} faces   (took {time.time() - t1:.2f}s)"
     )
 
-    logging.info("9. Exporting to binary STL or returning mesh...")
+    logging.info("Exporting to binary STL or returning mesh...")
     t1 = time.time()
     mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
