@@ -7,6 +7,15 @@ and limitations. The [migration guide](../docs/verification/migration.md)
 lists changes affecting existing designs.
 
 ## Notes
+
+### 2026-12-16 08:44 KST · 0.4.0 release checks
+
+Keep the scale-normalized OC update and the original shape threshold.
+The [external comparison](../docs/verification/top3d.md) records the 12%
+discrepancy, the separate reference-OC diagnostic, the MBB and perforated
+STL checks, larger grids and limitations. The migration guide covers
+explicit TPMS output and changes to solver and geometry behaviour.
+
 ### 2026-12-15 23:44 KST · Numerical verification
 
 The reviewed source shares the masked filter adjoint and OC update across

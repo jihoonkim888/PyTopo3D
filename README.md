@@ -62,7 +62,7 @@ can require more memory. Grids with equal Y and Z counts retain the same filter.
   - [Roadmap](#roadmap)
     - [Version 0.2.0 (Performance \& Coordinate Fix) — released](#version-020-performance--coordinate-fix--released)
     - [Version 0.3.0 (Force-direction Fix) — released](#version-030-force-direction-fix--released)
-    - [Version 0.4.0 (Numerical verification)](#version-040-numerical-verification)
+    - [Version 0.4.0 (Numerical verification) — released](#version-040-numerical-verification--released)
     - [Version 0.5.0 (Optimization)](#version-050-optimization)
     - [Version 0.6.0 (Problem definition)](#version-060-problem-definition)
     - [Version 0.7.0 (Interfaces)](#version-070-interfaces)
@@ -474,11 +474,11 @@ Below is the roadmap for future releases of PyTopo3D:
 ### Version 0.3.0 (Force-direction Fix) — released
 - ✅ **`force_field` x/y transpose fix**: `Fx` and `Fy` now act along the correct axes (a regression where `Fx` acted along the `y` axis); see [CHANGELOG](CHANGELOG.md). Breaking only for `force_field` loads carrying distinct `Fx`/`Fy`; default `-z` loads and the golden master are unchanged.
 
-### Version 0.4.0 (Numerical verification)
+### Version 0.4.0 (Numerical verification) — released
 
-- Shared CPU/GPU evaluator and masked derivatives.
-- Independent FEM checks, solver diagnostics, reproducible CLI records and corrected mesh coordinates.
-- [Verification results and limitations](docs/verification/top3d.md).
+- ✅ Shared CPU/GPU evaluator and masked derivatives.
+- ✅ Independent FEM checks, solver diagnostics, reproducible CLI records and corrected mesh coordinates.
+- ✅ [Verification results and limitations](docs/verification/top3d.md).
 
 The following milestones are proposals. No release dates are committed.
 
