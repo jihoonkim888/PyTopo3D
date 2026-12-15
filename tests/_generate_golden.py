@@ -23,7 +23,7 @@ from pathlib import Path  # noqa: E402
 import numpy as np  # noqa: E402
 
 from pytopo3d.core.optimizer import top3d  # noqa: E402
-from tests.cases import SMALL_CASE  # noqa: E402
+from tests.cases import ASYMMETRIC_CASE, SMALL_CASE  # noqa: E402
 
 
 def main():
@@ -38,13 +38,17 @@ def main():
     out_dir = Path(__file__).parent / "data"
     out_dir.mkdir(exist_ok=True)
 
-    xPhys = top3d(**SMALL_CASE)
-    out_file = out_dir / "golden_small_case.npz"
+    _save(out_dir / "golden_small_case.npz", SMALL_CASE)
+    _save(out_dir / "golden_asymmetric_case.npz", ASYMMETRIC_CASE)
+
+
+def _save(out_file, case):
+    xPhys = top3d(**case)
     np.savez_compressed(
         out_file,
         density=xPhys,
         mean=np.float64(xPhys.mean()),
-        params=str(SMALL_CASE),
+        params=str(case),
     )
     print(f"wrote {out_file}")
     print(f"  shape={xPhys.shape} mean={xPhys.mean():.6f} "

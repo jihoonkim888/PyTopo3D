@@ -19,3 +19,7 @@ SMALL_CASE = dict(
     maxloop=12,
     use_gpu=False,
 )
+
+
+# Unequal Y and Z counts expose a mismatch between coordinate and element order (#35).
+ASYMMETRIC_CASE = dict(SMALL_CASE, nely=8, nelz=6, rmin=3.0)
