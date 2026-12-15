@@ -33,10 +33,21 @@ MEAN_TOL = 5e-3             # mean density (= volume fraction) must match closel
     reason="golden file missing -- run `python tests/_generate_golden.py`",
 )
 def test_small_case_matches_golden(small_case):
-    ref = np.load(GOLDEN)
-    ref_density = ref["density"]
+    _check_golden(GOLDEN, small_case)
 
-    xPhys = top3d(**small_case)
+
+def test_asymmetric_case_matches_golden():
+    from tests.cases import ASYMMETRIC_CASE
+
+    _check_golden(GOLDEN.with_name("golden_asymmetric_case.npz"), ASYMMETRIC_CASE)
+
+
+def _check_golden(path, case):
+    with np.load(path) as ref:
+        ref_density = ref["density"]
+        mean = float(ref["mean"])
+
+    xPhys = top3d(**case)
 
     assert xPhys.shape == ref_density.shape
     frac_moved = float(np.mean(np.abs(xPhys - ref_density) > VOXEL_DELTA))
@@ -45,4 +56,4 @@ def test_small_case_matches_golden(small_case):
         f"(allowed {MAX_FRAC_MOVED:.0%}). If this change was intentional, regenerate "
         f"the golden file."
     )
-    assert abs(float(xPhys.mean()) - float(ref["mean"])) < MEAN_TOL
+    assert abs(float(xPhys.mean()) - mean) < MEAN_TOL

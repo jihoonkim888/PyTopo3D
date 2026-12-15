@@ -35,9 +35,13 @@ MAX_FRAC_DISAGREE = 0.02
 MEAN_TOL = 5e-3
 
 
-def test_cpu_gpu_density_parity():
-    cpu_case = dict(SMALL_CASE, use_gpu=False)
-    gpu_case = dict(SMALL_CASE, use_gpu=True)
+@pytest.mark.parametrize(
+    "nx,ny,nz,radius",
+    [(12, 6, 6, 1.5), (12, 8, 6, 1.5), (12, 6, 8, 1.5), (30, 15, 10, 3.0)],
+)
+def test_cpu_gpu_density_parity(nx, ny, nz, radius):
+    cpu_case = dict(SMALL_CASE, nelx=nx, nely=ny, nelz=nz, rmin=radius, use_gpu=False)
+    gpu_case = dict(cpu_case, use_gpu=True)
 
     cpu = np.asarray(top3d(**cpu_case))
     gpu = np.asarray(top3d(**gpu_case))

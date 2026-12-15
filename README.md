@@ -11,6 +11,16 @@
 
 A comprehensive Python implementation of 3D Topology Optimization based on SIMP (Solid Isotropic Material with Penalization) method. Unlike traditional MATLAB implementations, PyTopo3D brings the power of 3D SIMP-based optimization to the Python ecosystem with support for obstacle regions.
 
+### Rechecking results from earlier versions
+
+PyTopo3D 0.3.1 corrects the density filter for grids with unequal Y and Z element
+counts ([#35](https://github.com/jihoonkim888/PyTopo3D/issues/35)). This includes
+the default 60 × 30 × 20 grid. For STL inputs, check the voxelized grid dimensions.
+If you used versions 0.1.0–0.3.0 with `nely != nelz` and `rmin > 1`, rerun affected
+designs and compare density fields and compliance under the same loads and supports.
+Keep the original version and inputs to reproduce historical results. Correct filtering
+can require more memory. Grids with equal Y and Z counts retain the same filter.
+
 ## Table of Contents
 - [PyTopo3D: 3D SIMP Topology Optimization Framework for Python](#pytopo3d-3d-simp-topology-optimization-framework-for-python)
   - [Table of Contents](#table-of-contents)
