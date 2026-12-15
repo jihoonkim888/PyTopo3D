@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Breaking changes
+
+- Recheck GPU and masked designs, obstacle positions, STL coordinates and
+  saved histories. Invalid inputs can now raise errors. See the
+  [migration guide](docs/verification/migration.md) before comparing designs.
+- `voxel_to_stl_tpms(data)` returns a mesh by default. Pass an explicit
+  STL path and `plot_mapping=True` to request the previous file outputs.
+
+### Known difference from Top3d
+
+- On the official 30 × 10 × 2 cantilever, 72 of 600 final cell densities
+  (12%) differed by more than 0.05, exceeding our 2% limit. Compliance
+  was 0.92% higher. We ran the MATLAB source in GNU Octave and aligned
+  the loads and axes. A separate diagnostic using the reference OC update
+  reduced the fraction to 0%. The default retains the scale-normalized
+  update and feasible endpoint. See the [method, results and reproduction
+  commands](docs/verification/top3d.md).
+
+### Fixed
+
+- Use the same masked filter adjoint for CPU and GPU sensitivity calculations
+  (#31, #32), including compliance for unit SIMP exponent.
+- Correct filter self-distance, scale the OC search to the load and report
+  failed solves. Record density, objective and GIF iteration at the same state.
+- Preserve existing experiment outputs and record effective configuration.
+  Correct JSON obstacle positions, STL grid offsets, winding, TPMS spacing and
+  single-layer support. Smoothing no longer globally rescales the result.
+
+### Changed
+
+- Reject invalid problems, excluded loads and unresolved obstacles. Optional
+  return_info provides solver and stop diagnostics without retaining snapshots.
+- CLI honours --output and --no-smooth-stl and reports failed exports.
+  Repeated run names receive distinct directories.
+
 ## [0.3.1] - 2026-12-15
 
 ### Fixed

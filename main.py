@@ -7,7 +7,9 @@ This script provides a command-line interface to run the topology optimization.
 
 import sys
 
-from pytopo3d.cli.parser import parse_args
+from importlib import metadata
+
+from pytopo3d.cli.parser import create_config_dict, parse_args
 from pytopo3d.preprocessing.geometry import load_geometry_data
 from pytopo3d.runners.experiment import (
     execute_optimization,
@@ -48,9 +50,7 @@ def main():
             rmin=args.rmin,
         )
 
-        # Update args.experiment_name if it was generated in setup_experiment
-        if not hasattr(args, "experiment_name") or not args.experiment_name:
-            args.experiment_name = results_mgr.experiment_name
+        args.experiment_name = results_mgr.experiment_name
 
         # Load design space and obstacle data
         design_space_mask, obstacle_mask, combined_obstacle_mask = load_geometry_data(
@@ -78,6 +78,16 @@ def main():
                 f"nelx={args.nelx}, nely={args.nely}, nelz={args.nelz}; "
                 f"any --nelx/--nely/--nelz values are ignored."
             )
+
+        config = create_config_dict(args)
+        config["python_version"] = sys.version.split()[0]
+        config["packages"] = {}
+        for package in ("numpy", "scipy", "pypardiso", "cupy-cuda12x", "trimesh"):
+            try:
+                config["packages"][package] = metadata.version(package)
+            except metadata.PackageNotFoundError:
+                continue
+        results_mgr.save_config(config)
 
         # Determine number of DOFs
         ndof = 3 * (args.nelx + 1) * (args.nely + 1) * (args.nelz + 1)
@@ -135,10 +145,11 @@ def main():
             logger=logger,
             combined_obstacle_mask=combined_obstacle_mask,
             use_gpu=args.gpu,
+            return_info=True,
         )
 
         # Save the result to the experiment directory
-        result_path = results_mgr.save_result(xPhys, "optimized_design.npy")
+        result_path = results_mgr.save_result(xPhys, args.output)
         logger.debug(f"Optimization result saved to {result_path}")
 
         # Create visualization of the final result
@@ -158,7 +169,7 @@ def main():
 
         # Create animation if history was captured
         gif_path = None
-        if history:
+        if args.create_animation:
             gif_path = create_optimization_animation(
                 nelx=args.nelx,
                 nely=args.nely,
@@ -212,7 +223,15 @@ def main():
             gif_path=gif_path,
             stl_exported=stl_exported,
         )
+        metrics.update({key: value for key, value in history.items()
+                        if not key.endswith("_history")})
+        metrics.update(stl_requested=args.export_stl, stl_exported=stl_exported,
+                       animation_requested=args.create_animation, animation_created=bool(gif_path))
         results_mgr.update_metrics(metrics)
+        if args.create_animation and not gif_path:
+            raise RuntimeError("Requested animation could not be generated")
+        if args.export_stl and not stl_exported:
+            raise RuntimeError("Requested STL could not be generated")
         logger.debug("Metrics updated")
 
         logger.info(f"Optimization complete in {run_time:.2f} seconds.")

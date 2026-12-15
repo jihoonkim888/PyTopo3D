@@ -5,11 +5,9 @@ This module contains helper functions for assembling the force vector,
 boundary conditions, and element DOF matrices.
 """
 
-from typing import Optional, Set, Tuple
+from typing import Optional, Tuple
 
 import numpy as np
-
-from pytopo3d.utils.axis_convention import warn_force_xy_change_once
 
 
 def build_force_vector(
@@ -76,11 +74,6 @@ def build_force_vector(
                 f"but expected {expected_shape}"
             )
 
-        # The x/y force-direction transpose was fixed in 0.3.0; warn once if this load
-        # carries Fx or Fy components (whose behaviour changed). Fz-only loads are unaffected.
-        if np.any(force_field[..., 0]) or np.any(force_field[..., 1]):
-            warn_force_xy_change_once()
-
         # Iterate through each element and distribute its force to its 8 nodes
         for elz in range(nelz):
             for elx in range(nelx):
@@ -126,6 +119,17 @@ def build_force_vector(
     return F
 
 
+def incident_nodes(elements: np.ndarray) -> np.ndarray:
+    """Return a y-first mask of every corner node of the marked cells."""
+    ny, nx, nz = elements.shape
+    nodes = np.zeros((ny + 1, nx + 1, nz + 1), dtype=bool)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            for dz in (0, 1):
+                nodes[dy:dy+ny, dx:dx+nx, dz:dz+nz] |= elements
+    return nodes
+
+
 def build_supports(
     nelx: int,
     nely: int,
@@ -159,89 +163,17 @@ def build_supports(
         - freedofs0: 0-based array of free (unconstrained) DOFs.
         - fixeddof0: 0-based array of fixed (constrained) DOFs.
     """
-    fixeddof0 = np.array([], dtype=int)  # Initialize as empty array
-    fixednid_0based: np.ndarray = np.array([], dtype=int)  # Ensure defined type
-
     if support_mask is None:
-        # Default implementation - fixed DOFs on nodes of the left face (x=0)
-        iif, jf, kf = np.meshgrid(
-            [0], np.arange(nely + 1), np.arange(nelz + 1), indexing="ij"
-        )
-        # Calculate 0-based global node indices using Fortran order
-        # nid = iy + ix * (nely + 1) + iz * (nelx + 1) * (nely + 1)
-        fixednid_0based = (
-            jf.flatten()
-            + iif.flatten() * (nely + 1)
-            + kf.flatten() * (nelx + 1) * (nely + 1)
-        )
-
+        nodes = np.zeros((nely + 1, nelx + 1, nelz + 1), dtype=bool)
+        nodes[:, 0, :] = True
     else:
-        # Apply supports based on the support_mask provided for elements
-        # Validate support_mask shape
-        expected_shape = (nely, nelx, nelz)
-        if support_mask.shape != expected_shape:
-            raise ValueError(
-                f"support_mask has shape {support_mask.shape}, "
-                f"but expected {expected_shape}"
-            )
+        if support_mask.shape != (nely, nelx, nelz) or support_mask.dtype != bool:
+            raise ValueError("support_mask must be a boolean array matching the grid")
+        if not support_mask.any():
+            raise ValueError("An empty support_mask gives no supports. Use None for the default clamp.")
+        nodes = incident_nodes(support_mask)
 
-        # Find elements marked for support
-        y_indices, x_indices, z_indices = np.where(support_mask)
-
-        if len(y_indices) == 0:
-            # Fall back to default if no supports are specified in the mask
-            print(
-                "Warning: Support mask is provided but is empty. "
-                "Falling back to default left-face support."
-            )
-            iif, jf, kf = np.meshgrid(
-                [0], np.arange(nely + 1), np.arange(nelz + 1), indexing="ij"
-            )
-            fixednid_0based = (
-                jf.flatten()
-                + iif.flatten() * (nely + 1)
-                + kf.flatten() * (nelx + 1) * (nely + 1)
-            )
-        else:
-            # Strategy: For each element marked in support_mask, fix all DOFs
-            # of its 8 corner nodes. Collect all unique fixed node indices.
-            all_fixed_node_indices: Set[int] = set()
-
-            for ely, elx, elz in zip(y_indices, x_indices, z_indices):
-                # Loop over the 8 local corners (relative coordinates dx, dy, dz in {0, 1})
-                for dz in [0, 1]:
-                    for dx in [0, 1]:
-                        for dy in [0, 1]:
-                            # Global coordinates of the node
-                            ix = elx + dx
-                            iy = ely + dy
-                            iz = elz + dz
-
-                            # Ensure node coordinates are within the grid boundaries
-                            if 0 <= iy <= nely and 0 <= ix <= nelx and 0 <= iz <= nelz:
-                                # Calculate 0-based global node index (Fortran order)
-                                nid = (
-                                    iy + ix * (nely + 1) + iz * (nelx + 1) * (nely + 1)
-                                )
-                                all_fixed_node_indices.add(nid)
-
-            fixednid_0based = np.array(list(all_fixed_node_indices), dtype=int)
-
-    # If fixednid_0based is defined and not empty (either from default or mask)
-    if fixednid_0based.size > 0:
-        # Fix all degrees of freedom (X, Y, Z) at these nodes
-        # DOFs are 0-based: 3*node_idx, 3*node_idx+1, 3*node_idx+2
-        fixeddof0 = np.concatenate(
-            [
-                3 * fixednid_0based,
-                3 * fixednid_0based + 1,
-                3 * fixednid_0based + 2,
-            ]
-        )
-        # Ensure uniqueness and sort
-        fixeddof0 = np.unique(fixeddof0)
-        # Ensure DOFs are within bounds
-        fixeddof0 = fixeddof0[(fixeddof0 >= 0) & (fixeddof0 < ndof)]
+    fixeddof0 = np.flatnonzero(np.repeat(nodes.ravel(order="F"), 3))
 
     # Determine free DOFs
     all_dofs0 = np.arange(ndof)  # 0-based DOFs

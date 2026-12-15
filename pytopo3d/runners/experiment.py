@@ -109,6 +109,7 @@ def execute_optimization(
     logger: logging.Logger = None,
     combined_obstacle_mask: Optional[np.ndarray] = None,
     use_gpu: bool = False,
+    return_info: bool = False,
 ) -> Tuple[np.ndarray, Optional[Dict], float]:
     """
     Run the topology optimization process.
@@ -132,11 +133,12 @@ def execute_optimization(
         use_gpu: Whether to use GPU acceleration if available
 
     Returns:
-        Tuple containing optimization result, history (if saved), and runtime in seconds
+        Tuple containing density, optional history or solver info, and runtime in seconds
     """
     # Run the optimization with timing
     if logger:
         logger.info(f"Starting optimization with {nelx}x{nely}x{nelz} elements...")
+    logger = logger or logging.getLogger(__name__)
     start_time = time.time()
 
     # Determine ndof needed for logging/debug (though top3d calculates it internally)
@@ -172,13 +174,14 @@ def execute_optimization(
         save_history=create_animation,
         history_frequency=animation_frequency,
         use_gpu=use_gpu,
+        return_info=return_info,
     )
 
     # Check if we got history back
     history = None
-    if create_animation:
+    if create_animation or return_info:
         xPhys, history = optimization_result
-        if logger:
+        if create_animation:
             logger.info(
                 f"Optimization history captured with {len(history['density_history'])} frames"
             )

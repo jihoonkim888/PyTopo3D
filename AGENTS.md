@@ -2,6 +2,8 @@
 
 Guidance for AI coding agents (and human contributors) working in this repository. This is the single source of truth; `CLAUDE.md` just imports it.
 
+Read [memory/MEMORY.md](memory/MEMORY.md) for the current verification record and document index.
+
 ## What this is
 
 PyTopo3D is a 3D structural **topology optimization** framework implementing the **SIMP** (Solid Isotropic Material with Penalization) method in pure Python. It is a port and extension of the MATLAB `top3d` reference, adding obstacle regions, STL import/export, and optional CUDA (CuPy) GPU acceleration.
@@ -17,7 +19,7 @@ Flat layout — the package and its packaging files both live at the repo root:
   - `cli/` — argument parsing (`parser.py`)
   - `preprocessing/` — geometry / design-space loading
   - `runners/` — experiment setup / orchestration (`experiment.py`, the path `main.py` actually uses)
-  - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `axis_convention`, results manager, logger
+  - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `release_notice`, results manager, logger
   - `visualization/` — 3D display and animation generation
 - `main.py` — the **only working, maintained entry point** (`python main.py ...`)
 - `tests/` — pytest suite (CPU); `tests/gpu/` holds the manual GPU parity tests
@@ -55,7 +57,7 @@ pytest          # from the repo root
 - `test_stl_orientation.py` — STL axis-convention round-trip
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
-CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + import to guard the packaging.
+CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging.
 
 ## Conventions and invariants you must respect
 

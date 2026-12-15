@@ -51,22 +51,6 @@ def visualize_initial_setup(
         else np.zeros((nely, nelx, nelz))
     )
 
-    # Boundary condition arrays are now passed directly
-
-    # Save configuration if results_mgr is provided
-    if results_mgr:
-        # Create a simple configuration dictionary
-        config = {
-            "nelx": nelx,
-            "nely": nely,
-            "nelz": nelz,
-            "experiment_name": experiment_name,
-        }
-
-        results_mgr.save_config(config)
-        if logger:
-            logger.debug("Configuration saved")
-
     # Create visualization for boundary conditions, loads, constraints, and obstacle geometry
     if logger:
         logger.debug("Creating boundary condition visualization")
@@ -229,27 +213,23 @@ def create_optimization_animation(
                 f"{len(history_compliances)} compliance values"
             )
 
-        if len(history_frames) > animation_frames:
-            # Calculate sampling frequency
-            sample_rate = max(1, len(history_frames) // animation_frames)
-            if logger:
-                logger.debug(f"Sampling animation frames (every {sample_rate} frames)")
-        else:
-            sample_rate = 1
+        # Keep both endpoints when sampling snapshots at irregular intervals.
+        idx = np.linspace(0, len(history_frames) - 1,
+                          min(animation_frames, len(history_frames)), dtype=int)
 
         # Create the animation
         try:
             gif_path = save_optimization_gif(
-                frames=history_frames,
+                frames=[history_frames[i] for i in idx],
                 obstacle_mask=combined_obstacle_mask,
                 loads_array=loads_array,
                 constraints_array=constraints_array,
-                compliances=history_compliances,
+                compliances=[history_compliances[i] for i in idx],
                 disp_thres=disp_thres,
                 results_mgr=results_mgr,
                 filename="optimization_animation",
                 fps=animation_fps,
-                every_n_iterations=sample_rate,
+                iterations=[history_iterations[i] for i in idx],
             )
 
             if os.path.exists(gif_path) and os.path.getsize(gif_path) > 0:

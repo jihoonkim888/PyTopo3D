@@ -10,13 +10,12 @@ from typing import Tuple, Union
 import numpy as np
 import scipy.sparse as sp
 
-# Import filtering function
-from pytopo3d.utils.filter import apply_filter, HAS_CUPY
 
 # Check if CuPy is available for GPU acceleration
 try:
     import cupy as cp
     import cupyx.scipy.sparse as cusp
+
     HAS_CUPY = True
 except ImportError:
     HAS_CUPY = False
@@ -32,7 +31,7 @@ def optimality_criteria_update(
     nele: int,
     obstacle_mask: Union[np.ndarray, "cp.ndarray"],
     design_nele: int,
-    use_gpu: bool = False
+    use_gpu: bool = False,
 ) -> Tuple[Union[np.ndarray, "cp.ndarray"], float]:
     """
     Performs the optimality criteria (OC) update with bisection on the Lagrange
@@ -46,7 +45,8 @@ def optimality_criteria_update(
     dc : ndarray or cupy.ndarray
         Sensitivity of compliance.
     dv : ndarray or cupy.ndarray
-        Sensitivity of volume.
+        Exact derivative of total physical volume, zero on obstacles.
+        H, Hs and nele remain in the signature for compatibility.
     volfrac : float
         Target volume fraction.
     H : scipy.sparse.csr_matrix or cupyx.scipy.sparse.csr_matrix
@@ -67,147 +67,62 @@ def optimality_criteria_update(
     tuple
         (updated design variables, maximum change)
     """
-    # Check if inputs are already on GPU
-    inputs_on_gpu = HAS_CUPY and (
-        any(
-            isinstance(arr, cp.ndarray)
-            for arr in [x, dc, dv, obstacle_mask, Hs]
-        )
+    gpu = HAS_CUPY and (
+        use_gpu
         or isinstance(H, cusp.csr_matrix)
+        or any(isinstance(a, cp.ndarray) for a in (x, dc, dv, Hs, obstacle_mask))
     )
-    
-    # Determine whether to use GPU based on inputs and use_gpu flag
-    use_gpu_for_calc = (use_gpu and HAS_CUPY) or inputs_on_gpu
-    
-    l1, l2 = 1e-9, 1e9
-    move = 0.2
-    
-    if use_gpu_for_calc:
-        # Transfer arrays to GPU if not already there
-        if isinstance(x, cp.ndarray):
-            x_gpu = x
-        else:
-            x_gpu = cp.asarray(x)
-            
-        if isinstance(dc, cp.ndarray):
-            dc_gpu = dc
-        else:
-            dc_gpu = cp.asarray(dc)
-            
-        if isinstance(dv, cp.ndarray):
-            dv_gpu = dv
-        else:
-            dv_gpu = cp.asarray(dv)
-            
-        if isinstance(obstacle_mask, cp.ndarray):
-            obstacle_mask_gpu = obstacle_mask
-        else:
-            obstacle_mask_gpu = cp.asarray(obstacle_mask)
-        
-        # Create design cells mask on GPU
-        design_cells_gpu = ~obstacle_mask_gpu
-        
-        # Convert filter to GPU if needed
-        if isinstance(H, cusp.csr_matrix):
-            H_gpu = H
-        else:
-            H_gpu = cusp.csr_matrix((cp.asarray(H.data), 
-                                    cp.asarray(H.indices), 
-                                    cp.asarray(H.indptr)),
-                                    shape=H.shape)
-            
-        # Convert Hs to GPU if needed
-        if isinstance(Hs, cp.ndarray):
-            Hs_gpu = Hs
-        else:
-            Hs_gpu = cp.asarray(Hs)
-            
-        # Create result on GPU
-        xnew_gpu = x_gpu.copy()
+    xp = cp if gpu else np
+    return_host = gpu and not use_gpu and not isinstance(x, cp.ndarray)
+    if gpu:
+        x, dc, dv, obstacle_mask = map(cp.asarray, (x, dc, dv, obstacle_mask))
+    active = ~obstacle_mask
+    # Volume is linear in x. Its exact derivative gives V(x) = dv.T x
+    # without refiltering every bisection trial. Mask before dividing.
+    gain = xp.where(active, -dc, 0.0) / xp.where(active, dv, 1.0)
+    scale = float(gain.max())
+    if not np.isfinite(scale) or scale <= 0 or not bool(xp.isfinite(gain).all()):
+        raise RuntimeError("OC needs finite gradients and a positive descent direction")
+    gain = xp.maximum(0.0, gain / scale)
+    lower = xp.maximum(0.0, x - 0.2)
+    upper = xp.minimum(1.0, x + 0.2)
+    upper[obstacle_mask] = 0.0
+    target = volfrac * design_nele
 
-        # OC update loop (on GPU)
-        while (l2 - l1) / (l1 + l2) > 1e-3:
-            lmid = 0.5 * (l2 + l1)
-            
-            # GPU-accelerated OC update
-            update_term = -dc_gpu / (dv_gpu * lmid)
-            
-            # Handle potential issues
-            update_term[dv_gpu < 1e-9] = 0.0
-            update_term[update_term < 0] = 0.0
-            
-            # Calculate updated x
-            x_candidate_gpu = x_gpu * cp.sqrt(update_term)
-            
-            # Apply move limits and obstacles
-            x_candidate_gpu = cp.clip(
-                x_candidate_gpu,
-                cp.maximum(0.0, x_gpu - move),
-                cp.minimum(1.0, x_gpu + move),
-            )
-            x_candidate_gpu[obstacle_mask_gpu] = 0.0
-            
-            # Apply filter directly using our improved apply_filter function
-            # This avoids unnecessary CPU-GPU transfers
-            xPhysCandidate_gpu = apply_filter(
-                H_gpu, 
-                x_candidate_gpu, 
-                Hs_gpu, 
-                x_gpu.shape, 
-                use_gpu=True
-            )
-            xPhysCandidate_gpu[obstacle_mask_gpu] = 0.0
-            
-            # Check volume constraint (remaining on GPU)
-            vol_constraint = cp.sum(xPhysCandidate_gpu[design_cells_gpu])
-            if vol_constraint > volfrac * design_nele:
-                l1 = lmid
-            else:
-                l2 = lmid
-                
-            xnew_gpu = x_candidate_gpu
-        
-        # Calculate change on GPU
-        change = float(cp.max(cp.abs(xnew_gpu - x_gpu)))
-        
-        # Return GPU array if input was GPU or use_gpu=True
-        if isinstance(x, cp.ndarray) or use_gpu:
-            return xnew_gpu, change
-        else:
-            # Otherwise transfer back to CPU
-            return cp.asnumpy(xnew_gpu), change
-    else:
-        # CPU version (unchanged)
-        xnew = x.copy()
-        design_cells = ~obstacle_mask
+    def candidate(multiplier):
+        # Split the square roots only when the quotient could overflow.
+        if multiplier < np.finfo(float).tiny:
+            return xp.clip(x * xp.sqrt(gain) / np.sqrt(multiplier), lower, upper)
+        return xp.clip(x * xp.sqrt(gain / multiplier), lower, upper)
 
-        while (l2 - l1) / (l1 + l2) > 1e-3:
-            lmid = 0.5 * (l2 + l1)
-            
-            # Calculate update term
-            update_term = -dc / (dv * lmid)
-            update_term[dv < 1e-9] = 0.0
-            update_term[update_term < 0] = 0.0
-            
-            # Calculate new x
-            x_candidate = x * np.sqrt(update_term)
-            x_candidate = np.clip(
-                x_candidate,
-                np.maximum(0.0, x - move),
-                np.minimum(1.0, x + move),
-            )
-            x_candidate[obstacle_mask] = 0.0
-            
-            # Apply filter
-            xPhysCandidate = apply_filter(H, x_candidate, Hs, x.shape, use_gpu=False)
-            xPhysCandidate[obstacle_mask] = 0.0
-            
-            # Check volume constraint
-            if xPhysCandidate[design_cells].sum() > volfrac * design_nele:
-                l1 = lmid
+    # At unit normalized multiplier no variable can increase. The other
+    # endpoint is the largest possible move (possibly a slack constraint).
+    # A multiplicative update cannot revive an exactly zero variable.
+    best = xp.where((x > 0) & (gain > 0), upper, lower)
+    if float((best * dv).sum()) > target:
+        left, right = 0.0, 1.0
+        best = candidate(right)
+        # A low-level caller may start above the target. Expand the
+        # feasible endpoint if the move bounds still permit recovery.
+        if float((best * dv).sum()) > target:
+            if float((lower * dv).sum()) > target:
+                raise ValueError("OC move limits cannot satisfy the volume bound")
+            while float((best * dv).sum()) > target:
+                left, right = right, 2 * right
+                if not np.isfinite(right):
+                    raise RuntimeError("OC multiplier exceeds the floating-point range")
+                best = candidate(right)
+
+        # Tiny positive gains can need more than 128 halvings just to
+        # bracket the root. Stop at tolerance or adjacent floats.
+        while right - left > 1e-6 * right:
+            mid = left + (right - left) / 2
+            if mid == left or mid == right:
+                break
+            trial = candidate(mid)
+            if float((trial * dv).sum()) > target:
+                left = mid
             else:
-                l2 = lmid
-            xnew = x_candidate
-        
-        change = np.abs(xnew - x).max()
-        return xnew, change
+                right, best = mid, trial
+    change = float(xp.max(xp.abs(best - x)))
+    return (cp.asnumpy(best) if return_host else best), change

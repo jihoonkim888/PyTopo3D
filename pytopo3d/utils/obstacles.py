@@ -7,198 +7,49 @@ obstacle configuration files.
 
 import json
 import numpy as np
-from typing import Dict, List, Tuple, Union, Optional
+from pytopo3d.utils.release_notice import warn_040_once
+from typing import Dict, Tuple
 
-def create_cube_obstacle(
-    shape: Tuple[int, int, int],
-    center: Tuple[float, float, float],
-    size: Union[float, Tuple[float, float, float]]
-) -> np.ndarray:
-    """
-    Create a cube or cuboid obstacle mask.
-    
-    Parameters
-    ----------
-    shape : tuple of int
-        Shape of the design domain (nely, nelx, nelz).
-    center : tuple of float
-        Center coordinates of the obstacle as fractions [0-1] of domain size (x, y, z).
-    size : float or tuple of float
-        Size of the obstacle as fraction of domain size. If a single value, creates a cube.
-        If three values, creates a cuboid with (x, y, z) dimensions.
-        
-    Returns
-    -------
-    np.ndarray
-        Boolean mask with True values where the obstacle is located.
-    """
-    nely, nelx, nelz = shape
-    
-    # Convert center from fraction to indices
-    cx = int(center[0] * nelx)
-    cy = int(center[1] * nely)
-    cz = int(center[2] * nelz)
-    
-    # Convert size from fraction to number of elements
-    if isinstance(size, (int, float)):
-        half_x = int(size * nelx / 2)
-        half_y = int(size * nely / 2)
-        half_z = int(size * nelz / 2)
-    else:
-        half_x = int(size[0] * nelx / 2)
-        half_y = int(size[1] * nely / 2)
-        half_z = int(size[2] * nelz / 2)
-    
-    # Calculate bounds with clipping to prevent out-of-bounds indices
-    x_lo, x_hi = max(0, cx - half_x), min(nelx, cx + half_x)
-    y_lo, y_hi = max(0, cy - half_y), min(nely, cy + half_y)
-    z_lo, z_hi = max(0, cz - half_z), min(nelz, cz + half_z)
-    
-    # Create the mask with correct dimensions (nely, nelx, nelz)
-    mask = np.zeros((nely, nelx, nelz), dtype=bool)
-    mask[y_lo:y_hi, x_lo:x_hi, z_lo:z_hi] = True
-    
+
+def _offsets(shape, center):
+    """Cell-centre offsets and side lengths in physical (x,y,z) order."""
+    ny, nx, nz = shape
+    lengths = np.array([nx, ny, nz])
+    y, x, z = np.ogrid[:ny, :nx, :nz]
+    offsets = tuple(grid + 0.5 - c * n for grid, c, n in zip((x, y, z), center, lengths))
+    return offsets, lengths
+
+
+def create_cube_obstacle(shape, center, size) -> np.ndarray:
+    """Box with fractional centre and fractional side lengths in x,y,z order."""
+    offsets, lengths = _offsets(shape, center)
+    half = lengths * np.asarray(size) / 2
+    mask = np.ones(shape, dtype=bool)
+    for offset, extent in zip(offsets, half):
+        mask &= np.abs(offset) <= extent
     return mask
 
-def create_sphere_obstacle(
-    shape: Tuple[int, int, int],
-    center: Tuple[float, float, float],
-    radius: float
-) -> np.ndarray:
-    """
-    Create a spherical obstacle mask.
-    
-    Parameters
-    ----------
-    shape : tuple of int
-        Shape of the design domain (nely, nelx, nelz).
-    center : tuple of float
-        Center coordinates of the obstacle as fractions [0-1] of domain size (x, y, z).
-    radius : float
-        Radius of the sphere as a fraction of the smallest domain dimension.
-        
-    Returns
-    -------
-    np.ndarray
-        Boolean mask with True values where the obstacle is located.
-    """
-    nely, nelx, nelz = shape
-    
-    # Convert center from fraction to indices
-    cx = int(center[0] * nelx)
-    cy = int(center[1] * nely)
-    cz = int(center[2] * nelz)
-    
-    # Convert radius from fraction to number of elements
-    r = int(radius * min(nelx, nely, nelz))
-    
-    # Create coordinates relative to center
-    y_indices, x_indices, z_indices = np.ogrid[:nely, :nelx, :nelz]
-    y_distance = y_indices - cy
-    x_distance = x_indices - cx
-    z_distance = z_indices - cz
-    
-    # Calculate squared distance from center
-    dist_squared = x_distance**2 + y_distance**2 + z_distance**2
-    
-    # Create the mask
-    mask = np.zeros((nely, nelx, nelz), dtype=bool)
-    mask[dist_squared <= r**2] = True
-    
-    return mask
 
-def create_cylinder_obstacle(
-    shape: Tuple[int, int, int],
-    center: Tuple[float, float, float],
-    radius: float,
-    height: float,
-    axis: int = 2
-) -> np.ndarray:
-    """
-    Create a cylindrical obstacle mask.
-    
-    Parameters
-    ----------
-    shape : tuple of int
-        Shape of the design domain (nely, nelx, nelz).
-    center : tuple of float
-        Center coordinates of the obstacle as fractions [0-1] of domain size (x, y, z).
-    radius : float
-        Radius of the cylinder as a fraction of the smallest domain dimension in the
-        plane perpendicular to the cylinder axis.
-    height : float
-        Height of the cylinder as a fraction of the domain dimension along the cylinder axis.
-    axis : int, optional
-        Axis along which the cylinder extends (0=x, 1=y, 2=z). Default is 2 (z-axis).
-        
-    Returns
-    -------
-    np.ndarray
-        Boolean mask with True values where the obstacle is located.
-    """
-    nely, nelx, nelz = shape
-    dimensions = [nelx, nely, nelz]
-    
-    # Convert center from fraction to indices
-    cx = int(center[0] * nelx)
-    cy = int(center[1] * nely)
-    cz = int(center[2] * nelz)
-    center_idx = [cx, cy, cz]
-    
-    # Determine perpendicular dimensions based on axis
-    perp_dims = [i for i in range(3) if i != axis]
-    perp_shape = [dimensions[i] for i in perp_dims]
-    
-    # Convert radius from fraction to number of elements
-    r = int(radius * min(perp_shape))
-    
-    # Convert height from fraction to number of elements
-    h = int(height * dimensions[axis])
-    half_h = h // 2
-    
-    # Calculate bounds for the axis direction with clipping
-    axis_lo = max(0, center_idx[axis] - half_h)
-    axis_hi = min(dimensions[axis], center_idx[axis] + half_h)
-    
-    # Create the mask with correct dimensions
-    mask = np.zeros((nely, nelx, nelz), dtype=bool)
-    
-    # Create coordinates relative to center
-    y_indices, x_indices, z_indices = np.ogrid[:nely, :nelx, :nelz]
-    y_distance = y_indices - cy
-    x_distance = x_indices - cx
-    z_distance = z_indices - cz
-    
-    if axis == 0:  # x-axis
-        # Calculate distance in yz-plane
-        dist_squared = y_distance**2 + z_distance**2
-        # Apply mask for elements within radius and within height bounds
-        x_in_bounds = (x_indices >= axis_lo) & (x_indices < axis_hi)
-        mask[(dist_squared <= r**2) & x_in_bounds] = True
-        
-    elif axis == 1:  # y-axis
-        # Calculate distance in xz-plane
-        dist_squared = x_distance**2 + z_distance**2
-        # Apply mask for elements within radius and within height bounds
-        y_in_bounds = (y_indices >= axis_lo) & (y_indices < axis_hi)
-        mask[(dist_squared <= r**2) & y_in_bounds] = True
-        
-    else:  # z-axis (default)
-        # Calculate distance in xy-plane
-        dist_squared = x_distance**2 + y_distance**2
-        # Apply mask for elements within radius and within height bounds
-        z_in_bounds = (z_indices >= axis_lo) & (z_indices < axis_hi)
-        mask[(dist_squared <= r**2) & z_in_bounds] = True
-    
-    return mask
+def create_sphere_obstacle(shape, center, radius) -> np.ndarray:
+    """Radius is measured relative to the shortest domain dimension."""
+    offsets, lengths = _offsets(shape, center)
+    return sum(d**2 for d in offsets) <= (radius * lengths.min()) ** 2
 
-def create_obstacle_from_config(
-    shape: Tuple[int, int, int],
-    config: Dict
-) -> np.ndarray:
+
+def create_cylinder_obstacle(shape, center, radius, height, axis=2) -> np.ndarray:
+    """Radius uses the shorter transverse length. Height uses the axial length."""
+    if type(axis) is not int or axis not in (0, 1, 2):
+        raise ValueError("Cylinder axis must be an integer 0, 1 or 2")
+    offsets, lengths = _offsets(shape, center)
+    r = radius * np.delete(lengths, axis).min()
+    radial_sq = sum(d**2 for i, d in enumerate(offsets) if i != axis)
+    return (radial_sq <= r**2) & (np.abs(offsets[axis]) <= height * lengths[axis] / 2)
+
+
+def create_obstacle_from_config(shape: Tuple[int, int, int], config: Dict) -> np.ndarray:
     """
     Create an obstacle mask from a configuration dictionary.
-    
+
     Parameters
     ----------
     shape : tuple of int
@@ -206,64 +57,69 @@ def create_obstacle_from_config(
     config : dict
         Configuration dictionary describing the obstacle.
         Must contain 'type' and other required parameters for that type.
-        
+
     Returns
     -------
     np.ndarray
         Boolean mask with True values where the obstacle is located.
     """
-    obstacle_type = config.get('type', '').lower()
-    
-    if obstacle_type == 'cube':
-        center = config.get('center', [0.5, 0.5, 0.5])
-        size = config.get('size', 0.2)
-        return create_cube_obstacle(shape, center, size)
-    
-    elif obstacle_type == 'sphere':
-        center = config.get('center', [0.5, 0.5, 0.5])
-        radius = config.get('radius', 0.2)
+    if not isinstance(config, dict) or not isinstance(config.get("type"), str):
+        raise ValueError("Each obstacle needs a type")
+    obstacle_type = config["type"].lower()
+    center = np.asarray(config.get("center", [0.5] * 3), dtype=float)
+    if center.shape != (3,) or not ((center >= 0) & (center <= 1)).all():
+        raise ValueError("Obstacle center requires three fractions in [0, 1]")
+    for key in ("size", "height", "radius"):
+        if key in config:
+            values = np.asarray(config[key], dtype=float)
+            if values.shape != () and (key != "size" or values.shape != (3,)):
+                raise ValueError(f"Invalid obstacle {key} dimensions")
+            if not (np.isfinite(values) & (values > 0)).all():
+                raise ValueError(f"Obstacle {key} must be positive and finite")
+    if obstacle_type == "cube":
+        return create_cube_obstacle(shape, center, config.get("size", 0.2))
+    radius = config.get("radius", 0.2)
+    if obstacle_type == "sphere":
         return create_sphere_obstacle(shape, center, radius)
-    
-    elif obstacle_type == 'cylinder':
-        center = config.get('center', [0.5, 0.5, 0.5])
-        radius = config.get('radius', 0.2)
-        height = config.get('height', 0.5)
-        axis = config.get('axis', 2)
-        return create_cylinder_obstacle(shape, center, radius, height, axis)
-    
-    else:
-        raise ValueError(f"Unknown obstacle type: {obstacle_type}")
+    if obstacle_type == "cylinder":
+        return create_cylinder_obstacle(
+            shape, center, radius, config.get("height", 0.5), config.get("axis", 2)
+        )
+    raise ValueError(f"Unknown obstacle type: {obstacle_type}")
 
-def parse_obstacle_config_file(
-    config_file: str,
-    shape: Tuple[int, int, int]
-) -> np.ndarray:
+
+def parse_obstacle_config_file(config_file: str, shape: Tuple[int, int, int]) -> np.ndarray:
     """
     Parse a JSON configuration file and create an obstacle mask.
-    
+
     Parameters
     ----------
     config_file : str
         Path to the JSON configuration file.
     shape : tuple of int
         Shape of the design domain (nely, nelx, nelz).
-        
+
     Returns
     -------
     np.ndarray
         Combined boolean mask with True values where any obstacle is located.
     """
-    with open(config_file, 'r') as f:
+    warn_040_once()
+    with open(config_file, "r") as f:
         config = json.load(f)
-    
+
     # Create a mask with all False (no obstacles)
     combined_mask = np.zeros(shape, dtype=bool)
-    
+
     # Process each obstacle in the config
-    obstacles = config.get('obstacles', [])
+    if not isinstance(config, dict) or not isinstance(config.get("obstacles"), list):
+        raise ValueError("Expected a JSON object with an obstacles list")
+    obstacles = config["obstacles"]
     for obstacle_config in obstacles:
         mask = create_obstacle_from_config(shape, obstacle_config)
+        if not mask.any():
+            raise ValueError("Obstacle covers no cells at this grid resolution")
         # Combine with OR operation
         combined_mask = np.logical_or(combined_mask, mask)
-    
-    return combined_mask 
+
+    return combined_mask

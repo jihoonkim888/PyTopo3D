@@ -4,8 +4,10 @@ The tests under `tests/gpu/` need an NVIDIA GPU with CuPy installed, so they are
 **skipped automatically** on CPU-only machines (including the GitHub Actions CI
 runners). They have to be run by hand on a GPU box.
 
-`test_cpu_gpu_parity.py` runs four problems (including unequal Y and Z counts) on the CPU and GPU paths and
-asserts the density fields agree within tolerance. Both paths share the filter builder, so keep the independent
+`test_cpu_gpu_parity.py` runs four fixed-budget comparisons, a one-step masked
+gradient check, an obstacle problem through convergence and an OC update
+with sensitivities that differ by 100 orders of magnitude. Both paths share
+the filter builder, so keep the independent
 distance checks in `tests/test_filter.py` even if parity passes.
 
 ## Running locally on a GPU machine

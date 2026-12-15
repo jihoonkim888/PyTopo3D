@@ -4,6 +4,7 @@ Command-line argument parsing for the 3D topology optimization package.
 
 import argparse
 import os
+import math
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -94,7 +95,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     )
     output_group.add_argument(
         "--smooth-stl",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=True,
         help="Apply smoothing to the exported STL (default: True)",
     )
@@ -188,7 +189,19 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         "--quiet", "-q", action="store_true", help="Suppress output (WARNING level)"
     )
 
-    return parser.parse_args(args)
+    parsed = parser.parse_args(args)
+    if (not parsed.output.endswith(".npy") or os.path.basename(parsed.output) != parsed.output
+            or parsed.output == "design_space_mask.npy"):
+        parser.error("--output must be a .npy filename other than design_space_mask.npy")
+    if not parsed.design_space_stl and min(parsed.nelx, parsed.nely, parsed.nelz) <= 0:
+        parser.error("grid dimensions must be positive")
+    if not math.isfinite(parsed.pitch) or parsed.pitch <= 0:
+        parser.error("--pitch must be positive and finite")
+    if parsed.animation_frequency < 1 or parsed.animation_frames < 2 or not 1 <= parsed.animation_fps <= 100:
+        parser.error("animation requires positive frequency, at least two frames and 1-100 fps")
+    if not 0 < parsed.stl_level < 1 or parsed.smooth_iterations < 0:
+        parser.error("STL level must be in (0, 1) and smoothing iterations nonnegative")
+    return parsed
 
 
 def generate_experiment_name(args: argparse.Namespace) -> str:
@@ -239,6 +252,6 @@ def create_config_dict(args: argparse.Namespace) -> Dict[str, Any]:
     Dict[str, Any]
         Configuration dictionary.
     """
-    config = vars(args)
+    config = vars(args).copy()
     config["timestamp"] = datetime.now().isoformat()
     return config

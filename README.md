@@ -9,7 +9,17 @@
 
 ![Design optimization with boundary conditions](assets/optimization_animation.gif)
 
-A comprehensive Python implementation of 3D Topology Optimization based on SIMP (Solid Isotropic Material with Penalization) method. Unlike traditional MATLAB implementations, PyTopo3D brings the power of 3D SIMP-based optimization to the Python ecosystem with support for obstacle regions.
+PyTopo3D solves a single-load, linear-elastic 3D minimum-compliance problem
+with a volume limit, SIMP interpolation, a density filter and OC updates.
+It is intended for research, teaching and early design exploration.
+
+Read the [scope, equations and limitations](docs/verification/scope.md),
+[verification protocol](docs/verification/plan.md) and
+[measured results](docs/verification/results.md).
+For 0.4.0, see the [migration guide](docs/verification/migration.md).
+**Replication note.** In the official 30 × 10 × 2 Top3d example, 12% of
+cells differed by more than 0.05 at convergence and compliance was 0.92%
+higher. See the [comparison script, measurements and OC diagnosis](docs/verification/top3d.md).
 
 ### Rechecking results from earlier versions
 
@@ -52,8 +62,10 @@ can require more memory. Grids with equal Y and Z counts retain the same filter.
   - [Roadmap](#roadmap)
     - [Version 0.2.0 (Performance \& Coordinate Fix) — released](#version-020-performance--coordinate-fix--released)
     - [Version 0.3.0 (Force-direction Fix) — released](#version-030-force-direction-fix--released)
-    - [Version 0.4.0 (Core Functionality \& Interface)](#version-040-core-functionality--interface)
-    - [Version 0.5.0 (Pre-release Stabilization)](#version-050-pre-release-stabilization)
+    - [Version 0.4.0 (Numerical verification) — released](#version-040-numerical-verification--released)
+    - [Version 0.5.0 (Optimization)](#version-050-optimization)
+    - [Version 0.6.0 (Problem definition)](#version-060-problem-definition)
+    - [Version 0.7.0 (Interfaces)](#version-070-interfaces)
     - [Version 1.0.0 (Stable Release)](#version-100-stable-release)
 
 ## Overview
@@ -77,7 +89,7 @@ You can install PyTopo3D in two ways:
 pip install pytopo3d
 
 # With GPU acceleration support
-pip install pytopo3d[gpu]
+pip install "pytopo3d[gpu]"
 ```
 
 **Option 2: Clone the repository**
@@ -113,9 +125,9 @@ pip install -e ".[gpu]"
 The main optimization parameters are:
 
 - `nelx`, `nely`, `nelz`: Number of elements in x, y, z directions (default: 60, 30, 20)
-- `volfrac`: Volume fraction constraint (0.0-1.0) (default: 0.3)
-- `penal`: Penalization power for SIMP method (default: 3.0)
-- `rmin`: Filter radius for sensitivity filtering (default: 3.0)
+- `volfrac`: Upper bound on designable volume (0 < volfrac <= 1) (default: 0.3)
+- `penal`: SIMP exponent (at least 1) (default: 3.0)
+- `rmin`: Positive density filter radius in elements (default: 3.0)
 - `disp_thres`: Display threshold for 3D visualization (elements with density > disp_thres are shown) (default: 0.5)
 - `tolx`: Convergence tolerance on design change (default: 0.01)
 - `maxloop`: Maximum number of iterations (default: 2000)
@@ -152,7 +164,7 @@ Note: `force_field` is **element**-based — `build_force_vector` spreads each e
 
 ### Command-line Interface
 
-To run a basic optimization:
+From a source checkout, run a basic optimization with the following command. The wheel provides the Python API.
 
 ```bash
 python main.py --nelx 32 --nely 16 --nelz 16 --volfrac 0.3 --penal 3.0 --rmin 3.0
@@ -227,8 +239,8 @@ The obstacle configuration file is a JSON file with the following structure:
   "obstacles": [
     {
       "type": "cube",
-      "center": [0.5, 0.5, 0.2],  // x, y, z as fractions [0-1]
-      "size": 0.15                // single value for a cube
+      "center": [0.5, 0.5, 0.2],
+      "size": 0.15
     },
     {
       "type": "sphere",
@@ -240,12 +252,12 @@ The obstacle configuration file is a JSON file with the following structure:
       "center": [0.75, 0.5, 0.5],
       "radius": 0.08,
       "height": 0.7,
-      "axis": 2                  // 0=x, 1=y, 2=z
+      "axis": 2
     },
     {
       "type": "cube",
       "center": [0.25, 0.75, 0.5],
-      "size": [0.15, 0.05, 0.3]  // [x, y, z] for a cuboid
+      "size": [0.15, 0.05, 0.3]
     }
   ]
 }
@@ -313,12 +325,12 @@ result = top3d(
 The `pitch` parameter directly controls the resolution of the voxelized model:
 
 - Smaller pitch values create higher resolution voxelizations
-- The number of voxels along any dimension = physical length ÷ pitch
+- The voxel count is approximately the physical length divided by pitch, subject to boundary rounding
 - Choose pitch value based on the level of detail needed and computational resources available
 
 ### Exporting Results
 
-You can export the final optimization result as an STL file for 3D printing or further analysis in CAD software.
+Export an isosurface in unit grid coordinates. Check scale, geometry and structural performance separately. The original CAD origin and pitch are not reapplied.
 
 #### Command Line Usage
 
@@ -326,15 +338,15 @@ You can export the final optimization result as an STL file for 3D printing or f
 python main.py --nelx 32 --nely 16 --nelz 16 \
                --volfrac 0.3 --penal 3.0 --rmin 3.0 \
                --export-stl \
-               [--stl-level 0.5] \
-               [--smooth-stl] \
-               [--smooth-iterations 5]
+               --stl-level 0.5 \
+               --smooth-stl \
+               --smooth-iterations 5
 ```
 
 Options:
 - `--export-stl`: Flag to enable STL export of the final optimization result
 - `--stl-level`: Contour level for the marching cubes algorithm (default: 0.5)
-- `--smooth-stl`: Flag to apply Laplacian smoothing to the mesh (default: True)
+- `--smooth-stl`: Apply Laplacian smoothing (default). Use `--no-smooth-stl` to disable it.
 - `--smooth-iterations`: Number of iterations for mesh smoothing (default: 5)
 
 ### Animation Generation
@@ -365,7 +377,7 @@ To use GPU acceleration, install PyTopo3D with GPU support:
 
 ```bash
 # Via pip
-pip install pytopo3d[gpu]
+pip install "pytopo3d[gpu]"
 
 # For development installation
 pip install -e ".[gpu]"
@@ -379,7 +391,7 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
 
 1. **Command Line Interface**:
    ```bash
-   python main.py --gpu --nelx 64 --nely 32 --nelz 32 [other options]
+   python main.py --gpu --nelx 64 --nely 32 --nelz 32
    ```
 
 2. **Python API**:
@@ -403,7 +415,7 @@ GPU acceleration primarily impacts the linear solver step (the most computationa
 
 ### Experiment Management
 
-PyTopo3D includes a robust experiment management system that automatically:
+The CLI records each run in a separate directory under `results/`. It automatically:
 
 - Creates a uniquely named directory for each optimization run
 - Saves all relevant parameters, inputs, and outputs
@@ -462,15 +474,26 @@ Below is the roadmap for future releases of PyTopo3D:
 ### Version 0.3.0 (Force-direction Fix) — released
 - ✅ **`force_field` x/y transpose fix**: `Fx` and `Fy` now act along the correct axes (a regression where `Fx` acted along the `y` axis); see [CHANGELOG](CHANGELOG.md). Breaking only for `force_field` loads carrying distinct `Fx`/`Fy`; default `-z` loads and the golden master are unchanged.
 
-### Version 0.4.0 (Core Functionality & Interface)
-- **Interactive GUI**: Basic graphical user interface for parameter configuration and visualization (replacing the current `matplotlib`-based visualization which slows down with high voxel counts)
-- **Optimization for Mass Minimization** — minimize mass/volume under a performance (compliance) constraint
-- **Improved Convergence Methods** *(conditional)* — penalty continuation / projection, brought in alongside mass minimization only where an observed need (residual gray regions, poor local minima) justifies them, rather than as a standalone change
+### Version 0.4.0 (Numerical verification) — released
 
-### Version 0.5.0 (Pre-release Stabilization)
-- **API Stabilization**: Finalize API design for 1.0 release
-- **Comprehensive Testing**: Extensive test suite for all components (probably with `pytest`). *An initial `pytest` suite (CPU core + packaging guards) and GitHub Actions CI landed early, in 0.1.1.*
-- **Performance Benchmarking**: Establish baseline performance metrics
+- ✅ Shared CPU/GPU evaluator and masked derivatives.
+- ✅ Independent FEM checks, solver diagnostics, reproducible CLI records and corrected mesh coordinates.
+- ✅ [Verification results and limitations](docs/verification/top3d.md).
+
+The following milestones are proposals. No release dates are committed.
+
+### Version 0.5.0 (Optimization)
+
+- Evaluate MMA and mass minimization under a compliance constraint.
+- Evaluate continuation and projection where benchmark results justify them.
+
+### Version 0.6.0 (Problem definition)
+
+- Investigate multiple load cases, passive solid regions and more flexible boundary conditions.
+
+### Version 0.7.0 (Interfaces)
+
+- Consider a GUI, progress callbacks and visualization improvements.
 
 ### Version 1.0.0 (Stable Release)
 - **Production-ready SIMP Implementation**: Stable, well-tested implementation of all core topology optimization features

@@ -1,12 +1,13 @@
 import logging
 import time
-from typing import Any, List, Optional, Tuple, Union
+from numbers import Integral
+from typing import Optional, Union
 
 import matplotlib.pyplot as plt
 import numpy as np
+from pytopo3d.utils.release_notice import warn_040_once
 import trimesh
 from scipy import ndimage
-from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
@@ -34,7 +35,7 @@ def voxel_to_stl(
     level : float, optional
         Contour level for the marching cubes algorithm (default: 0.5)
     padding : int, optional
-        Number of zero-voxel layers to pad around the volume (default: 1)
+        Nonnegative number of zero-voxel layers to pad around the volume (default: 1)
     fix_mesh : bool, optional
         Whether to apply mesh repair operations (default: True)
     smooth_mesh : bool, optional
@@ -42,13 +43,20 @@ def voxel_to_stl(
     smooth_iterations : int, optional
         Number of iterations for mesh smoothing (default: 5)
     upscale_factor : Optional[int], optional
-        Factor to upscale voxel resolution before meshing (default: None)
+        Positive integer factor to upscale voxel resolution before meshing (default: None)
 
     Returns:
     --------
     Union[str, trimesh.Trimesh]
         The path to the saved STL file if output_file is provided, otherwise the generated trimesh.Trimesh object.
     """
+    warn_040_once()
+    if isinstance(padding, bool) or not isinstance(padding, Integral) or padding < 0:
+        raise ValueError("padding must be a nonnegative integer")
+    if upscale_factor is not None and (
+        isinstance(upscale_factor, bool) or not isinstance(upscale_factor, Integral) or upscale_factor < 1
+    ):
+        raise ValueError("upscale_factor must be a positive integer or None")
     # 1. Load the voxel data from the .npy file or use the provided array
     if isinstance(input_file, str):
         voxel_data: np.ndarray = np.load(input_file)
@@ -61,7 +69,9 @@ def voxel_to_stl(
     # exported mesh's x corresponds to the domain's x (nelx), mirroring the import
     # convention in import_design_space.stl_to_design_space. Without this an STL that is
     # imported and then exported comes back with its x and y transposed.
-    voxel_data = voxel_data.swapaxes(0, 1)
+    if voxel_data.ndim != 3 or voxel_data.size == 0 or not np.isfinite(voxel_data).all():
+        raise ValueError("Expected a finite three-dimensional density field")
+    voxel_data = voxel_data.swapaxes(0, 1).astype(float, copy=False)
 
     # 2. Pad the voxel data with zeros to ensure a closed mesh
     if padding > 0:
@@ -73,41 +83,31 @@ def voxel_to_stl(
 
     # 3. Upscale the voxel data if requested
     if upscale_factor and upscale_factor > 1:
-        # Get the original shape
-        original_shape: np.ndarray = np.array(padded_data.shape)
-        # Calculate the new shape
-        new_shape: np.ndarray = original_shape * upscale_factor
-        # Create coordinates for the original data
-        orig_coords: List[np.ndarray] = [np.arange(s) for s in original_shape]
-        # Create coordinates for the upscaled data
-        new_coords: List[np.ndarray] = [
-            np.linspace(0, s - 1, ns) for s, ns in zip(original_shape, new_shape)
-        ]
-        # Use scipy's map_coordinates for smooth interpolation
-        grid: List[np.ndarray] = np.meshgrid(*new_coords, indexing="ij")
-        upscaled_data: np.ndarray = ndimage.map_coordinates(
-            padded_data, grid, order=3, mode="nearest"
+        # Subdivide intervals between sample centres, keeping both endpoints.
+        new_shape = (np.asarray(padded_data.shape) - 1) * upscale_factor + 1
+        padded_data = ndimage.zoom(
+            padded_data, new_shape / np.asarray(padded_data.shape), order=1
         )
-        padded_data = upscaled_data
 
     # 4. Generate a triangulated mesh using marching cubes algorithm
+    if not np.isfinite(level) or not padded_data.min() <= level < padded_data.max():
+        raise ValueError("No STL surface at this level. Check the density range and padding.")
     vertices: np.ndarray
     faces: np.ndarray
     normals: np.ndarray
-    vertices, faces, normals, _ = measure.marching_cubes(padded_data, level=level)
+    vertices, faces, normals, _ = measure.marching_cubes(padded_data, level=level, gradient_direction="ascent")
 
     # 5. Create a mesh object
     mesh: trimesh.Trimesh = trimesh.Trimesh(
         vertices=vertices, faces=faces, normals=normals
     )
 
-    # 6. Apply Laplacian smoothing to the mesh if requested
+    # Unconstrained Laplacian averaging keeps vertices inside the input
+    # bounds. A global volume-restoring rescale can expand beyond the grid.
     if smooth_mesh and smooth_iterations > 0:
-        # Check if the mesh has any vertices to smooth
-        if len(mesh.vertices) > 0:
-            # Laplacian smoothing while preserving volume
-            for _ in range(smooth_iterations):
-                trimesh.smoothing.filter_laplacian(mesh, iterations=1, lamb=0.5)
+        trimesh.smoothing.filter_laplacian(
+            mesh, iterations=smooth_iterations, lamb=0.5, volume_constraint=False
+        )
 
     # 7. Fix mesh if requested (fill holes, remove duplicate vertices, etc.)
     if fix_mesh:
@@ -119,15 +119,9 @@ def voxel_to_stl(
             # Remove duplicate vertices
             mesh = mesh.process(validate=True)
 
-    # 8. If we padded the data, adjust the vertices to compensate
-    if padding > 0:
-        # Calculate the scale factor if we upscaled
-        scale_factor: float = 1.0
-        if upscale_factor and upscale_factor > 1:
-            scale_factor = 1.0 / upscale_factor
-
-        # Shift the vertices back by the padding amount, adjusted for any scaling
-        mesh.vertices = (mesh.vertices * scale_factor) - (padding * scale_factor)
+    # Marching cubes uses sample indices. FE cell i has centre i + 0.5.
+    scale = upscale_factor if upscale_factor and upscale_factor > 1 else 1
+    mesh.vertices = mesh.vertices / scale - padding + 0.5
 
     # 9. Save the mesh as an STL file or return the mesh object
     if output_file:
@@ -152,7 +146,7 @@ def voxel_to_stl(
 # Define the main conversion function
 def voxel_to_stl_tpms(
     input_npy_path: Union[str, np.ndarray],
-    output_stl_path: Optional[str] = "gyroid_with_shell.stl",
+    output_stl_path: Optional[str] = None,
     vox_len: float = 4.0,
     unit_len: float = 4.0,
     C_min: float = 0.0,
@@ -160,7 +154,7 @@ def voxel_to_stl_tpms(
     res_factor: int = 4,
     t_shell: float = 2,
     zero_thresh: float = 1e-6,
-    plot_mapping: bool = True,
+    plot_mapping: bool = False,
 ) -> Union[str, trimesh.Trimesh]:
     """
     Converts a 3D density mask from a numpy array or file to a STL mesh with a TPMS infill and a shell.
@@ -168,7 +162,7 @@ def voxel_to_stl_tpms(
     Args:
         input_npy_path: Path to the input numpy file containing the 3D density array or the array itself.
         output_stl_path: Path for the output STL file. If None, the trimesh object is returned.
-                         Defaults to "gyroid_with_shell.stl".
+                         The default is None. An explicit path can replace an existing file.
         vox_len: Voxel length in mm.
                  Increasing this value means each voxel in the input array represents a larger physical space,
                  leading to a coarser representation of the input density. Decreasing it leads to a finer representation.
@@ -198,7 +192,8 @@ def voxel_to_stl_tpms(
                      Increasing this value means more of the low-density input is treated as empty, potentially
                      shrinking the design. Decreasing it allows material generation in lower-density regions.
                      Defaults to 1e-6.
-        plot_mapping: Whether to plot and save the κ-ρ mapping function. Defaults to True.
+        plot_mapping: Save the κ-ρ mapping to stromberg_mapping.png in the working directory,
+                      replacing any existing plot. Defaults to False.
 
     Returns:
         Union[str, trimesh.Trimesh]: The path to the saved STL file if output_stl_path is provided, otherwise the generated trimesh.Trimesh object.
@@ -217,35 +212,29 @@ def voxel_to_stl_tpms(
         raise TypeError("input_npy_path must be a string path or a NumPy array.")
     # Match voxel_to_stl / stl_to_design_space: densities are (nely, nelx, nelz);
     # swap the first two axes so the TPMS mesh's x maps to the domain's x (nelx).
+    warn_040_once()
+    if V.ndim != 3 or V.size == 0 or not np.isfinite(V).all():
+        raise ValueError("TPMS requires a nonempty finite three-dimensional density field")
     V = V.swapaxes(0, 1)
     logging.debug(f"   Data shape: {V.shape}   (took {time.time() - t1:.2f}s)")
 
     # ── 2. Define regular & evaluation grids ─────────────────────────────────
     logging.info("2. Defining grids...")
     t1 = time.time()
-    Nx, Ny, Nz = V.shape
-    phys = np.array([Nx, Ny, Nz]) * vox_len
-    x_cent = np.linspace(vox_len / 2, phys[0] - vox_len / 2, Nx)
-    y_cent = np.linspace(vox_len / 2, phys[1] - vox_len / 2, Ny)
-    z_cent = np.linspace(vox_len / 2, phys[2] - vox_len / 2, Nz)
-
-    eval_dims = np.maximum(phys / vox_len * res_factor, 2).astype(int)
-    x_eval = np.linspace(0, phys[0], eval_dims[0])
-    y_eval = np.linspace(0, phys[1], eval_dims[1])
-    z_eval = np.linspace(0, phys[2], eval_dims[2])
-    Xg, Yg, Zg = np.meshgrid(x_eval, y_eval, z_eval, indexing="ij")
-    logging.debug(f"   Eval dims: {eval_dims}   (took {time.time() - t1:.2f}s)")
-
-    # ── 3. Interpolate density to fine grid ──────────────────────────────────
-    logging.info("3. Interpolating density...")
-    t1 = time.time()
-    interp = RegularGridInterpolator(
-        (x_cent, y_cent, z_cent), V, method="linear", bounds_error=False, fill_value=0
-    )
-    density = interp(np.stack([Xg, Yg, Zg], axis=-1))
-    logging.debug(
-        f"   Density range: {density.min():.4f} to {density.max():.4f}   (took {time.time() - t1:.2f}s)"
-    )
+    if isinstance(res_factor, bool) or not isinstance(res_factor, Integral) or res_factor < 1:
+        raise ValueError("res_factor must be a positive integer")
+    if not np.isfinite([vox_len, unit_len, t_shell, C_min, C_max]).all():
+        raise ValueError("TPMS lengths and mapping parameters must be finite")
+    if min(vox_len, unit_len) <= 0 or not 0 < zero_thresh <= 1 or t_shell < 0:
+        raise ValueError("Invalid TPMS lengths, zero threshold or shell thickness")
+    if V.max() < zero_thresh:
+        raise ValueError("No TPMS material reaches zero_thresh")
+    dx = vox_len / res_factor
+    # Sample at subcell centres and extend edge values over their outer half cells.
+    axes = [(np.arange(n * res_factor) + .5) * dx for n in V.shape]
+    Xg, Yg, Zg = np.meshgrid(*axes, indexing="ij", sparse=True)
+    density = ndimage.zoom(V.astype(float), res_factor, order=1,
+                           mode="nearest", grid_mode=True)
 
     # ── 4. Strömberg nonlinear κ-mapping ─────────────────────────────────────
     logging.info("4. Applying Strömberg nonlinear κ-mapping...")
@@ -302,53 +291,22 @@ def voxel_to_stl_tpms(
         f"   Scalar field range: {scalar_field.min():.4f} to {scalar_field.max():.4f}   (took {time.time() - t1:.2f}s)"
     )
 
-    # ── 6. Mask zero-density regions ─────────────────────────────────────────
-    logging.info("6. Masking zero-density regions...")
-    t1 = time.time()
-    mask0 = density < zero_thresh
-    valid = scalar_field[~mask0]
-    lv = (np.max(np.abs(valid)) * 10 + 1) if valid.size > 0 else 1e9
-    scalar_field[mask0] = lv
-    logging.debug(f"   Masked {mask0.sum()} / {mask0.size} points   (took {time.time() - t1:.2f}s)")
-
-    # ── 7. Generate shell field & mask TPMS outside core ────────────────────
-    logging.info("7. Computing shell from density mask (pure shell + pure TPMS core)...")
-    t1 = time.time()
-
-    # 7.1 domain mask & signed‐distance (as before)
-    domain_mask = density >= zero_thresh  # where any material exists
-    dx = x_eval[1] - x_eval[0]
-    dist_in = distance_transform_edt(domain_mask) * dx
-    dist_out = distance_transform_edt(~domain_mask) * dx
-    signed_dist = dist_in - dist_out
-
-    # 7.2 shell field
-    shell_field = signed_dist - t_shell
-    shell_field[~domain_mask] = np.inf  # outside original domain, no shell
-
-    # 7.3 carve out TPMS so it only lives **inside core** (signed_dist > t_shell)
-    #     i.e. remove any TPMS inside the shell thickness band
-    shell_region = signed_dist <= t_shell
-    scalar_field[shell_region] = +np.inf  # force combined_field to pick shell_field there
-
-    # 7.4 combine for final union:
-    #      - inside shell band → shell_field <= 0 gives solid shell
-    #      - outside shell band → combined_field = scalar_field (gyroid carve)
-    combined_field = np.minimum(scalar_field, shell_field)
-
-    logging.info(f"   Shell+core field built   (took {time.time() - t1:.2f}s)")
-
-    # ── 8. Marching cubes & export STL ─────────────────────────────────────
-    logging.info("8. Generating mesh with marching cubes...")
-    t1 = time.time()
+    # A finite exterior layer closes full blocks, including single-voxel slabs.
+    # Distances to the face are half a sample less than centre distances.
+    domain = np.pad(density >= zero_thresh, 1)
+    inside = (distance_transform_edt(domain) - .5) * dx
+    shell = inside - t_shell
+    combined_field = np.maximum(-inside, np.minimum(np.pad(scalar_field, 1), shell))
+    combined_field[~domain] = dx / 2
     verts, faces, normals, _ = measure.marching_cubes(
         combined_field, level=0, spacing=(dx, dx, dx)
     )
+    verts -= dx / 2
     logging.debug(
         f"   Mesh: {len(verts)} verts, {len(faces)} faces   (took {time.time() - t1:.2f}s)"
     )
 
-    logging.info("9. Exporting to binary STL or returning mesh...")
+    logging.info("Exporting to binary STL or returning mesh...")
     t1 = time.time()
     mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
