@@ -86,6 +86,6 @@ class ComplianceEvaluator:
         energy = element_compliance(u, self.edofMat, self.KE).reshape(self.shape, order="F")
         c = float((modulus * energy).sum())
         if not np.isfinite(c) or c <= 0:
-            raise RuntimeError(f"Invalid compliance: {c}")
+            raise RuntimeError(f"Invalid compliance: {c}. Check boundary conditions and rescale extreme loads.")
         dc = -penal * delta * xPhys ** (penal - 1) * energy
         return c, self._adjoint(dc), self._adjoint(xp.ones_like(xPhys))

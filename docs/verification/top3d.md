@@ -108,3 +108,13 @@ the maximum CPU/GPU density difference was 2.32e-6, the volume fraction
 difference was 6.61e-8 and no cell exceeded 0.05. The CPU field was
 unchanged. The maximum changes between GPU runs were below 4.97e-7 on this
 grid and 2.14e-7 on 80 × 40 × 24. Compare with tolerances when rerunning.
+
+## Limits observed during review
+
+* With the default TPMS settings, a uniform 4 × 4 × 4 array of density
+  0.001 produced a shell and lattice occupying about 82% of the bounding
+  volume. Use an independent analysis for any properties of that geometry.
+* On the small SciPy load-scaling test, factors of 1e-150 and 1e150
+  preserved the design within 0.002. At 1e153 the element energy overflowed
+  and the solver raised `OptimizationError`. Checking the input load alone
+  cannot ensure that every intermediate quantity fits in float64.

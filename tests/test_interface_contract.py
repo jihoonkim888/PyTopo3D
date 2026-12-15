@@ -170,3 +170,29 @@ def test_example_scripts_use_valid_arguments():
 def test_invalid_stl_sampling_options(kwargs):
     with pytest.raises(ValueError, match=next(iter(kwargs))):
         voxel_to_stl(np.ones((3, 5, 2)), smooth_mesh=False, **kwargs)
+
+
+def test_tpms_default_preserves_existing_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    names = [Path("gyroid_with_shell.stl"), Path("stromberg_mapping.png")]
+    for path in names:
+        path.write_bytes(b"previous result")
+    data = np.ones((2, 2, 2))
+    mesh = voxel_to_stl_tpms(data)
+    assert len(mesh.faces) > 0
+    for path in names:
+        assert path.read_bytes() == b"previous result"
+    assert voxel_to_stl_tpms(data, "requested.stl", plot_mapping=True) == "requested.stl"
+    assert Path("requested.stl").stat().st_size > 0
+    assert names[1].read_bytes().startswith(b"\x89PNG")
+
+
+def test_unmeshable_inputs():
+    with pytest.raises(ValueError, match="level"):
+        voxel_to_stl(np.full((3, 3, 3), 0.3))
+    with pytest.raises(ValueError, match="three-dimensional"):
+        voxel_to_stl_tpms(np.ones((3, 3)))
+    with pytest.raises(ValueError, match="zero_thresh"):
+        voxel_to_stl_tpms(np.zeros((3, 3, 3)))
+    with pytest.raises(ValueError, match="res_factor"):
+        voxel_to_stl_tpms(np.ones((3, 3, 3)), res_factor=True)

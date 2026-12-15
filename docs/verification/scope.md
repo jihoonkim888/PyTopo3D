@@ -53,7 +53,10 @@ at both ends. Forward filtering and this adjoint generally differ at edges.
 
 SciPy is the CPU reference. Check PyPardiso and CUDA/CuPy separately with
 the same cases. Verify optional GIF, STL and TPMS outputs as representations
-of data. Hardware limits bound feasible problem sizes. No guarantee of
+of data. TPMS uses a threshold and shell with illustrative infill.
+It does not reproduce the optimized volume or stiffness. Use load units
+that keep all element energies and compliance representable in float64.
+Hardware limits bound feasible problem sizes. No guarantee of
 bitwise identity across backends, a global optimum, printable geometry or
 engineering certification.
 

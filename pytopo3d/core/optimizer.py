@@ -65,6 +65,7 @@ def top3d(
 ) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """Solve a single load case, returning physical density indexed [y, x, z].
 
+    disp_thres is retained for display compatibility and does not affect the solve.
     With return_info or save_history, also return a dict with stop_reason,
     iterations, change, solver, volume_fraction and compliance. Only
     save_history retains density snapshots. See docs/verification/scope.md.
@@ -194,7 +195,7 @@ def top3d(
             )
             rho = physical(x)
 
-    except (RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
+    except (RuntimeError, ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
         raise OptimizationError(exc, step, history) from exc
 
     reason = "converged" if change <= tolx else "maxloop"

@@ -84,6 +84,11 @@ print(info["solver"], info["stop_reason"], info["compliance"])
   or `None` for `upscale_factor`. Upscaling interpolates linearly between
   samples. STL import does not preserve CAD units, origin or an inverse transform.
   Inversion only complements the voxelized bounding box.
+* `voxel_to_stl_tpms(data)` now returns a mesh and leaves the working
+  directory untouched. To request the old file outputs, call
+  `voxel_to_stl_tpms(data, "gyroid_with_shell.stl", plot_mapping=True)`.
+  This also writes `stromberg_mapping.png` in the working directory.
+  Explicit outputs can replace files. Use a separate directory per run.
 * TPMS is an illustrative gyroid and shell construction. Its threshold and
   thickness mapping can turn low densities into solid features. It has
   **no volume or stiffness equivalence guarantee**. Check the exported

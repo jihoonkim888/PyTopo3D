@@ -69,7 +69,7 @@ def voxel_to_stl(
     # exported mesh's x corresponds to the domain's x (nelx), mirroring the import
     # convention in import_design_space.stl_to_design_space. Without this an STL that is
     # imported and then exported comes back with its x and y transposed.
-    if voxel_data.ndim != 3 or not np.isfinite(voxel_data).all():
+    if voxel_data.ndim != 3 or voxel_data.size == 0 or not np.isfinite(voxel_data).all():
         raise ValueError("Expected a finite three-dimensional density field")
     voxel_data = voxel_data.swapaxes(0, 1).astype(float, copy=False)
 
@@ -90,6 +90,8 @@ def voxel_to_stl(
         )
 
     # 4. Generate a triangulated mesh using marching cubes algorithm
+    if not np.isfinite(level) or not padded_data.min() <= level < padded_data.max():
+        raise ValueError("No STL surface at this level. Check the density range and padding.")
     vertices: np.ndarray
     faces: np.ndarray
     normals: np.ndarray
@@ -144,7 +146,7 @@ def voxel_to_stl(
 # Define the main conversion function
 def voxel_to_stl_tpms(
     input_npy_path: Union[str, np.ndarray],
-    output_stl_path: Optional[str] = "gyroid_with_shell.stl",
+    output_stl_path: Optional[str] = None,
     vox_len: float = 4.0,
     unit_len: float = 4.0,
     C_min: float = 0.0,
@@ -152,7 +154,7 @@ def voxel_to_stl_tpms(
     res_factor: int = 4,
     t_shell: float = 2,
     zero_thresh: float = 1e-6,
-    plot_mapping: bool = True,
+    plot_mapping: bool = False,
 ) -> Union[str, trimesh.Trimesh]:
     """
     Converts a 3D density mask from a numpy array or file to a STL mesh with a TPMS infill and a shell.
@@ -160,7 +162,7 @@ def voxel_to_stl_tpms(
     Args:
         input_npy_path: Path to the input numpy file containing the 3D density array or the array itself.
         output_stl_path: Path for the output STL file. If None, the trimesh object is returned.
-                         Defaults to "gyroid_with_shell.stl".
+                         The default is None. An explicit path can replace an existing file.
         vox_len: Voxel length in mm.
                  Increasing this value means each voxel in the input array represents a larger physical space,
                  leading to a coarser representation of the input density. Decreasing it leads to a finer representation.
@@ -190,7 +192,8 @@ def voxel_to_stl_tpms(
                      Increasing this value means more of the low-density input is treated as empty, potentially
                      shrinking the design. Decreasing it allows material generation in lower-density regions.
                      Defaults to 1e-6.
-        plot_mapping: Whether to plot and save the κ-ρ mapping function. Defaults to True.
+        plot_mapping: Save the κ-ρ mapping to stromberg_mapping.png in the working directory,
+                      replacing any existing plot. Defaults to False.
 
     Returns:
         Union[str, trimesh.Trimesh]: The path to the saved STL file if output_stl_path is provided, otherwise the generated trimesh.Trimesh object.
@@ -210,16 +213,22 @@ def voxel_to_stl_tpms(
     # Match voxel_to_stl / stl_to_design_space: densities are (nely, nelx, nelz);
     # swap the first two axes so the TPMS mesh's x maps to the domain's x (nelx).
     warn_040_once()
+    if V.ndim != 3 or V.size == 0 or not np.isfinite(V).all():
+        raise ValueError("TPMS requires a nonempty finite three-dimensional density field")
     V = V.swapaxes(0, 1)
     logging.debug(f"   Data shape: {V.shape}   (took {time.time() - t1:.2f}s)")
 
     # ── 2. Define regular & evaluation grids ─────────────────────────────────
     logging.info("2. Defining grids...")
     t1 = time.time()
-    if not isinstance(res_factor, int) or res_factor < 1 or min(vox_len, unit_len) <= 0:
-        raise ValueError("Expected positive res_factor, vox_len and unit_len")
-    if not np.isfinite(V).all() or not 0 < zero_thresh <= 1 or t_shell < 0:
-        raise ValueError("Invalid density field, zero threshold or shell thickness")
+    if isinstance(res_factor, bool) or not isinstance(res_factor, Integral) or res_factor < 1:
+        raise ValueError("res_factor must be a positive integer")
+    if not np.isfinite([vox_len, unit_len, t_shell, C_min, C_max]).all():
+        raise ValueError("TPMS lengths and mapping parameters must be finite")
+    if min(vox_len, unit_len) <= 0 or not 0 < zero_thresh <= 1 or t_shell < 0:
+        raise ValueError("Invalid TPMS lengths, zero threshold or shell thickness")
+    if V.max() < zero_thresh:
+        raise ValueError("No TPMS material reaches zero_thresh")
     dx = vox_len / res_factor
     # Sample at subcell centres and extend edge values over their outer half cells.
     axes = [(np.arange(n * res_factor) + .5) * dx for n in V.shape]
