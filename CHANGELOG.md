@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Density filter dropped neighbors when `nely != nelz`.** `build_filter` listed the element
+  centers z-fastest but used the KD-tree results as y-fastest element indices, so on grids with
+  different y and z element counts it looked up the neighbors of the wrong elements and kept
+  only the few that also passed the distance check. The filter was then too weak to suppress
+  checkerboarding. Present since the KD-tree search was introduced (0.1.1 through 0.3.0).
+
+  **Impact:** results change for every grid with `nely != nelz`, including the default
+  60x30x20 CLI grid. Grids with `nely == nelz`, including the golden-master case, build the
+  same filter matrix as before.
+
+### Added
+
+- `tests/test_filter.py` checks `build_filter` against a direct all-pairs distance computation
+  on grids with unequal element counts.
+
 ### Removed
 
 - The transitional one-time notice for the 0.2.0 STL x/y axis-convention change. It outlived

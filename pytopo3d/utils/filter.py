@@ -49,11 +49,10 @@ def build_filter(
     x_coords = np.arange(nelx) + 0.5
     y_coords = np.arange(nely) + 0.5
     z_coords = np.arange(nelz) + 0.5
-    # Use 'ij' indexing consistent with element index calculation (k changes fastest)
+    # Row e of `centers` must be element e = k*nelx*nely + i*nely + j (y fastest, then x,
+    # then z). The arrays are indexed [k, i, j], so that is their C-order ravel.
     zz, xx, yy = np.meshgrid(z_coords, x_coords, y_coords, indexing="ij")
-    centers = np.vstack(
-        (xx.ravel(order="F"), yy.ravel(order="F"), zz.ravel(order="F"))
-    ).T
+    centers = np.column_stack((xx.ravel(), yy.ravel(), zz.ravel()))
 
     # 2. Build KD-Tree to find potential neighbors efficiently
     tree = cKDTree(centers)
