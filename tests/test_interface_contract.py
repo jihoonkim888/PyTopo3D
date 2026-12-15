@@ -164,3 +164,9 @@ def test_example_scripts_use_valid_arguments():
         tokens = shlex.split(script.read_text().replace(chr(92) + "\n", " "), comments=True)
         assert tokens[:2] == ["python", "main.py"]
         parse_args(tokens[2:])
+
+
+@pytest.mark.parametrize("kwargs", [{"padding": -1}, {"upscale_factor": 1.5}, {"upscale_factor": 0}])
+def test_invalid_stl_sampling_options(kwargs):
+    with pytest.raises(ValueError, match=next(iter(kwargs))):
+        voxel_to_stl(np.ones((3, 5, 2)), smooth_mesh=False, **kwargs)

@@ -1,10 +1,9 @@
 """GPU <-> CPU cross-validation.
 
-Skipped automatically unless CuPy is importable (i.e. on a CUDA box). This is the
-one test that anchors *correctness* rather than just no-regression: the CPU and GPU
-code paths are independent implementations of the same algorithm, so on identical
-inputs they must produce the same density field. Agreement is strong evidence both
-paths are right; disagreement localizes a bug to one of them.
+Skipped automatically unless CuPy is importable (i.e. on a CUDA box).
+The solvers and array libraries differ across backends. These checks detect
+backend discrepancies in the shared optimization code. Independent FEM
+and gradient tests check the underlying equations.
 
 Run on a GPU machine, or on a Slurm cluster -- see tests/gpu/README.md and
 tests/gpu/slurm_gpu_test.sbatch.
@@ -99,3 +98,15 @@ def test_cylinder_to_convergence():
         assert abs(result["volume_fraction"] - case["volfrac"]) < MEAN_TOL
     assert np.mean(np.abs(cpu-gpu) > VOXEL_DELTA) <= MAX_FRAC_DISAGREE
     assert a["compliance"] == pytest.approx(b["compliance"], rel=1e-4)
+
+
+def test_oc_extreme_gain_ratio_on_device():
+    from pytopo3d.utils.oc_update import optimality_criteria_update
+
+    new, _ = optimality_criteria_update(
+        cp.full(2, 0.5), cp.array([-1.0, -1e-100]), cp.ones(2),
+        0.6, None, None, 2, cp.zeros(2, bool), 2, use_gpu=True
+    )
+    assert isinstance(new, cp.ndarray)
+    assert float(new.sum()) <= 1.2
+    np.testing.assert_allclose(cp.asnumpy(new), [0.7, 0.5], rtol=1e-6)

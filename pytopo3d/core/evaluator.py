@@ -70,7 +70,12 @@ class ComplianceEvaluator:
         free = self.freedofs0
         Kff = self.K[free, :][:, free]
         rhs = self.F[free]
-        uf = self.solver_func(Kff, rhs)
+        try:
+            uf = self.solver_func(Kff, rhs)
+        except Exception as exc:
+            # Backends such as PyPardiso define their own exception types.
+            # Keep the cause and let top3d attach the last saved snapshots.
+            raise RuntimeError(f"Linear solve failed: {exc}") from exc
         # Check the true residual even if the iterative solver reported success.
         scale = xp.max(xp.abs(rhs))
         residual = float(xp.linalg.norm((Kff @ uf - rhs) / scale) / xp.linalg.norm(rhs / scale))

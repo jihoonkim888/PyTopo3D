@@ -45,7 +45,7 @@ does not guarantee lower final compliance.
 In a **separate diagnostic**, we replaced only Python's OC step with the
 reference rule. Both runs then matched Top3d's iteration counts. For the
 first example the maximum density difference fell to 0.000159 and the
-relative compliance difference to 3.13e-10. For the second, the maximum
+relative compliance difference to 3.12e-10. For the second, the maximum
 density difference was below 2e-14. This isolates the update rule as the
 source of the observed divergence. The default comparison still reports
 failure. The diagnostic is confined to the script and does not modify the
@@ -102,3 +102,9 @@ and 3.43e-9 in mean volume fraction. No cell exceeded 0.05. The largest
 grid was a GPU capacity check only. Use the environment in
 [the numerical review](results.md) and call
 `top3d(nx, ny, nz, .3, 3., 3., .5, maxloop=3, return_info=True, use_gpu=gpu)`.
+
+A repeat after the OC edge-case fixes used the same settings. On 60 × 30 × 20
+the maximum CPU/GPU density difference was 2.32e-6, the volume fraction
+difference was 6.61e-8 and no cell exceeded 0.05. The CPU field was
+unchanged. The maximum changes between GPU runs were below 4.97e-7 on this
+grid and 2.14e-7 on 80 × 40 × 24. Compare with tolerances when rerunning.

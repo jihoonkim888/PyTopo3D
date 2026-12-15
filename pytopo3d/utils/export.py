@@ -1,5 +1,6 @@
 import logging
 import time
+from numbers import Integral
 from typing import Optional, Union
 
 import matplotlib.pyplot as plt
@@ -34,7 +35,7 @@ def voxel_to_stl(
     level : float, optional
         Contour level for the marching cubes algorithm (default: 0.5)
     padding : int, optional
-        Number of zero-voxel layers to pad around the volume (default: 1)
+        Nonnegative number of zero-voxel layers to pad around the volume (default: 1)
     fix_mesh : bool, optional
         Whether to apply mesh repair operations (default: True)
     smooth_mesh : bool, optional
@@ -42,7 +43,7 @@ def voxel_to_stl(
     smooth_iterations : int, optional
         Number of iterations for mesh smoothing (default: 5)
     upscale_factor : Optional[int], optional
-        Factor to upscale voxel resolution before meshing (default: None)
+        Positive integer factor to upscale voxel resolution before meshing (default: None)
 
     Returns:
     --------
@@ -50,6 +51,12 @@ def voxel_to_stl(
         The path to the saved STL file if output_file is provided, otherwise the generated trimesh.Trimesh object.
     """
     warn_040_once()
+    if isinstance(padding, bool) or not isinstance(padding, Integral) or padding < 0:
+        raise ValueError("padding must be a nonnegative integer")
+    if upscale_factor is not None and (
+        isinstance(upscale_factor, bool) or not isinstance(upscale_factor, Integral) or upscale_factor < 1
+    ):
+        raise ValueError("upscale_factor must be a positive integer or None")
     # 1. Load the voxel data from the .npy file or use the provided array
     if isinstance(input_file, str):
         voxel_data: np.ndarray = np.load(input_file)

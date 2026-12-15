@@ -5,8 +5,9 @@ The tests under `tests/gpu/` need an NVIDIA GPU with CuPy installed, so they are
 runners). They have to be run by hand on a GPU box.
 
 `test_cpu_gpu_parity.py` runs four fixed-budget comparisons, a one-step masked
-gradient check and an obstacle problem through convergence. The latter two
-also verify that the CUDA path actually ran. Both paths share the filter builder, so keep the independent
+gradient check, an obstacle problem through convergence and an OC update
+with sensitivities that differ by 100 orders of magnitude. Both paths share
+the filter builder, so keep the independent
 distance checks in `tests/test_filter.py` even if parity passes.
 
 ## Running locally on a GPU machine

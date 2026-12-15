@@ -90,6 +90,9 @@ def optimality_criteria_update(
     target = volfrac * design_nele
 
     def candidate(multiplier):
+        # Split the square roots only when the quotient could overflow.
+        if multiplier < np.finfo(float).tiny:
+            return xp.clip(x * xp.sqrt(gain) / np.sqrt(multiplier), lower, upper)
         return xp.clip(x * xp.sqrt(gain / multiplier), lower, upper)
 
     # At unit normalized multiplier no variable can increase. The other
@@ -99,16 +102,27 @@ def optimality_criteria_update(
     if float((best * dv).sum()) > target:
         left, right = 0.0, 1.0
         best = candidate(right)
-        for _ in range(128):
-            mid = (left + right) / 2
+        # A low-level caller may start above the target. Expand the
+        # feasible endpoint if the move bounds still permit recovery.
+        if float((best * dv).sum()) > target:
+            if float((lower * dv).sum()) > target:
+                raise ValueError("OC move limits cannot satisfy the volume bound")
+            while float((best * dv).sum()) > target:
+                left, right = right, 2 * right
+                if not np.isfinite(right):
+                    raise RuntimeError("OC multiplier exceeds the floating-point range")
+                best = candidate(right)
+
+        # Tiny positive gains can need more than 128 halvings just to
+        # bracket the root. Stop at tolerance or adjacent floats.
+        while right - left > 1e-6 * right:
+            mid = left + (right - left) / 2
+            if mid == left or mid == right:
+                break
             trial = candidate(mid)
             if float((trial * dv).sum()) > target:
                 left = mid
             else:
                 right, best = mid, trial
-            if right - left <= 1e-6 * right:
-                break
-        else:
-            raise RuntimeError("OC multiplier bisection did not converge")
     change = float(xp.max(xp.abs(best - x)))
     return (cp.asnumpy(best) if return_host else best), change

@@ -179,3 +179,58 @@ def test_distributed_force_on_masked_element_is_diagnosed():
     force[1, 1, 1, 2] = -1
     with pytest.raises(ValueError, match="force_field"):
         top3d(**CASE, obstacle_mask=mask, force_field=force)
+
+
+def test_oc_extreme_gain_ratio():
+    from pytopo3d.utils.oc_update import optimality_criteria_update
+
+    x = np.full(2, 0.5)
+    new, _ = optimality_criteria_update(
+        x, np.array([-1.0, -1e-100]), np.ones(2), 0.6, None, None, 2, np.zeros(2, bool), 2
+    )
+    assert new.sum() <= 1.2
+    np.testing.assert_allclose(new, [0.7, 0.5], rtol=1e-6)
+
+
+def test_oc_infeasible_move_limit():
+    from pytopo3d.utils.oc_update import optimality_criteria_update
+
+    with pytest.raises(ValueError, match="volume"):
+        optimality_criteria_update(
+            np.full(2, 0.9), -np.ones(2), np.ones(2), 0.3, None, None, 2, np.zeros(2, bool), 2
+        )
+
+
+def test_backend_exception_preserves_history(monkeypatch):
+    from pytopo3d.core.optimizer import OptimizationError
+    from pytopo3d.utils.solver import solvers
+
+    class BackendError(Exception):
+        pass
+
+    solve = solvers["cpu"]
+    calls = 0
+
+    def fail_on_second(matrix, rhs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise BackendError("factorization failed")
+        return solve(matrix, rhs)
+
+    monkeypatch.setitem(solvers, "cpu", fail_on_second)
+    with pytest.raises(OptimizationError, match="factorization failed") as exc:
+        top3d(**CASE, save_history=True, history_frequency=1)
+    assert exc.value.history["iteration_history"] == [0]
+    assert exc.value.history["stop_reason"] == "failed"
+    assert isinstance(exc.value.__cause__.__cause__, BackendError)
+
+
+def test_oc_recovers_when_move_limit_permits():
+    from pytopo3d.utils.oc_update import optimality_criteria_update
+
+    new, _ = optimality_criteria_update(
+        np.full(2, 0.6), -np.ones(2), np.ones(2), 0.5, None, None, 2, np.zeros(2, bool), 2
+    )
+    assert new.sum() <= 1
+    np.testing.assert_allclose(new, 0.5, rtol=1e-6)

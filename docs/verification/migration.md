@@ -46,7 +46,10 @@ print(info["solver"], info["stop_reason"], info["compliance"])
   represents the initial design. A final off-cadence frame is included once.
   The summary names `converged` (maximum design change <= tolx) or `maxloop`.
   Neither is a proof of optimality. On numerical failure, catch
-  `OptimizationError` for the last saved snapshots, if requested.
+  `OptimizationError` for the last saved snapshots, if requested. On failure,
+  `error.history` reports `stop_reason="failed"`, the failed state index
+  in `iterations` and any requested history lists. The final objective
+  and other success-only fields are unavailable.
 * Use positive integral grid sizes, maxloop and history frequency, finite
   0 < volfrac <= 1, penal >= 1, rmin > 0, tolx >= 0 and 0 <= disp_thres <= 1.
   Radii at most 1 implement identity filtering. Use ordinary float64 force
@@ -59,7 +62,9 @@ print(info["solver"], info["stop_reason"], info["compliance"])
   Arbitrary STL domains may require custom loads and supports via Python.
 * Low-level OC callers must pass the exact unguarded derivative of the
   **total** physical volume, zero on obstacles. Do not add a division offset.
-  A CuPy installation without a GPU solver now fails explicitly. If CuPy is
+  OC raises `ValueError` when the move limit makes the volume target
+  unreachable.
+* A CuPy installation without a GPU solver now fails explicitly. If CuPy is
   absent, top3d retains its logged CPU fallback. Check the reported solver.
 
 ## CLI and geometry
@@ -75,8 +80,9 @@ print(info["solver"], info["stop_reason"], info["compliance"])
   list is valid. Save masks if subsequent comparisons require exact geometry.
 * Regular STL export uses unit grid coordinates, cell centre i + 0.5 and
   outward winding. Smoothing can shrink features. Use --no-smooth-stl for
-  comparison. Upscaling uses linear interpolation between samples. STL
-  import does not preserve CAD units, origin or an inverse transform.
+  comparison. Use a nonnegative integer for `padding` and a positive integer
+  or `None` for `upscale_factor`. Upscaling interpolates linearly between
+  samples. STL import does not preserve CAD units, origin or an inverse transform.
   Inversion only complements the voxelized bounding box.
 * TPMS is an illustrative gyroid and shell construction. Its threshold and
   thickness mapping can turn low densities into solid features. It has
