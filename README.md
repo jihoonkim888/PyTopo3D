@@ -11,7 +11,10 @@ use CUDA with CuPy.
 [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) |
 [Paper](https://arxiv.org/abs/2504.05604)
 
-![3D optimization with fixed supports, an excluded channel and a downward load](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/optimization_animation.gif)
+![Material forms around a clear passage as PyTopo3D optimizes a beam fixed on the left and loaded downward on the right](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/channel_optimization.gif)
+
+[Run this example](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/10_channel.py) with a 22% volume limit.
+[See how the passage and the density surface are drawn](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#channel-animation).
 
 [![PyPI](https://img.shields.io/pypi/v/pytopo3d)](https://pypi.org/project/pytopo3d/)
 [![Python](https://img.shields.io/pypi/pyversions/pytopo3d)](https://pypi.org/project/pytopo3d/)
