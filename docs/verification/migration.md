@@ -1,3 +1,14 @@
+# From 0.4.0 to the development checkout
+
+Existing calls retain their density map, OC rule and return shape. New
+options are keyword-only. Leave `projection` and `penal_continuation` off
+and `solid_mask=None` for historical comparisons. Code that enumerates
+info fields must allow additional diagnostics and per-state lists.
+Check the actual power at early stops. Keep prior STL files if comparing
+cavities, because repair now preserves the orientation of interior shells
+when removing degenerate faces. See the [API](../python-api.md) and
+[output study](output-quality.md). No release is implied.
+
 # Moving from 0.3.1 to 0.4.0
 
 See the [external comparison](top3d.md) for a documented difference in the

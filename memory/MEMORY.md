@@ -8,6 +8,15 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-16 | Output quality development
+
+The [study protocol and controls](../docs/verification/output-quality.md)
+cover the optional projection, passive solids and geometry reanalysis.
+Preserve the default OC path and v0.4.0 control traces. Report optimizer
+termination separately from connectivity and export quality. See the
+[small pad example](../examples/11_output_quality.py) and [migration
+notes](../docs/verification/migration.md). This work is local and unreleased.
+
 ### 2026-12-16 09:50 KST | README animation
 
 [Example 10](../examples/10_channel.py) supplies the densities and compliance

@@ -368,3 +368,18 @@ Options:
 - `--log-file`: Path to a custom log file
 - `--verbose`: Enable more detailed output (sets log level to DEBUG)
 - `--quiet`: Reduce output verbosity (sets log level to WARNING)
+
+### Physical density and output quality (development checkout)
+
+```sh
+python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
+  --projection --projection-beta 16 --continuation-interval 20 \
+  --assess-quality --export-stl --no-smooth-stl
+```
+
+Add `--solid-mask pads.npy` for a boolean array indexed [y,x,z] matching
+the adopted grid. Set `--no-beta-continuation` to use a fixed projection.
+Add `--penal-continuation` for an independent power ramp. All optimization
+extensions are opt-in. Assessment uses `--stl-level` and writes a `quality`
+object to `metrics.json`. A successful command may still report
+`maxloop` or [geometry flags](verification/output-quality.md).

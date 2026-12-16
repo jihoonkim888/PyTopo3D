@@ -17,5 +17,6 @@ and [limitations](limitations.md) before designing a comparison.
 | Combine a custom STL, forces and supports | Voxelize first, then locate fixed and loaded cells | [Bracket study](../examples/08_bracket.py) |
 | Explore several load paths | Distribute one vertical load over several patches | [Vault, canopy and bridge](../examples/09_load_paths.py) |
 | Reserve a cylindrical clearance | Exclude cells along the length of the beam | [Channel](../examples/10_channel.py) |
+| Preserve mounting pads and check exports (development) | Passive solid mask, optional projection, binary and STL reanalysis | [Output quality](../examples/11_output_quality.py) |
 
 See [sample results and geometry checks](gallery.md) for worked examples.
