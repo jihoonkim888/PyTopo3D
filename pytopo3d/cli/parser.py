@@ -65,6 +65,17 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Maximum number of iterations",
     )
 
+    physical = parser.add_argument_group("Physical density and assessment")
+    physical.add_argument("--projection", action="store_true", help="Enable tanh projection")
+    physical.add_argument("--projection-beta", type=float, default=16., help="Final beta in [1, 16]")
+    physical.add_argument("--beta-continuation", action=argparse.BooleanOptionalAction,
+                          default=True, help="Ramp beta when projection is enabled")
+    physical.add_argument("--penal-continuation", action="store_true", help="Ramp SIMP power from 1")
+    physical.add_argument("--continuation-interval", type=int, default=50, help="Updates per stage")
+    physical.add_argument("--solid-mask", help="Boolean .npy mask [y, x, z] to keep solid")
+    physical.add_argument("--assess-quality", action="store_true",
+                          help="Check binary cells and any exported STL at --stl-level")
+
     # Performance parameters
     performance_group = parser.add_argument_group("Performance parameters")
     performance_group.add_argument(
@@ -201,6 +212,8 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         parser.error("animation requires positive frequency, at least two frames and 1-100 fps")
     if not 0 < parsed.stl_level < 1 or parsed.smooth_iterations < 0:
         parser.error("STL level must be in (0, 1) and smoothing iterations nonnegative")
+    if not 1 <= parsed.projection_beta <= 16 or parsed.continuation_interval < 1:
+        parser.error("projection beta must be in [1, 16] and continuation interval positive")
     return parsed
 
 

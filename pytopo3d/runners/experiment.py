@@ -110,6 +110,13 @@ def execute_optimization(
     combined_obstacle_mask: Optional[np.ndarray] = None,
     use_gpu: bool = False,
     return_info: bool = False,
+    *,
+    solid_mask=None,
+    projection=False,
+    projection_beta=16.,
+    beta_continuation=True,
+    penal_continuation=False,
+    continuation_interval=50,
 ) -> Tuple[np.ndarray, Optional[Dict], float]:
     """
     Run the topology optimization process.
@@ -175,6 +182,12 @@ def execute_optimization(
         history_frequency=animation_frequency,
         use_gpu=use_gpu,
         return_info=return_info,
+        solid_mask=solid_mask,
+        projection=projection,
+        projection_beta=projection_beta,
+        beta_continuation=beta_continuation,
+        penal_continuation=penal_continuation,
+        continuation_interval=continuation_interval,
     )
 
     # Check if we got history back

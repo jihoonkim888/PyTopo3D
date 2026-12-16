@@ -8,6 +8,11 @@ This script provides a command-line interface to run the topology optimization.
 import sys
 
 from importlib import metadata
+from pathlib import Path
+
+import numpy as np
+
+from pytopo3d.core.quality import assess_design
 
 from pytopo3d.cli.parser import create_config_dict, parse_args
 from pytopo3d.preprocessing.geometry import load_geometry_data
@@ -79,6 +84,7 @@ def main():
                 f"any --nelx/--nely/--nelz values are ignored."
             )
 
+        solid_mask = np.load(args.solid_mask, allow_pickle=False) if args.solid_mask else None
         config = create_config_dict(args)
         config["python_version"] = sys.version.split()[0]
         config["packages"] = {}
@@ -146,6 +152,12 @@ def main():
             combined_obstacle_mask=combined_obstacle_mask,
             use_gpu=args.gpu,
             return_info=True,
+            solid_mask=solid_mask,
+            projection=args.projection,
+            projection_beta=args.projection_beta,
+            beta_continuation=args.beta_continuation,
+            penal_continuation=args.penal_continuation,
+            continuation_interval=args.continuation_interval,
         )
 
         # Save the result to the experiment directory
@@ -227,6 +239,17 @@ def main():
                         if not key.endswith("_history")})
         metrics.update(stl_requested=args.export_stl, stl_exported=stl_exported,
                        animation_requested=args.create_animation, animation_created=bool(gif_path))
+        if args.assess_quality:
+            stl_path = Path(results_mgr.experiment_dir) / "optimized_design.stl" if stl_exported else None
+            quality = assess_design(
+                xPhys, volfrac=args.volfrac, penal=history["penal"], threshold=args.stl_level,
+                obstacle_mask=combined_obstacle_mask, solid_mask=solid_mask,
+                force_field=force_field, support_mask=support_mask, stl_path=stl_path,
+                use_gpu=args.gpu,
+            )
+            metrics["quality"] = quality
+            if quality["flags"]:
+                logger.warning("Output quality flags: %s", ", ".join(quality["flags"]))
         results_mgr.update_metrics(metrics)
         if args.create_animation and not gif_path:
             raise RuntimeError("Requested animation could not be generated")

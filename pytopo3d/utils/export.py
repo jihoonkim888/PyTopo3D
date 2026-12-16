@@ -114,10 +114,12 @@ def voxel_to_stl(
         # Make sure mesh is watertight
         if not mesh.is_watertight:
             print("Attempting to fix non-watertight mesh...")
-            # Fill holes
-            mesh.fill_holes()
-            # Remove duplicate vertices
-            mesh = mesh.process(validate=True)
+            # Keep the orientation of internal cavities. Global normal
+            # repair can turn every closed shell outward, filling a void.
+            mesh.update_faces(mesh.nondegenerate_faces() & mesh.unique_faces())
+            mesh.remove_unreferenced_vertices()
+            if not mesh.is_watertight:
+                mesh.fill_holes()
 
     # Marching cubes uses sample indices. FE cell i has centre i + 0.5.
     scale = upscale_factor if upscale_factor and upscale_factor > 1 else 1
