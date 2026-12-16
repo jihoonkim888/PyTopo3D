@@ -67,3 +67,32 @@ For the roller-supported MBB benchmark see the [verification record](verificatio
 and [test implementation](../tests/test_release_cases.py). It applies
 component-level constraints through the lower-level evaluator. The public
 support mask fixes all three translations.
+
+## Channel animation
+
+The README shows [example 10](../examples/10_channel.py), with a fixed face
+at x = 0 and a downward load along the opposite lower edge. Five arrows
+illustrate the load direction. The solver applies a force at each of the
+15 edge nodes. The volume limit is 22% of the available cells.
+
+To save the full history with the GPU backend, run
+`python examples/10_channel.py --gpu` from a checkout. The recorded solve
+converged at update 431. The animation samples 28 states including the
+initial and final states. Frame timing is illustrative. Each compliance
+value comes from the corresponding saved state.
+
+For each state with density above 0.5, the renderer uses
+`voxel_to_stl(rho, level=0.5, smooth_mesh=False)`. The early frames show
+only the constraints while the density remains below the threshold.
+The Blender render smooths the shading normals while preserving the
+surface vertices. The camera and the constraint markers stay fixed.
+
+The yellow cylinder marks a clear passage with radius 3 grid units.
+The solver excludes cells whose **centers** lie within 3.5 grid units
+of the axis at y = 7, z = 9. All excluded cells have zero density.
+The extracted surface interpolates between centers. To check its clearance,
+project each mesh triangle into the yz plane and take the minimum distance
+from (7, 9) to the projected triangles. The closest surface in the 26
+displayed meshes was about 3.19 grid units from the axis. The marker
+fits inside that opening. Recheck clearance when changing the resolution,
+density threshold or mesh processing.

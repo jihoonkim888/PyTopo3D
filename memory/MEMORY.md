@@ -8,6 +8,13 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-16 09:50 KST | README animation
+
+[Example 10](../examples/10_channel.py) supplies the densities and compliance
+for the [channel animation](../docs/gallery.md#channel-animation). The marker
+radius is 3, the cell exclusion radius is 3.5 and the observed minimum
+surface radius is about 3.19 grid units.
+
 ### 2026-12-16 09:32 KST | Using the 0.4.0 API
 
 Start with the [quickstart](../docs/quickstart.md), [supported tasks](../docs/capabilities.md)
