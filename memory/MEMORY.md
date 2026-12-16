@@ -8,6 +8,13 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-16 09:32 KST | Using the 0.4.0 API
+
+Start with the [quickstart](../docs/quickstart.md), [supported tasks](../docs/capabilities.md)
+and [limits](../docs/limitations.md). The [example results](../docs/gallery.md)
+include mesh connectivity caveats. The [index](../llms.txt) points to
+runnable scripts. CLI instructions are in the [usage guide](../docs/usage.md).
+
 ### 2026-12-16 08:44 KST · 0.4.0 release checks
 
 Keep the scale-normalized OC update and the original shape threshold.
