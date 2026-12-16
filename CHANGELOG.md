@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional tanh projection, beta and SIMP power continuation, and
+  budgeted passive solid masks in the Python API and CLI.
+- Independent checks of load paths, threshold sensitivity, binary work
+  and revoxelized STL output. See the [comparison and controls](docs/verification/output-quality.md).
+
+### Fixed
+
+- Preserve the orientation of interior cavities when removing
+  duplicate or degenerate faces during STL export repair.
+
 ## [0.4.0] - 2026-12-16
 
 ### Breaking changes

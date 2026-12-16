@@ -188,3 +188,94 @@ converged in 143 updates, retaining 28 prescribed cells. At cutoff 0.5
 the gray fraction was 2.08%, the relative binary volume error was +0.69%
 and work changed by -2.37%. This example uses a 20-update stage length
 and different masks from the 50-update comparison.
+
+## Gallery and pedestal results
+
+See the [complete CSV](output-comparison.csv) for 40 matched comparisons,
+three separate passive-pad runs and four small cantilever controls. Each
+row represents the returned state, including capped cases. The counts
+below exclude the small controls.
+
+| Method | Reached tolerance | Median gray fraction | Missing loaded nodes in at least one location | Met all study goals |
+|---|---:|---:|---:|---:|
+| A, v0.4.0 density filter | 10/10 | 23.43% | 7/10 | 0/10 |
+| B, fixed beta 16 | 5/10 | 3.89% | 6/10 | 3/10 |
+| C, staged beta | 9/10 | 3.54% | 6/10 | 4/10 |
+| D, staged beta and power | 8/10 | 4.32% | 6/10 | 4/10 |
+| E, staged beta with prescribed pads on three selected cases | 3/3 | 3.18% | 0/3 | 3/3 |
+
+The zero for A reflects the strict gray-fraction goal. Seven of these
+fields also lost load contact. Arch, Canopy, Clearance and Vault met
+all goals in C and D. With C the MBB control passed, while the small
+cantilever missed the binary volume goal. Even a successful comparison
+can be threshold-sensitive. At 0.6, C's Vault loses four loaded nodes.
+No automatic cutoff selection was used.
+
+B reached the cap on Canopy, Dome, Fork, Portal and Rotor. C reached the cap on Pedestal and D on Fork and Rotor.
+The prescribed settings were retained. Some fixed-beta runs had large
+objective oscillations and extreme work. Beta continuation is the
+recommended starting point **when opting into projection**. The
+default optimization path remains the original density filter.
+
+### Three separate attachment studies
+
+A load interface can disappear even in a single connected body. In
+Spire, C reduced the gray fraction from 20.20% to 3.16% and the output
+volume error from -20.72% to -0.02%. The middle struts joined, but four
+loaded nodes remained outside the binary body. The small detached
+shell in A's Portal disappeared with C, yet 150 loaded nodes still
+lacked material. Pedestal had four unreachable loaded nodes at a 0.5
+cutoff even with every free design variable set to one.
+
+E reserved every loaded and supported element. This changes the feasible
+set. It is a separate demonstration on selected cases, with no
+assumption that the same choice works elsewhere.
+
+| Case | Updates | Gray fraction | Relative output volume error | Physical work | STL cell work | Work change |
+|---|---:|---:|---:|---:|---:|---:|
+| Pedestal | 423 | 1.84% | +0.51% | 0.12041 | 0.11803 | -1.98% |
+| Portal | 1155 | 3.71% | +0.35% | 0.6316 | 0.58862 | -6.81% |
+| Spire | 494 | 3.18% | +0.58% | 3.1513 | 2.8247 | -10.36% |
+
+In each E case the output was a single face-connected body with no
+missing loaded or fixed nodes at 0.5. There was still one body and
+full effective load contact at 0.4 and 0.6. None of these checks
+assess stress, fatigue, fitting tolerances or manufacturability.
+
+### Reproducibility and limitations
+
+The comparison uses float64 CuPy CG with Jacobi preconditioning. A uses
+the original, archived high-resolution results. B through D ran on
+shared RTX 4090 devices. The independent reanalysis and the three E
+runs used an RTX 3050. Times in the CSV are observed seconds per case.
+Sharing, saved frames and export timing differ. Do not use these times
+as a hardware benchmark. No independent peak memory measurement was
+recorded for each shared-device run.
+
+All 43 archived and new high-resolution fields were solved again.
+Work agreed with the logged value to within 1e-4 relative error.
+The unsmoothed STL samples matched binary occupancy at every original
+cell centre. This does not imply equality of continuous mesh volumes.
+Disconnected outputs have blank work and explicit status. The CSV
+uses fractions, solver units, cell counts and grid volumes. Physical
+residual is reported as a relative norm. The flags column records
+geometry screening and the stop column records optimization termination.
+
+### Local verification
+
+The CPU suite passed on Python 3.10 (226 tests), 3.11 and 3.12
+(227 each) with SciPy. The PyPardiso environment passed 225 and
+the CuPy environment passed 234, including masked projected gradient
+and density parity at beta 4 and 16. Skips depend on backend and Python
+version. The pinned SciPy check runs only on SciPy. The wheel was built
+and tested outside the checkout with a projected solve and reanalysis.
+
+An independent Claude Code review before implementation highlighted
+nonlinear volume accounting, masking and termination at stage boundaries.
+The follow-up led to pinned 0.4.0 traces, the full-design contact warning
+and additional projection and geometry tests. The final review identified
+no further demonstrated errors in the opt-in paths. Review conclusions
+were checked against source and experiments. The original OC multiplicative
+update still cannot restore an exactly zero design variable. A surface
+passing through a sample can yield ambiguous or inconsistent crossings.
+Treat such output as needing inspection.
