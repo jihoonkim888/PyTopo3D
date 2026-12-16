@@ -4,6 +4,12 @@ Guidance for AI coding agents (and human contributors) working in this repositor
 
 Read [memory/MEMORY.md](memory/MEMORY.md) for the current verification record and document index.
 
+For a user problem, start with [capabilities](docs/capabilities.md),
+[limits](docs/limitations.md) and the [Python API](docs/python-api.md).
+The [plain-text index](llms.txt) links to runnable examples. Check the
+installed version and solver before recording results. The tested CLI
+requires a checkout. The pip package supports headless Python use.
+
 ## What this is
 
 PyTopo3D is a 3D structural **topology optimization** framework implementing the **SIMP** (Solid Isotropic Material with Penalization) method in pure Python. It is a port and extension of the MATLAB `top3d` reference, adding obstacle regions, STL import/export, and optional CUDA (CuPy) GPU acceleration.
@@ -38,7 +44,7 @@ python main.py --nelx 32 --nely 16 --nelz 16 --volfrac 0.3 --penal 3.0 --rmin 3.
 python -c "from pytopo3d.core.optimizer import top3d"
 ```
 
-Key parameters: `nelx/nely/nelz` (element counts), `volfrac` (volume fraction), `penal` (SIMP penalization), `rmin` (filter radius). See the README for the full set.
+Key parameters: `nelx/nely/nelz` (element counts), `volfrac` (volume fraction), `penal` (SIMP penalization), `rmin` (filter radius). See [the usage guide](docs/usage.md) for CLI options.
 
 > **STL design spaces override the grid.** If you load the design space from an STL (`--design-space-stl`), the resolution comes from the STL's voxelization (mesh size / pitch) and your `--nelx/--nely/--nelz` are **ignored** (a warning is logged). The adopted shape follows the internal `(nely, nelx, nelz)` order — see **Axis / array layout** below.
 
@@ -50,6 +56,7 @@ pytest          # from the repo root
 
 `pytest.ini` sets `pythonpath = .`, so the suite runs **against the source tree** — no install step. What each test guards:
 
+- `test_examples.py` checks CPU examples, input masks and notebook sources
 - `test_imports.py` — package imports cleanly
 - `test_cpu_smoke.py` — a small CPU `top3d` run (regression for issue #7)
 - `test_regression.py` — tolerant golden-master comparison against `tests/data/golden_small_case.npz` (structural: fails if >2% of voxels move materially, not strict elementwise)
@@ -65,7 +72,7 @@ CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip
 - The **public surface** is `(x, y, z)`, z-up: `nelx/nely/nelz`, JSON obstacle `center`/`size`, and `force_field` components `[Fx, Fy, Fz]` are all in `(x, y, z)` order.
 - **But internal density/mask arrays are stored `(nely, nelx, nelz)` — y first**, inherited from the MATLAB `top3d` reference. Index a hand-built mask as `mask[y, x, z]`.
 - STL import/export transpose the first two axes for you (fixed in 0.2.0).
-- Before touching anything geometry-related, read the README section **"Coordinate System and Axis Conventions."**
+- Before touching anything geometry-related, read the [usage guide](docs/usage.md) section **"Coordinate System and Axis Conventions."**
 
 ### 2. GPU guard idiom
 The package runs **CPU-only by default** and uses the GPU only when CuPy is importable (`HAS_CUPY`) **and** the GPU path is explicitly requested (`use_gpu=True` / the `--gpu` flag, which defaults off). Every reference to `cp`/`cusp` must be guarded so short-circuit evaluation never touches them on a CPU-only machine. The idiom is:
