@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [0.5.0] - 2026-12-17
+
+### Breaking changes
 
 - Reserve loaded cells by default within the existing volume budget.
   Use `preserve_loads=False` or `--no-preserve-loads` to reproduce the
   old design space. Support preservation is optional. See the
   [migration guide](docs/verification/migration.md).
+  The combined load, support and user pads must fit the material budget.
+  A one-time warning identifies the new default.
+
+### Changed
+
 - Check final connectivity and inspect CLI exports by default.
   Use `--verify` for independent reanalysis and a nonzero exit on a
   failed output check or an iteration cap.

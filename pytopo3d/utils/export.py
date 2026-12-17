@@ -5,7 +5,6 @@ from typing import Optional, Union
 
 import matplotlib.pyplot as plt
 import numpy as np
-from pytopo3d.utils.release_notice import warn_040_once
 import trimesh
 from scipy import ndimage
 from scipy.ndimage import distance_transform_edt
@@ -101,7 +100,6 @@ def voxel_to_stl(
     Union[str, trimesh.Trimesh]
         The path to the saved STL file if output_file is provided, otherwise the generated trimesh.Trimesh object.
     """
-    warn_040_once()
     if isinstance(padding, bool) or not isinstance(padding, Integral) or padding < 0:
         raise ValueError("padding must be a nonnegative integer")
     if upscale_factor is not None and (
@@ -281,7 +279,6 @@ def voxel_to_stl_tpms(
         raise TypeError("input_npy_path must be a string path or a NumPy array.")
     # Match voxel_to_stl / stl_to_design_space: densities are (nely, nelx, nelz);
     # swap the first two axes so the TPMS mesh's x maps to the domain's x (nelx).
-    warn_040_once()
     if V.ndim != 3 or V.size == 0 or not np.isfinite(V).all():
         raise ValueError("TPMS requires a nonempty finite three-dimensional density field")
     V = V.swapaxes(0, 1)

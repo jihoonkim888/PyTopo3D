@@ -6,7 +6,7 @@ from numbers import Integral, Real
 from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
-from pytopo3d.utils.release_notice import warn_040_once
+from pytopo3d.utils.release_notice import warn_050_once
 import scipy.sparse as sp
 
 
@@ -203,6 +203,8 @@ def top3d(
     obstacle_mask, design_nele, ndof, F, free, fixed = _boundary(
         nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask
     )
+    if preserve_loads is True:
+        warn_050_once()
     solid_mask = resolve_solid_mask(
         shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
         obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,
@@ -217,7 +219,6 @@ def top3d(
         )
     if not count:
         solid_mask = None
-    warn_040_once()
     ev, solver_name = _evaluator(shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu)
     capacity = None
     if (projection or count) and obstacle_mask.any():

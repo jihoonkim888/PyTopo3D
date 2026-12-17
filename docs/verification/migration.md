@@ -1,9 +1,9 @@
-# From 0.4.0 to the development checkout
+# From 0.4.0 to 0.5.0
 
-**The design space changed.** The development checkout reserves material
+**The design space changed.** Version 0.5.0 reserves material
 under loads by default. Results can change for otherwise identical calls.
 The OC rule, array order and return shape are unchanged. New options are
-keyword-only. For a 0.4.0 comparison on this checkout, set
+keyword-only. For a 0.4.0 comparison in 0.5.0, set
 `preserve_loads=False` in Python or pass `--no-preserve-loads` on the CLI.
 Keep `preserve_supports`, `projection` and `penal_continuation` off and
 `solid_mask=None`. The 0.4.0 package itself has none of these keywords.
@@ -17,9 +17,9 @@ diagnostics and per-state lists.
 Check the actual power at early stops. Keep prior STL files if comparing
 cavities, because repair now preserves the orientation of interior shells
 when removing degenerate faces. See the [API](../python-api.md) and
-[output study](output-quality.md). No release is implied.
+[output study](output-quality.md).
 
-The [boundary-preserving export](../python-api.md#boundary-preserving-stl-export-development)
+The [boundary-preserving export](../python-api.md#boundary-preserving-stl-export)
 is opt-in. Existing exports retain their smoothing defaults. With the new
 option, omit smoothing or explicitly disable it. For comparisons keep both
 files unsmoothed and use the same projected physical field and masks.

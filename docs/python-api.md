@@ -1,4 +1,4 @@
-# Python API for the development checkout
+# Python API for PyTopo3D 0.5.0
 
 Start with the [working cantilever](quickstart.md). The public solve
 function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
@@ -103,7 +103,7 @@ Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an
 example that supplies both arrays. An STL cannot specify supports or loads.
 
-## Boundary-preserving STL export (development)
+## Boundary-preserving STL export
 
 For a projected solution, use the beta that produced the returned field.
 An early stop can leave it below the requested final beta.
@@ -134,7 +134,7 @@ It retains the physical intersections on edges touching a mask or the
 exterior padding. Mesh volume can change. See the
 [measurements and limitations](verification/output-quality.md#boundary-preserving-stl-comparison).
 
-## Independent output checks (development)
+## Independent output checks
 
 ```python
 from pytopo3d.core.quality import assess_design, verification_summary
@@ -155,4 +155,4 @@ from `pytopo3d.core.quality` with the same boundary inputs. Pass `use_gpu=True` 
 to the actual exported file to check it. See [report fields and
 limitations](verification/output-quality.md) and the [complete
 example](../examples/11_output_quality.py). These additions require
-the development checkout. The 0.4.0 package predates them.
+PyTopo3D 0.5.0 or later.

@@ -30,7 +30,7 @@ take priority over speed or new features.
 ## Mathematical definition
 
 The equations below describe the 0.4.0 path, available with
-`preserve_loads=False` and no passive solids. The development default
+`preserve_loads=False` and no passive solids. The 0.5.0 default
 reserves the load footprint using the [extended physical map](output-quality.md).
 Support preservation, projection and continuation remain optional.
 Connectivity is checked separately from convergence.

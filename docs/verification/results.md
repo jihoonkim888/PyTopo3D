@@ -1,5 +1,9 @@
 # Numerical review and measured results
 
+For PyTopo3D 0.5.0 see the [nine-case comparison and controls](output-quality.md#automatic-load-preservation)
+and the [change to load preservation](migration.md). The study reports
+convergence, load paths and compliance after STL export separately.
+
 Reviewed 2026-12-15 against v0.3.1 (9c405bb). For the 2026-12-16 release checks, see the [external comparison and known 12% shape discrepancy](top3d.md). See the
 [contract](scope.md), [predefined acceptance checks](plan.md) and
 [migration guide](migration.md). This is a local verification record for

@@ -2,7 +2,7 @@
 
 | Symptom | First check | Action |
 |---|---|---|
-| Unexpected keyword or return type | Print `importlib.metadata.version("pytopo3d")` and `pytopo3d.__file__` after importing both modules | Use the [0.4.0 instructions](quickstart.md) in the active interpreter. A checkout can shadow an installed release. |
+| Unexpected keyword or return type | Print `importlib.metadata.version("pytopo3d")` and `pytopo3d.__file__` after importing both modules | Use the [0.5.0 instructions](quickstart.md) in the active interpreter. A checkout can shadow an installed release. |
 | Cannot find main.py | Was only the wheel installed? | Use the Python package directly or run the CLI from a checkout. |
 | Mask shape error | Compare `inside.shape` to the requested grid | Derive `ny, nx, nz = inside.shape`. Arrays use y first, vectors x first. |
 | Excluded load or empty support | Plot mask slices and force locations | Ensure the supports and loads match the actual design domain. Do not silently fall back to another problem. |

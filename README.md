@@ -13,14 +13,14 @@ use CUDA with CuPy.
 
 ![Nine 3D structures take shape under different loads and supports, including a vault, a rotor and a beam around a clear passage](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery.gif)
 
-[Reproduce all nine designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/output-quality.md#automatic-load-preservation) with the development checkout.
+[Reproduce all nine designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/output-quality.md#automatic-load-preservation) with the v0.5.0 checkout.
 [How the animation was made](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-in-four-seconds)
 
 [![PyPI](https://img.shields.io/pypi/v/pytopo3d)](https://pypi.org/project/pytopo3d/)
 [![Python](https://img.shields.io/pypi/pyversions/pytopo3d)](https://pypi.org/project/pytopo3d/)
 [![CI](https://github.com/jihoonkim888/PyTopo3D/actions/workflows/ci.yml/badge.svg)](https://github.com/jihoonkim888/PyTopo3D/actions/workflows/ci.yml)
 [![arXiv](https://img.shields.io/badge/arXiv-2504.05604-b31b1b.svg)](https://arxiv.org/abs/2504.05604)
-[![DOI for 0.4.0](https://zenodo.org/badge/DOI/10.5281/zenodo.25260338.svg)](https://doi.org/10.5281/zenodo.25260338)
+[![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20697949.svg)](https://doi.org/10.5281/zenodo.20697949)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/jihoonkim888/PyTopo3D/blob/main/LICENSE)
 
 ## First solve
@@ -28,10 +28,12 @@ use CUDA with CuPy.
 PyTopo3D minimizes compliance under a volume constraint using SIMP, a
 density filter and optimality criteria. This small cantilever uses 40% of
 the design volume. The left face is fixed and the opposite lower edge is
-loaded downward. This example uses [PyTopo3D 0.4.0](https://pypi.org/project/pytopo3d/0.4.0/).
+loaded downward. This example uses [PyTopo3D 0.5.0](https://pypi.org/project/pytopo3d/0.5.0/).
+Loaded cells now stay solid within the volume budget. Set `preserve_loads=False`
+to use the [0.4.0 design space](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/migration.md).
 
 ```sh
-python -m pip install pytopo3d==0.4.0
+python -m pip install pytopo3d==0.5.0
 ```
 
 ```python
@@ -74,7 +76,7 @@ does not guarantee that material remains around a bolt hole.
 - **STL** defines the available region. Derive the grid from the voxelized
   mask. Check the supports and loads for your part. Output coordinates are
   in grid units. Thresholding and smoothing can change the geometry.
-- **CUDA** is optional. Install `python -m pip install "pytopo3d[gpu]==0.4.0"`
+- **CUDA** is optional. Install `python -m pip install "pytopo3d[gpu]==0.5.0"`
   with a CUDA 12 compatible NVIDIA driver, pass `use_gpu=True` and look for
   `CuPy` in `info["solver"]`.
 - **CLI** requires a checkout. Run `python main.py --help` from the root.
@@ -84,13 +86,13 @@ does not guarantee that material remains around a bolt hole.
 
 ## Support and verification
 
-In version 0.4.0, the [supported problem](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) uses one static load vector,
+The [supported problem](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) uses one static load vector,
 linear elasticity and unit hexahedra. Multiple independent load cases,
-stress constraints, mandatory solid regions and direct STEP import are
-[outside the scope of that release](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md). A mesh requires independent
+stress constraints and direct STEP import are
+[outside the current scope](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md). A mesh requires independent
 validation before any engineering use.
 
-**Replication note.** In the official 30 × 10 × 2 Top3d example, 12% of
+**Replication note.** In the 0.4.0 comparison with the official 30 × 10 × 2 Top3d example, 12% of
 cells differed by more than 0.05 at convergence, above the 2% gate.
 Compliance was 0.92% higher. See the [measurement and OC diagnosis](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md).
 The [equations](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/scope.md), [test protocol](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/plan.md)
@@ -113,7 +115,7 @@ This code is adapted from [Liu & Tovar's MATLAB code](https://www.top3d.app/) fo
 
 ## Citation
 
-Cite [the archived 0.4.0 software](https://doi.org/10.5281/zenodo.25260338) and the accompanying preprint [PyTopo3D: A Python Framework for 3D SIMP-based Topology Optimization](https://arxiv.org/abs/2504.05604)
+Cite [the software archive](https://doi.org/10.5281/zenodo.20697949) and the accompanying preprint [PyTopo3D: A Python Framework for 3D SIMP-based Topology Optimization](https://arxiv.org/abs/2504.05604)
 
 > Kim, J. & Kang, N. (2025). PyTopo3D: A Python Framework for 3D SIMP-based Topology Optimization. arXiv preprint arXiv:2504.05604.
 
@@ -145,16 +147,18 @@ Below is the roadmap for future releases of PyTopo3D:
 - ✅ Independent FEM checks, solver diagnostics, reproducible CLI records and corrected mesh coordinates.
 - ✅ [Verification results and limitations](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md).
 
+### Version 0.5.0 (Load preservation and output verification) — released
+
+- ✅ Reserve loaded cells, user-defined pads and optional support regions within the material budget.
+- ✅ Use optional density projection, continuation and boundary-preserving STL export.
+- ✅ [Check load paths and reanalyze binary and STL outputs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/11_output_quality.py).
+
 The following milestones are proposals. No release dates are committed.
 
-### Version 0.5.0 (Optimization)
+### Version 0.6.0 (Optimization and problem definition)
 
 - Evaluate MMA and mass minimization under a compliance constraint.
-- Evaluate continuation and projection where benchmark results justify them.
-
-### Version 0.6.0 (Problem definition)
-
-- Investigate multiple load cases, passive solid regions and more flexible boundary conditions.
+- Investigate multiple load cases and more flexible boundary conditions.
 
 ### Version 0.7.0 (Interfaces)
 

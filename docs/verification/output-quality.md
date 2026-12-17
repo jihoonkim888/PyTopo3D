@@ -1,4 +1,4 @@
-# Output quality study (development)
+# Output quality study (0.5.0)
 
 ## Protocol fixed before implementation
 
@@ -25,9 +25,9 @@ over the continuous field for both outputs. Compare absolute compliance
 across methods too. Report threshold sensitivity separately. These are
 study criteria, not design guarantees. Keep evidence if targets are missed.
 
-## Using the development checkout
+## Using the 0.5.0 checkout
 
-Version 0.4.0 does not include these options. Use the current checkout for
+Version 0.4.0 does not include these options. Use the 0.5.0 checkout for
 the [small CPU example](../../examples/11_output_quality.py). From the
 checkout root run the following commands in an environment with the package
 dependencies. Choose a new output directory for each run.
@@ -58,8 +58,8 @@ work against the mirrored half model.
 
 ## Physical field
 
-An obstacle is always empty. A passive solid is always full. The
-development checkout reserves loaded cells by default. Support constraints
+An obstacle is always empty. A passive solid is always full. Version
+0.5.0 reserves loaded cells by default. Support constraints
 reserve material only with `preserve_supports=True`. See the
 [automatic preservation study](#automatic-load-preservation) for the
 separate comparison. Supply a boolean `solid_mask` when a
@@ -167,7 +167,7 @@ Two published cantilevers use the Python axes from the
 `tests/data/v040_cantilevers.npz` come from the v0.4.0 tag. For each
 case run the original Python solver with the inputs in
 `test_load_opt_out_against_v040` and record states 1, 10 and final plus
-the update count. The unprojected development solver matched these
+the update count. The unprojected solver with load reservation disabled matched these
 arrays bit for bit on the same SciPy environment, including stops at
 67 and 98 updates. This is distinct from agreement with MATLAB Top3d.
 The reference comparison in Octave still has a 12% shape mismatch in

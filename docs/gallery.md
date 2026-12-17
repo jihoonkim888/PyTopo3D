@@ -1,6 +1,6 @@
 # PyTopo3D example results
 
-See the [nine designs in the README](#nine-designs-in-four-seconds) for the development checkout.
+See the [nine designs in the README](#nine-designs-in-four-seconds) for PyTopo3D 0.5.0.
 
 ## PyTopo3D 0.4.0 results
 
@@ -21,8 +21,8 @@ Compliance depends on the loading and geometry. Compare states within a run.
 
 ## Reproduce a case
 
-Use the v0.4.0 checkout and package for this table. The development
-checkout [reserves load cells](verification/migration.md) by default.
+Use the v0.4.0 checkout and package for this table. Version 0.5.0
+[reserves load cells](verification/migration.md) by default.
 For the new nine-case study see [load preservation](verification/output-quality.md#automatic-load-preservation).
 Choose one command below. The larger
 runs can be expensive. Add `--gpu` to examples 08 to 10 for the CUDA path
@@ -78,7 +78,7 @@ support mask fixes all three translations.
 ## Nine designs in four seconds
 
 The [README animation](../assets/topology_gallery.gif) shows nine independent
-optimizations from the development checkout. Read each row from left to right.
+optimizations from PyTopo3D 0.5.0. Read each row from left to right.
 
 | Left | Center | Right |
 |---|---|---|

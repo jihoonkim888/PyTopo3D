@@ -18,10 +18,10 @@ You can install PyTopo3D in two ways:
 
 ```bash
 # Basic installation
-pip install pytopo3d==0.4.0
+pip install pytopo3d==0.5.0
 
 # With GPU acceleration support
-pip install "pytopo3d[gpu]==0.4.0"
+pip install "pytopo3d[gpu]==0.5.0"
 ```
 
 **Option 2: Clone the repository**
@@ -274,7 +274,7 @@ Options:
 - `--smooth-stl`: Apply Laplacian smoothing (default). Use `--no-smooth-stl` to disable it.
 - `--smooth-iterations`: Number of iterations for mesh smoothing (default: 5)
 
-In the development checkout, add `--preserve-boundaries` to a projected
+Add `--preserve-boundaries` to a projected
 STL export to keep mask and exterior crossings and interpolate free
 edges before projection. This option automatically disables smoothing.
 It requires `--projection --export-stl` and level 0.5. Use the actual
@@ -313,7 +313,7 @@ To use GPU acceleration, install PyTopo3D with GPU support:
 
 ```bash
 # Via pip
-pip install "pytopo3d[gpu]==0.4.0"
+pip install "pytopo3d[gpu]==0.5.0"
 
 # For development installation
 pip install -e ".[gpu]"
@@ -380,7 +380,7 @@ Options:
 - `--verbose`: Enable more detailed output (sets log level to DEBUG)
 - `--quiet`: Reduce output verbosity (sets log level to WARNING)
 
-### Physical density and output quality (development checkout)
+### Physical density and output quality
 
 ```sh
 python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
@@ -391,7 +391,7 @@ python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
 Add `--solid-mask pads.npy` for a boolean array indexed [y,x,z] matching
 the adopted grid. Set `--no-beta-continuation` to use a fixed projection.
 Add `--penal-continuation` for an independent power ramp. Projection is off
-by default. The development CLI reserves the loaded edge within the volume
+by default. The CLI reserves the loaded edge within the volume
 budget. Use `--no-preserve-loads` for the old design space, or add
 `--preserve-supports` to reserve the clamped layer as well.
 

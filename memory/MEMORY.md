@@ -8,6 +8,14 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-17 | 0.5.0 release candidate
+
+The versioned [quickstart](../docs/quickstart.md), [notebooks](../notebooks/README.md)
+and [migration notes](../docs/verification/migration.md) reflect the new load
+footprint. The 0.5.0 transition warning applies on the first solve with
+automatic load preservation. See [output checks](../docs/verification/output-quality.md)
+for the study limits. The previous golden data remain unchanged.
+
 ### 2026-12-17 | README gallery
 
 The [four-second loop](../assets/topology_gallery.gif) shows the nine F

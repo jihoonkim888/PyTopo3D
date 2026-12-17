@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import warnings
 import trimesh
 
 from pytopo3d.core.optimizer import top3d
@@ -97,7 +98,14 @@ def test_transition_notice_once_across_solve_and_export(monkeypatch):
     from pytopo3d.utils import release_notice
 
     monkeypatch.setattr(release_notice, "_warned", False)
-    with pytest.warns(UserWarning, match="PyTopo3D 0.4.0") as notices:
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=r"PyTopo3D 0\.5\.0")
+        old = top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1, preserve_loads=False)
+        voxel_to_stl(old, smooth_mesh=False)
+    with pytest.warns(UserWarning, match=r"PyTopo3D 0\.5\.0") as notices:
+        warnings.simplefilter("always")
+        top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1)
         rho = top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1)
         voxel_to_stl(rho, smooth_mesh=False)
-    assert sum("PyTopo3D 0.4.0" in str(n.message) for n in notices) == 1
+    assert any("preserve_loads=False" in str(n.message) for n in notices)
+    assert sum("PyTopo3D 0.5.0" in str(n.message) for n in notices) == 1
