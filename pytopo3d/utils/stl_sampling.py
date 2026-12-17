@@ -42,7 +42,10 @@ def _scan(triangles, shape, shift):
 
 def sample_stl(path, shape):
     """Read actual STL bytes. Keep the origin, units, axis order and empty margins."""
-    mesh = trimesh.load_mesh(Path(path), file_type="stl")
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    mesh = trimesh.load_mesh(path, file_type="stl")
     if mesh.is_empty or not mesh.is_volume or not np.isfinite(mesh.vertices).all():
         raise ValueError("Expected a closed, consistently oriented STL volume")
     ny, nx, nz = shape

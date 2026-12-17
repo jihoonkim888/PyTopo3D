@@ -1,8 +1,7 @@
 """Golden-master regression test.
 
-Locks the *current* CPU result of the small case as a no-regression floor: a saved
-reference density field. Any future change that silently alters the numerical output
-trips this test. It does NOT certify the result is physically correct (that is the
+Locks the historical CPU density fields with load preservation disabled.
+A change that silently alters those results trips this test. It does NOT certify the result is physically correct (that is the
 MATLAB/paper cross-validation, a separate, larger effort) -- it only catches drift.
 
 Comparison is structural (fraction of voxels that move materially) rather than strict
@@ -47,7 +46,7 @@ def _check_golden(path, case):
         ref_density = ref["density"]
         mean = float(ref["mean"])
 
-    xPhys = top3d(**case)
+    xPhys = top3d(**case, preserve_loads=False)
 
     assert xPhys.shape == ref_density.shape
     frac_moved = float(np.mean(np.abs(xPhys - ref_density) > VOXEL_DELTA))

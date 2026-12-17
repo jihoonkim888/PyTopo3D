@@ -1,9 +1,8 @@
-"""Independent, opt-in checks on a physical density and its delivered geometry."""
+"""Independent checks on a physical density and its delivered geometry."""
 
 from numbers import Real
 
 import numpy as np
-
 
 from pytopo3d.core.optimizer import _boundary, _evaluator
 from pytopo3d.core.connectivity import _connectivity, _interfaces
@@ -16,6 +15,80 @@ def _solve(ev, rho, penal):
         return dict(status="solved", compliance=compliance, residual=ev.residual)
     except (RuntimeError, ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
         return dict(status="solve_failed", error=str(exc), compliance=None)
+
+
+def _geometry(cells, interfaces, obstacle, solids):
+    result = _connectivity(cells, interfaces)
+    result.update(
+        obstacle_intrusions=int(cells[obstacle].sum()),
+        missing_solid_cells=int((~cells[solids]).sum()) if solids is not None else 0,
+    )
+    return result
+
+
+def _geometry_flags(result):
+    if result.get("status") == "invalid_mesh":
+        return ["invalid_mesh"]
+    flags = []
+    if not result["load_path"]:
+        flags.append("disconnected")
+    if result["components"] != 1:
+        flags.append("components")
+    for key in ("lost_support_patches", "obstacle_intrusions", "missing_solid_cells"):
+        if result[key]:
+            flags.append(key)
+    if "shell_volumes" in result:
+        if sum(v > 0 for v in result["shell_volumes"]) != 1:
+            flags.append("multiple_bodies")
+        if result["ambiguous_centres"]:
+            flags.append("ambiguous_centres")
+    return flags
+
+
+def _read_stl(path, interfaces, obstacle, solids):
+    try:
+        cells, mesh = sample_stl(path, obstacle.shape)
+    except (OSError, ValueError, IndexError, TypeError, RuntimeError) as exc:
+        return None, dict(status="invalid_mesh", error=str(exc), compliance=None)
+    return cells, dict(_geometry(cells, interfaces, obstacle, solids), **mesh)
+
+
+def inspect_stl(
+    path, shape, *, obstacle_mask=None, force_field=None, support_mask=None, solid_mask=None
+):
+    """Check exported geometry on the original [y,x,z] grid without a stiffness solve."""
+    ny, nx, nz = shape
+    obstacle, _, _, force, free, fixed = _boundary(
+        nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask
+    )
+    interfaces = _interfaces(shape, free, fixed, force)
+    _, result = _read_stl(path, interfaces, obstacle, solid_mask)
+    result["flags"] = _geometry_flags(result)
+    return result
+
+
+def verification_summary(report, stop_reason, *, require_stl=False):
+    """Separate iteration termination, geometry, reanalysis and study thresholds."""
+    outputs = [report["binary"]]
+    if "stl" in report:
+        outputs.append(report["stl"])
+    complete = not require_stl or "stl" in report
+    geometry = complete and all(not _geometry_flags(item) for item in outputs)
+    solved = complete and all(
+        item["status"] == "solved" and item["compliance"] is not None
+        for item in [report["physical"], *outputs]
+    )
+    screens = [
+        flag for flag in report["flags"] if flag.endswith((".gray", ".volume", ".compliance"))
+    ]
+    return dict(
+        optimization=stop_reason,
+        stl_assessed="stl" in report,
+        geometry_passed=geometry,
+        reanalysis_passed=solved,
+        screening_flags=screens,
+        verified=stop_reason == "converged" and geometry and solved and not report["flags"],
+    )
 
 
 def assess_design(
@@ -80,25 +153,20 @@ def assess_design(
     if abs(physical["volume_fraction"] / volfrac - 1) > 0.02:
         flags.append("physical.volume")
 
-    def check(name, cells):
-        result = _connectivity(cells, interfaces)
+    def check(name, cells, result):
+        flags.extend(name + "." + key for key in _geometry_flags(result))
+        if cells is None:
+            return result
         result.update(
             volume_fraction=float(cells.sum()) / size,
             relative_volume_error=float(cells.sum()) / target - 1,
-            obstacle_intrusions=int(cells[obstacle].sum()),
-            missing_solid_cells=int((~cells[solid_mask]).sum()) if solid_mask is not None else 0,
         )
         if not result["load_path"]:
             result.update(status="disconnected", compliance=None)
         else:
             result.update(_solve(ev, cells, penal))
-        if result["status"] != "solved":
-            flags.append(name + "." + result["status"])
-        if result["components"] != 1:
-            flags.append(name + ".components")
-        for key in ("lost_support_patches", "obstacle_intrusions", "missing_solid_cells"):
-            if result[key]:
-                flags.append(name + "." + key)
+        if result["status"] == "solve_failed":
+            flags.append(name + ".solve_failed")
         if abs(result["relative_volume_error"]) > 0.02:
             flags.append(name + ".volume")
         if physical["compliance"] and result["compliance"]:
@@ -114,7 +182,7 @@ def assess_design(
         penal=float(penal),
         target_fraction=float(volfrac),
         physical=physical,
-        binary=check("binary", binary),
+        binary=check("binary", binary, _geometry(binary, interfaces, obstacle, solid_mask)),
         thresholds={
             str(t): _connectivity(rho >= t, interfaces)
             for t in sorted({0.4, 0.5, 0.6, float(threshold)})
@@ -136,17 +204,8 @@ def assess_design(
         > 1
     )
     if stl_path is not None:
-        try:
-            cells, mesh = sample_stl(stl_path, rho.shape)
-        except (OSError, ValueError, IndexError, TypeError, RuntimeError) as exc:
-            report["stl"] = dict(status="invalid_mesh", error=str(exc), compliance=None)
-            flags.append("stl.invalid_mesh")
-        else:
-            report["stl"] = dict(
-                check("stl", cells), **mesh, changed_cells=int((cells != binary).sum())
-            )
-            if sum(v > 0 for v in mesh["shell_volumes"]) != 1:
-                flags.append("stl.multiple_bodies")
-            if mesh["ambiguous_centres"]:
-                flags.append("stl.ambiguous_centres")
+        cells, result = _read_stl(stl_path, interfaces, obstacle, solid_mask)
+        if cells is not None:
+            result["changed_cells"] = int((cells != binary).sum())
+        report["stl"] = check("stl", cells, result)
     return report

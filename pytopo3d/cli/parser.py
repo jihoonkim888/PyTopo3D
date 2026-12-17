@@ -73,6 +73,12 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     physical.add_argument("--penal-continuation", action="store_true", help="Ramp SIMP power from 1")
     physical.add_argument("--continuation-interval", type=int, default=50, help="Updates per stage")
     physical.add_argument("--solid-mask", help="Boolean .npy mask [y, x, z] to keep solid")
+    physical.add_argument("--preserve-loads", action=argparse.BooleanOptionalAction,
+                          default=True, help="Reserve loaded cells within the volume budget")
+    physical.add_argument("--preserve-supports", action=argparse.BooleanOptionalAction,
+                          default=False, help="Reserve support cells within the volume budget")
+    physical.add_argument("--verify", action="store_true",
+                          help="Assess quality and exit 2 if convergence or output checks fail")
     physical.add_argument("--assess-quality", action="store_true",
                           help="Check binary cells and any exported STL at --stl-level")
 

@@ -88,7 +88,7 @@ def test_history_is_evaluated_on_the_recorded_stage():
     assert info["iterations"] == 9 and info["stop_reason"] == "converged"
     assert info["beta_history"] == [1, 1, 2, 2, 4, 4, 8, 8, 16, 16]
     assert info["penal_history"] == [1, 1, 1.5, 1.5, 2, 2, 2.5, 2.5, 3, 3]
-    assert info["solid_elements"] == 1
+    assert info["solid_elements"] == 4  # One manual solid and the three load cells.
     ev = _build(4, 3, 2, 1)[0]
     for i, field in enumerate(info["density_history"]):
         assert field[solid].min() == 1 and not field[obstacle].any()
@@ -186,14 +186,15 @@ def test_cli_records_projection_and_reanalyzes_stl(tmp_path):
 
 
 @pytest.mark.parametrize("nx,ny,nz,vf,r", [(30, 2, 10, 0.5, 1.2), (12, 8, 6, 0.3, 3.0)])
-def test_default_against_v040(nx, ny, nz, vf, r):
+def test_load_opt_out_against_v040(nx, ny, nz, vf, r):
     # Generated from git tag v0.4.0 with SciPy, independent of the current code.
     # Compare states 1, 10 and final, retaining the existing golden files.
     from pytopo3d.utils.solver import get_solver
 
     if "SciPy" not in get_solver(False)[1]:
         pytest.skip("Pinned trace uses SciPy spsolve")
-    _, h = top3d(nx, ny, nz, vf, 3.0, r, 0.5, maxloop=200, save_history=True, history_frequency=1)
+    _, h = top3d(nx, ny, nz, vf, 3.0, r, 0.5, maxloop=200, save_history=True,
+                 history_frequency=1, preserve_loads=False)
     with np.load(Path(__file__).parent / "data/v040_cantilevers.npz") as ref:
         assert h["stop_reason"] == "converged" and h["iterations"] == ref[f"i{nx}"]
         states = np.asarray(h["density_history"])[[1, 10, -1]]
@@ -208,7 +209,7 @@ def test_capacity_warns_before_thresholding_and_respects_passive_cells():
     force = np.zeros(shape + (3,))
     force[2, -1, 2, 2] = -1.0
     opts = dict(projection=True, obstacle_mask=void, force_field=force, return_info=True, maxloop=1)
-    _, bad = top3d(5, 5, 5, 1.0, 3.0, 2.5, 0.5, **opts)
+    _, bad = top3d(5, 5, 5, 1.0, 3.0, 2.5, 0.5, preserve_loads=False, **opts)
     assert not bad["filter_capacity"]["load_path"]
     assert bad["filter_capacity"]["unreachable_cells"] == 5
     x, good = top3d(5, 5, 5, 1.0, 3.0, 2.5, 0.5, solid_mask=~void, **opts)

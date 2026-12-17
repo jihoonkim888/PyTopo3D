@@ -186,6 +186,9 @@ def test_cli_uses_returned_stage_and_masks(tmp_path):
     metrics = json.loads((run / "metrics.json").read_text())
     assert metrics["projection_beta"] == 2 and metrics["preserve_boundaries"]
     assert metrics["stl_exported"] and not metrics["stl_smoothed"]
+    assert metrics["stl_geometry"]["missing_solid_cells"] == 0
+    assert metrics["solid_elements"] == int(solid.sum()) + 3
+    solid[:, -1, 0] = True
     expected = voxel_to_stl(
         str(run / "optimized_design.npy"),
         preserve_boundaries=True,

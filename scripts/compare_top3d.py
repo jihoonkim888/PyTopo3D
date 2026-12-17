@@ -88,7 +88,8 @@ def compare(source, octave, case):
     final = mapped(ref["xPhys"])
     cf = ev.evaluate(final, p)[0]
     actual, history = top3d(
-        nx, nz, ny, vf, p, r, 0.5, maxloop=200, tolx=0.01, save_history=True, history_frequency=1
+        nx, nz, ny, vf, p, r, 0.5, maxloop=200, tolx=0.01, save_history=True,
+        history_frequency=1, preserve_loads=False,
     )
     diff = np.abs(actual - final)
     first = np.max(np.abs(history["density_history"][1] - mapped(ref["first"])))

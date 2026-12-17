@@ -13,6 +13,7 @@ import scipy.sparse as sp
 from pytopo3d.core.connectivity import _connectivity, _interfaces
 from pytopo3d.core.evaluator import ComplianceEvaluator
 from pytopo3d.core.physical import DensityMap, initial_value, stages
+from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
 from pytopo3d.utils.filter import HAS_CUPY, build_filter
 from pytopo3d.utils.logger import get_logger
@@ -155,6 +156,8 @@ def top3d(
     *,
     return_info: bool = False,
     solid_mask: Optional[np.ndarray] = None,
+    preserve_loads: bool = True,
+    preserve_supports: bool = False,
     projection: bool = False,
     projection_beta: float = 16.0,
     beta_continuation: bool = True,
@@ -167,7 +170,9 @@ def top3d(
     With return_info or save_history, also return a dict with stop_reason,
     iterations, change, solver, volume_fraction and compliance. Only
     save_history retains density snapshots. solid_mask reserves material within
-    the volume budget. projection enables a smooth Heaviside with staged beta
+    the volume budget. Loaded elements are reserved by default. Set
+    preserve_loads=False for the original design space. preserve_supports
+    optionally reserves supports. projection enables a smooth Heaviside with staged beta
     by default. penal_continuation independently ramps the SIMP exponent.
     See docs/verification/output-quality.md.
     """
@@ -198,10 +203,18 @@ def top3d(
     obstacle_mask, design_nele, ndof, F, free, fixed = _boundary(
         nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask
     )
-    count = int(np.count_nonzero(solid_mask)) if solid_mask is not None else 0
+    solid_mask = resolve_solid_mask(
+        shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
+        obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,
+        preserve_supports=preserve_supports,
+    )
+    count = int(np.count_nonzero(solid_mask))
     target = volfrac * design_nele
     if count > target + 1e-12:
-        raise ValueError("solid_mask exceeds the volume budget")
+        raise ValueError(
+            f"solid_mask exceeds the volume budget ({count} cells required, {target:g} available). "
+            "Check automatic load and support preservation and prescribed solids."
+        )
     if not count:
         solid_mask = None
     warn_040_once()
@@ -236,8 +249,22 @@ def top3d(
         history_frequency,
         return_info,
     )
-    if capacity is not None and (return_info or save_history):
-        result[1]["filter_capacity"] = capacity
+    density = result[0] if return_info or save_history else result
+    contact = _connectivity(density >= 0.5, _interfaces(shape, free, fixed, F))
+    if not contact["load_path"] or contact["components"] != 1 or contact["lost_support_patches"]:
+        logger.warning(
+            "Connectivity at density 0.5: %d components, %d missing loaded nodes, "
+            "%d lost support patches, load path: %s",
+            contact["components"], contact["missing_load_nodes"],
+            contact["lost_support_patches"], contact["load_path"],
+        )
+    if return_info or save_history:
+        result[1].update(
+            preserve_loads=preserve_loads, preserve_supports=preserve_supports,
+            connectivity=contact,
+        )
+        if capacity is not None:
+            result[1]["filter_capacity"] = capacity
     return result
 
 

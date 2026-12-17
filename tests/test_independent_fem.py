@@ -87,7 +87,7 @@ def test_scatter_and_equilibrium():
 
 
 def test_three_updates_and_saved_objectives():
-    out, hist = top3d(**CASE, save_history=True, history_frequency=1)
+    out, hist = top3d(**CASE, preserve_loads=False, save_history=True, history_frequency=1)
     coords = np.array(list(np.ndindex(out.shape)))
     H = np.maximum(0, 1.6 - np.linalg.norm(coords[:, None] - coords[None, :], axis=2))
     A = H / H.sum(axis=1)[:, None]

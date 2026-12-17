@@ -29,6 +29,7 @@ def run(out, gpu):
         1.6,
         0.5,
         obstacle_mask=void,
+        preserve_loads=False,  # Match the original README animation.
         use_gpu=gpu,
         save_history=True,
         history_frequency=1,

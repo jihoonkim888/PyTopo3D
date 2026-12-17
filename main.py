@@ -12,7 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from pytopo3d.core.quality import assess_design
+from pytopo3d.core.preservation import resolve_solid_mask
+from pytopo3d.core.quality import assess_design, inspect_stl, verification_summary
 
 from pytopo3d.cli.parser import create_config_dict, parse_args
 from pytopo3d.preprocessing.geometry import load_geometry_data
@@ -153,12 +154,23 @@ def main():
             use_gpu=args.gpu,
             return_info=True,
             solid_mask=solid_mask,
+            preserve_loads=args.preserve_loads,
+            preserve_supports=args.preserve_supports,
             projection=args.projection,
             projection_beta=args.projection_beta,
             beta_continuation=args.beta_continuation,
             penal_continuation=args.penal_continuation,
             continuation_interval=args.continuation_interval,
         )
+
+        boundary = dict(
+            force_field=force_field, support_mask=support_mask, obstacle_mask=combined_obstacle_mask
+        )
+        solid_mask = resolve_solid_mask(
+            xPhys.shape, **boundary, solid_mask=solid_mask, preserve_loads=args.preserve_loads,
+            preserve_supports=args.preserve_supports,
+        )
+        boundary["solid_mask"] = solid_mask
 
         # Save the result to the experiment directory
         result_path = results_mgr.save_result(xPhys, args.output)
@@ -244,22 +256,32 @@ def main():
         metrics.update(stl_requested=args.export_stl, stl_exported=stl_exported,
                        preserve_boundaries=args.preserve_boundaries,
                        animation_requested=args.create_animation, animation_created=bool(gif_path))
-        if args.assess_quality:
-            stl_path = Path(results_mgr.experiment_dir) / "optimized_design.stl" if stl_exported else None
+        stl_path = Path(results_mgr.experiment_dir) / "optimized_design.stl" if stl_exported else None
+        if args.assess_quality or args.verify:
             quality = assess_design(
                 xPhys, volfrac=args.volfrac, penal=history["penal"], threshold=args.stl_level,
-                obstacle_mask=combined_obstacle_mask, solid_mask=solid_mask,
-                force_field=force_field, support_mask=support_mask, stl_path=stl_path,
-                use_gpu=args.gpu,
+                **boundary, stl_path=stl_path, use_gpu=args.gpu,
             )
             metrics["quality"] = quality
+            metrics["verification"] = verification_summary(
+                quality, history["stop_reason"], require_stl=args.export_stl
+            )
+            logger.info("Verification: %s", metrics["verification"])
             if quality["flags"]:
                 logger.warning("Output quality flags: %s", ", ".join(quality["flags"]))
+        elif stl_exported:
+            geometry = inspect_stl(stl_path, xPhys.shape, **boundary)
+            metrics["stl_geometry"] = geometry
+            if geometry["flags"]:
+                logger.warning("STL geometry flags: %s", ", ".join(geometry["flags"]))
         results_mgr.update_metrics(metrics)
         if args.create_animation and not gif_path:
             raise RuntimeError("Requested animation could not be generated")
         if args.export_stl and not stl_exported:
             raise RuntimeError("Requested STL could not be generated")
+        if args.verify and not metrics["verification"]["verified"]:
+            logger.warning("Verification failed. See %s/metrics.json", results_mgr.experiment_dir)
+            return 2
         logger.debug("Metrics updated")
 
         logger.info(f"Optimization complete in {run_time:.2f} seconds.")
