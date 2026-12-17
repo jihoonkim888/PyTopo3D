@@ -1,9 +1,11 @@
 """Masked chain-rule, feasibility and continuation tests."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 import pytest
@@ -185,20 +187,59 @@ def test_cli_records_projection_and_reanalyzes_stl(tmp_path):
     assert metrics["quality"]["stl"]["changed_cells"] == 0
 
 
+@pytest.fixture(scope="module")
+def native_v040(tmp_path_factory):
+    """Compare releases on the same host, including CI runners with different BLAS kernels."""
+    wheel = os.environ.get("PYTOPO3D_V040_WHEEL")
+    if not wheel:
+        return None
+    output = tmp_path_factory.mktemp("reference") / "v040.npz"
+    script = Path(__file__).with_name("_trace_v040.py")
+    subprocess.run(
+        [sys.executable, "-I", str(script), wheel, str(output)],
+        check=True,
+        cwd=output.parent,
+        timeout=180,
+    )
+    with np.load(output, allow_pickle=False) as data:
+        return dict(data)
+
+
 @pytest.mark.parametrize("nx,ny,nz,vf,r", [(30, 2, 10, 0.5, 1.2), (12, 8, 6, 0.3, 3.0)])
-def test_load_opt_out_against_v040(nx, ny, nz, vf, r):
-    # Generated from git tag v0.4.0 with SciPy, independent of the current code.
-    # Compare states 1, 10 and final, retaining the existing golden files.
+def test_load_opt_out_against_v040(nx, ny, nz, vf, r, native_v040):
     from pytopo3d.utils.solver import get_solver
 
     if "SciPy" not in get_solver(False)[1]:
+        if native_v040 is not None:
+            pytest.fail("The same-host comparison requires SciPy")
         pytest.skip("Pinned trace uses SciPy spsolve")
-    _, h = top3d(nx, ny, nz, vf, 3.0, r, 0.5, maxloop=200, save_history=True,
-                 history_frequency=1, preserve_loads=False)
+    _, h = top3d(
+        nx, ny, nz, vf, 3.0, r, 0.5, maxloop=200, save_history=True,
+        history_frequency=1, preserve_loads=False,
+    )
+    states = np.asarray(h["density_history"])[[1, 10, -1]]
     with np.load(Path(__file__).parent / "data/v040_cantilevers.npz") as ref:
         assert h["stop_reason"] == "converged" and h["iterations"] == ref[f"i{nx}"]
-        states = np.asarray(h["density_history"])[[1, 10, -1]]
-        np.testing.assert_allclose(states, ref[f"n{nx}"], rtol=0, atol=1e-7)
+        archived = ref[f"n{nx}"]
+
+    if native_v040 is not None:
+        assert h["iterations"] == native_v040[f"i{nx}"]
+        baseline = native_v040[f"n{nx}"]
+        # No numerical tolerance between versions on an identical backend.
+        np.testing.assert_array_equal(states, baseline)
+        drift = np.max(np.abs(baseline - archived), axis=(1, 2, 3))
+        if drift[-1] > 1e-7:
+            # The old solver itself differs on this BLAS kernel. Still require
+            # agreement at early steps and an identical final binary design.
+            warnings.warn(
+                f"v0.4.0 vs archived v0.4.0 on {nx}x{ny}x{nz}: max density differences "
+                f"{drift.tolist()}. Both versions agree exactly on this host.",
+                RuntimeWarning,
+            )
+            np.testing.assert_allclose(states[:2], archived[:2], rtol=0, atol=1e-7)
+            np.testing.assert_array_equal(states[-1] >= 0.5, archived[-1] >= 0.5)
+            return
+    np.testing.assert_allclose(states, archived, rtol=0, atol=1e-7)
 
 
 def test_capacity_warns_before_thresholding_and_respects_passive_cells():

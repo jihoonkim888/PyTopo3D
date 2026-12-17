@@ -29,6 +29,20 @@ and run the suite from the checkout before installing the package. For
 CUDA changes follow the [GPU test instructions](tests/gpu/README.md).
 Document any skipped checks and verify the reported backend.
 
+For the same-host 0.4.0 comparison, run these commands from a SciPy-only
+checkout environment. The reference script checks the wheel digest before
+importing it in a separate process. It does not install the previous release.
+
+```sh
+ref_dir=$(mktemp -d)
+python -m pip download --only-binary=:all: --no-deps -d "$ref_dir" pytopo3d==0.4.0
+PYTOPO3D_V040_WHEEL="$ref_dir/pytopo3d-0.4.0-py3-none-any.whl" OPENBLAS_NUM_THREADS=1 \
+  python -m pytest -q tests/test_projection.py -k load_opt_out_against_v040
+```
+
+The [control study](docs/verification/output-quality.md#control-checks)
+explains when different BLAS kernels affect an archived density trace.
+
 Keep each pull request focused. Add a test that fails before a fix, report
 the commands and results, and update examples affected by API changes.
 Use [the numerical protocol](docs/verification/plan.md) for solver work.
