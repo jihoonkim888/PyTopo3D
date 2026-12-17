@@ -1,6 +1,6 @@
 # Interactive Python lessons
 
-Each notebook installs PyTopo3D 0.4.0 and runs independently. Start a fresh
+Each notebook installs PyTopo3D 0.5.0 and runs independently. Start a fresh
 kernel for each lesson. The first five support CPU execution. The last
 requires a compatible NVIDIA GPU and CUDA 12. The GPU lesson raises an
 error if the requested backend is unavailable.

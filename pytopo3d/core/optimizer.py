@@ -6,13 +6,16 @@ from numbers import Integral, Real
 from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
-from pytopo3d.utils.release_notice import warn_040_once
+from pytopo3d.utils.release_notice import warn_050_once
 import scipy.sparse as sp
 
 
+from pytopo3d.core.connectivity import _connectivity, _interfaces
 from pytopo3d.core.evaluator import ComplianceEvaluator
+from pytopo3d.core.physical import DensityMap, initial_value, stages
+from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
-from pytopo3d.utils.filter import HAS_CUPY, apply_filter, build_filter
+from pytopo3d.utils.filter import HAS_CUPY, build_filter
 from pytopo3d.utils.logger import get_logger
 from pytopo3d.utils.oc_update import optimality_criteria_update
 from pytopo3d.utils.solver import get_solver
@@ -44,49 +47,13 @@ class OptimizationError(RuntimeError):
         self.history = dict(history, stop_reason="failed", iterations=step)
 
 
-def top3d(
-    nelx: int,
-    nely: int,
-    nelz: int,
-    volfrac: float,
-    penal: float,
-    rmin: float,
-    disp_thres: float,
-    obstacle_mask: Optional[np.ndarray] = None,
-    force_field: Optional[np.ndarray] = None,
-    support_mask: Optional[np.ndarray] = None,
-    tolx: float = 0.01,
-    maxloop: int = 2000,
-    save_history: bool = False,
-    history_frequency: int = 10,
-    use_gpu: bool = False,
-    *,
-    return_info: bool = False,
-) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
-    """Solve a single load case, returning physical density indexed [y, x, z].
-
-    disp_thres is retained for display compatibility and does not affect the solve.
-    With return_info or save_history, also return a dict with stop_reason,
-    iterations, change, solver, volume_fraction and compliance. Only
-    save_history retains density snapshots. See docs/verification/scope.md.
-    """
-    for name, value in dict(
-        nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency
-    ).items():
-        if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
-            raise ValueError(f"{name} must be a positive integer")
-    for name, value in dict(
-        volfrac=volfrac, penal=penal, rmin=rmin, tolx=tolx, disp_thres=disp_thres
-    ).items():
-        if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
-            raise ValueError(f"{name} must be a finite real number")
-    if not 0 < volfrac <= 1 or penal < 1 or rmin <= 0:
-        raise ValueError("Require 0 < volfrac <= 1, penal >= 1 and rmin > 0")
-    if tolx < 0 or not 0 <= disp_thres <= 1:
-        raise ValueError("Require tolx >= 0 and 0 <= disp_thres <= 1")
-
+def _boundary(nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask):
     shape = (nely, nelx, nelz)
-    for name, mask in (("obstacle_mask", obstacle_mask), ("support_mask", support_mask)):
+    for name, mask in (
+        ("obstacle_mask", obstacle_mask),
+        ("support_mask", support_mask),
+        ("solid_mask", solid_mask),
+    ):
         if mask is not None and (
             not isinstance(mask, np.ndarray) or mask.dtype != bool or mask.shape != shape
         ):
@@ -121,7 +88,13 @@ def top3d(
     if peak < np.sqrt(limits.tiny) or peak > np.sqrt(limits.max):
         raise ValueError("Squared force is outside normal float64 range, rescale the load")
 
-    warn_040_once()
+    if solid_mask is not None and np.any(solid_mask & obstacle_mask):
+        raise ValueError("solid_mask overlaps obstacle_mask")
+    return obstacle_mask, design_nele, ndof, F, free, fixed
+
+
+def _evaluator(shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu):
+    nely, nelx, nelz = shape
     gpu = HAS_CUPY and use_gpu
     if use_gpu and not gpu:
         logger.warning("GPU requested but CuPy is unavailable, falling back to CPU")
@@ -129,6 +102,11 @@ def top3d(
     xp = cp if gpu else np
     logger.info("Linear solver: %s", solver_name)
     H, Hs = build_filter(nelx, nely, nelz, rmin)
+    # Remove passive cells from the filter average. Obstacles retain their
+    # legacy zero weights in the numerator and full weights in the denominator.
+    if solid_mask is not None:
+        Hs = H @ (~solid_mask).ravel(order="F").astype(float)
+        Hs[solid_mask.ravel(order="F")] = 1.0
     edof, rows, cols = build_edof(nelx, nely, nelz)
     i, j, scatter = _make_scatter_map(rows - 1, cols - 1, ndof)
     del rows, cols
@@ -138,6 +116,8 @@ def top3d(
         K, H = cusp.csr_matrix(K), cusp.csr_matrix(H)
     Hs = xp.asarray(Hs)
     mask = xp.asarray(obstacle_mask)
+    if solid_mask is not None:
+        mask = mask | xp.asarray(solid_mask)
     ev = ComplianceEvaluator(
         KE=xp.asarray(lk_H8(0.3)),
         dup2uniq=xp.asarray(scatter),
@@ -154,31 +134,207 @@ def top3d(
         xp=xp,
     )
     del scatter, edof
-    x = xp.full(shape, float(volfrac))
+    return ev, solver_name
+
+
+def top3d(
+    nelx: int,
+    nely: int,
+    nelz: int,
+    volfrac: float,
+    penal: float,
+    rmin: float,
+    disp_thres: float,
+    obstacle_mask: Optional[np.ndarray] = None,
+    force_field: Optional[np.ndarray] = None,
+    support_mask: Optional[np.ndarray] = None,
+    tolx: float = 0.01,
+    maxloop: int = 2000,
+    save_history: bool = False,
+    history_frequency: int = 10,
+    use_gpu: bool = False,
+    *,
+    return_info: bool = False,
+    solid_mask: Optional[np.ndarray] = None,
+    preserve_loads: bool = True,
+    preserve_supports: bool = False,
+    projection: bool = False,
+    projection_beta: float = 16.0,
+    beta_continuation: bool = True,
+    penal_continuation: bool = False,
+    continuation_interval: int = 50,
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+    """Solve a single load case, returning physical density indexed [y, x, z].
+
+    disp_thres is retained for display compatibility and does not affect the solve.
+    With return_info or save_history, also return a dict with stop_reason,
+    iterations, change, solver, volume_fraction and compliance. Only
+    save_history retains density snapshots. solid_mask reserves material within
+    the volume budget. Loaded elements are reserved by default. Set
+    preserve_loads=False for the original design space. preserve_supports
+    optionally reserves supports. projection enables a smooth Heaviside with staged beta
+    by default. penal_continuation independently ramps the SIMP exponent.
+    See docs/verification/output-quality.md.
+    """
+    for name, value in dict(
+        nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency
+    ).items():
+        if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
+    for name, value in dict(
+        volfrac=volfrac, penal=penal, rmin=rmin, tolx=tolx, disp_thres=disp_thres
+    ).items():
+        if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
+            raise ValueError(f"{name} must be a finite real number")
+    if not 0 < volfrac <= 1 or penal < 1 or rmin <= 0:
+        raise ValueError("Require 0 < volfrac <= 1, penal >= 1 and rmin > 0")
+    if tolx < 0 or not 0 <= disp_thres <= 1:
+        raise ValueError("Require tolx >= 0 and 0 <= disp_thres <= 1")
+
+    schedule = stages(
+        penal,
+        projection,
+        projection_beta,
+        beta_continuation,
+        penal_continuation,
+        continuation_interval,
+    )
+    shape = (nely, nelx, nelz)
+    obstacle_mask, design_nele, ndof, F, free, fixed = _boundary(
+        nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask
+    )
+    if preserve_loads is True:
+        warn_050_once()
+    solid_mask = resolve_solid_mask(
+        shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
+        obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,
+        preserve_supports=preserve_supports,
+    )
+    count = int(np.count_nonzero(solid_mask))
+    target = volfrac * design_nele
+    if count > target + 1e-12:
+        raise ValueError(
+            f"solid_mask exceeds the volume budget ({count} cells required, {target:g} available). "
+            "Check automatic load and support preservation and prescribed solids."
+        )
+    if not count:
+        solid_mask = None
+    ev, solver_name = _evaluator(shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu)
+    capacity = None
+    if (projection or count) and obstacle_mask.any():
+        # Upper bound at the midpoint, independent of beta. Ignore the budget
+        # here so an impossible connection is never blamed on the optimizer.
+        xp = ev.xp
+        mapping = DensityMap(
+            ev.H, ev.Hs, ev.obstacle_mask, xp.asarray(solid_mask) if count else None, xp
+        )
+        upper, _ = mapping((~ev.obstacle_mask).astype(float), 0.0)
+        cells = (cp.asnumpy(upper) if xp is not np else upper) >= 0.5 - 1e-12
+        capacity = _connectivity(cells, _interfaces(shape, free, fixed, F))
+        capacity["unreachable_cells"] = int(design_nele - cells.sum())
+        if not capacity["load_path"] or capacity["lost_support_patches"]:
+            logger.warning(
+                "At threshold 0.5 even a full design cannot preserve "
+                "all interfaces. Check the filter radius, masks and solid pads."
+            )
+    result = _iterate(
+        ev,
+        solver_name,
+        schedule,
+        volfrac,
+        design_nele,
+        solid_mask,
+        tolx,
+        maxloop,
+        save_history,
+        history_frequency,
+        return_info,
+    )
+    density = result[0] if return_info or save_history else result
+    contact = _connectivity(density >= 0.5, _interfaces(shape, free, fixed, F))
+    if not contact["load_path"] or contact["components"] != 1 or contact["lost_support_patches"]:
+        logger.warning(
+            "Connectivity at density 0.5: %d components, %d missing loaded nodes, "
+            "%d lost support patches, load path: %s",
+            contact["components"], contact["missing_load_nodes"],
+            contact["lost_support_patches"], contact["load_path"],
+        )
+    if return_info or save_history:
+        result[1].update(
+            preserve_loads=preserve_loads, preserve_supports=preserve_supports,
+            connectivity=contact,
+        )
+        if capacity is not None:
+            result[1]["filter_capacity"] = capacity
+    return result
+
+
+def _iterate(
+    ev,
+    solver_name,
+    schedule,
+    volfrac,
+    design_nele,
+    solid_mask,
+    tolx,
+    maxloop,
+    save_history,
+    history_frequency,
+    return_info,
+):
+    """Run OC with an assembled evaluator, including the MBB verification fixture."""
+    shape = ev.shape
+    count = int(np.count_nonzero(solid_mask)) if solid_mask is not None else 0
+    target = volfrac * design_nele
+    xp, mask = ev.xp, ev.obstacle_mask
+    gpu = xp is not np
+    physical = DensityMap(ev.H, ev.Hs, mask, xp.asarray(solid_mask) if count else None, xp)
+    fixed_design = count > 0 and target <= count + 1e-12
+    stage = len(schedule) - 1 if fixed_design else 0
+    _, beta, power = schedule[stage]
+    fraction = (
+        0.0 if fixed_design else ((target - count) / (design_nele - count) if count else volfrac)
+    )
+    x = xp.full(shape, float(initial_value(fraction, beta)))
     x[mask] = 0.0
     history = {}
     if save_history:
-        history.update(density_history=[], iteration_history=[], compliance_history=[])
+        history.update(
+            density_history=[],
+            iteration_history=[],
+            compliance_history=[],
+            beta_history=[],
+            penal_history=[],
+            volume_history=[],
+        )
 
-    def physical(design):
-        rho = apply_filter(H, design, Hs, shape, use_gpu=gpu)
-        rho[mask] = 0.0
-        return rho
-
-    rho = physical(x)
-    change = float("inf")
+    step = 0
+    change = 0.0 if fixed_design else float("inf")
     try:
+        rho, derivative = physical(x, beta)
         for step in range(maxloop + 1):
-            done = change <= tolx or step == maxloop
+            final_stage = stage == len(schedule) - 1
+            converged = (
+                final_stage and (fixed_design or step > schedule[stage][0]) and change <= tolx
+            )
+            done = converged or step == maxloop
             if done and not (save_history or return_info):
                 break
-            c, dc, dv = ev.evaluate(rho, penal)
+            if derivative is None:
+                c, dc, dv = ev.evaluate(rho, power)
+            else:
+                c, dc, dv = ev.evaluate(rho, power, derivative)
             volume = float(rho.sum()) / design_nele
             logger.info("State %d: Obj=%.8g, Vol=%.6f", step, c, volume)
-            if save_history and (done or step % history_frequency == 0):
+            if save_history and (
+                done or step % history_frequency == 0 or step == schedule[stage][0]
+            ):
                 history["density_history"].append(cp.asnumpy(rho) if gpu else rho.copy())
                 history["iteration_history"].append(step)
                 history["compliance_history"].append(c)
+                history["beta_history"].append(beta)
+                history["penal_history"].append(power)
+                history["volume_history"].append(volume)
             if done:
                 break
             x, change = optimality_criteria_update(
@@ -186,19 +342,34 @@ def top3d(
                 dc,
                 dv,
                 volfrac,
-                H,
-                Hs,
+                ev.H,
+                ev.Hs,
                 x.size,
                 mask,
                 design_nele,
                 use_gpu=gpu,
+                physical_volume=(lambda trial: physical(trial, beta)[0].sum())
+                if beta or count
+                else None,
+                damping=min(0.5, 1.5 / beta) if beta else 0.5,
             )
-            rho = physical(x)
+            previous = rho
+            if not final_stage and step + 1 == schedule[stage + 1][0]:
+                stage += 1
+                _, next_beta, power = schedule[stage]
+                if next_beta != beta:
+                    trial = physical.feasible(x, next_beta, target)
+                    change = max(change, float(xp.max(xp.abs(trial - x))))
+                    x = trial
+                beta = next_beta
+            rho, derivative = physical(x, beta)
+            if beta:
+                change = max(change, float(xp.max(xp.abs(previous - rho))))
 
     except (RuntimeError, ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
         raise OptimizationError(exc, step, history) from exc
 
-    reason = "converged" if change <= tolx else "maxloop"
+    reason = "converged" if converged else "maxloop"
     logger.info("Stopped at update %d (%s), change=%.6g", step, reason, change)
     result = cp.asnumpy(rho) if gpu else rho
     if save_history or return_info:
@@ -209,6 +380,12 @@ def top3d(
             solver=solver_name,
             volume_fraction=volume,
             compliance=c,
+            residual=ev.residual,
+            projection_beta=beta,
+            penal=power,
+            final_stage=final_stage,
+            solid_elements=count,
+            free_material_volume=volume * design_nele - count,
         )
         return result, history
     return result

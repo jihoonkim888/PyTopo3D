@@ -18,10 +18,10 @@ You can install PyTopo3D in two ways:
 
 ```bash
 # Basic installation
-pip install pytopo3d==0.4.0
+pip install pytopo3d==0.5.0
 
 # With GPU acceleration support
-pip install "pytopo3d[gpu]==0.4.0"
+pip install "pytopo3d[gpu]==0.5.0"
 ```
 
 **Option 2: Clone the repository**
@@ -274,6 +274,17 @@ Options:
 - `--smooth-stl`: Apply Laplacian smoothing (default). Use `--no-smooth-stl` to disable it.
 - `--smooth-iterations`: Number of iterations for mesh smoothing (default: 5)
 
+Add `--preserve-boundaries` to a projected
+STL export to keep mask and exterior crossings and interpolate free
+edges before projection. This option automatically disables smoothing.
+It requires `--projection --export-stl` and level 0.5. Use the actual
+STL for [output checks](verification/output-quality.md#boundary-preserving-stl-comparison).
+
+```bash
+python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
+    --projection --export-stl --preserve-boundaries --assess-quality
+```
+
 ### Animation Generation
 
 PyTopo3D can generate animations of the optimization process.
@@ -302,7 +313,7 @@ To use GPU acceleration, install PyTopo3D with GPU support:
 
 ```bash
 # Via pip
-pip install "pytopo3d[gpu]==0.4.0"
+pip install "pytopo3d[gpu]==0.5.0"
 
 # For development installation
 pip install -e ".[gpu]"
@@ -368,3 +379,38 @@ Options:
 - `--log-file`: Path to a custom log file
 - `--verbose`: Enable more detailed output (sets log level to DEBUG)
 - `--quiet`: Reduce output verbosity (sets log level to WARNING)
+
+### Physical density and output quality
+
+```sh
+python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
+  --projection --projection-beta 16 --continuation-interval 20 \
+  --assess-quality --export-stl --no-smooth-stl
+```
+
+Add `--solid-mask pads.npy` for a boolean array indexed [y,x,z] matching
+the adopted grid. Set `--no-beta-continuation` to use a fixed projection.
+Add `--penal-continuation` for an independent power ramp. Projection is off
+by default. The CLI reserves the loaded edge within the volume
+budget. Use `--no-preserve-loads` for the old design space, or add
+`--preserve-supports` to reserve the clamped layer as well.
+
+Every run saves `connectivity` for the final density at 0.5 in `metrics.json`.
+For an exported STL the CLI also reads the actual file and records
+`stl_geometry`, including missing contacts, or the full `quality.stl`
+when reanalysis is enabled.
+
+- `--assess-quality` records diagnostic results, including compliance at
+  the physical density, the `--stl-level` binary grid and the exported
+  STL if requested. Disconnected outputs have no compliance value.
+- `--verify` includes that assessment and returns exit code 3 after saving
+  results if the run stopped early or any [study check](verification/output-quality.md)
+  failed. Without `--export-stl` the binary grid is the only geometric
+  output verified. Runtime or export errors return 1. Argument parsing errors return 2.
+  The study screens volume deviations in both directions. A valid slack
+  solution can miss that target. Check `screening_flags` to see why.
+  The CLI assesses the saved file with the requested smoothing. Use
+  `--no-smooth-stl` to avoid eroding pads through Laplacian smoothing.
+- Inspect `verification.optimization`, `geometry_passed`, `reanalysis_passed`,
+  `screening_flags` and `verified` independently. A successful solve can
+  still leave an isolated load pad or miss a volume target.

@@ -143,6 +143,7 @@ def test_failed_requested_export_recorded(tmp_path):
             "1",
             "--experiment-name",
             "empty-surface",
+            "--no-preserve-loads",  # Otherwise there is always material at 0.99.
             "--export-stl",
             "--stl-level",
             ".99",

@@ -35,7 +35,16 @@ jobs:
           pip install setuptools numpy scipy matplotlib pandas scikit-image \
                       networkx pillow plotly tqdm trimesh psutil pytest
 
+      - name: Fetch the historical solver for same-host comparisons
+        run: |
+          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP" pytopo3d==0.4.0
+          test -f "$RUNNER_TEMP/pytopo3d-0.4.0-py3-none-any.whl"
+
       - name: Run CPU test suite
+        env:
+          # The test verifies the wheel SHA-256 before importing it in a separate process.
+          PYTOPO3D_V040_WHEEL: ${{ runner.temp }}/pytopo3d-0.4.0-py3-none-any.whl
+          OPENBLAS_NUM_THREADS: "1"
         run: pytest -v
 
       - name: Run an installed-package solve outside the checkout

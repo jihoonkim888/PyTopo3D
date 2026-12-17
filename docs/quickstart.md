@@ -7,11 +7,11 @@ match your problem before treating the result as a design.
 ## Install
 
 Use Python 3.10 to 3.12 for the tested CPU path. The release used here is
-[0.4.0](https://pypi.org/project/pytopo3d/0.4.0/). Check your interpreter
+[0.5.0](https://pypi.org/project/pytopo3d/0.5.0/). Check your interpreter
 if search results point to older versions.
 
 ```sh
-python -m pip install "pytopo3d==0.4.0"
+python -m pip install "pytopo3d==0.5.0"
 python -c "from importlib.metadata import version; print(version('pytopo3d'))"
 ```
 
@@ -37,8 +37,10 @@ assert rho.mean() <= 0.405
 ```
 
 The clamp is at x = 0. Unit forces point down at every node on the
-opposite lower edge. A reference run with PyPardiso took 50 updates and
-returned a compliance near 996.77. Solver versions and tolerances can
+opposite lower edge. The four cells along that edge stay solid and count
+toward the volume limit. Use `preserve_loads=False` for the previous design
+space. A reference run with PyPardiso took 64 updates and
+returned a compliance near 990.69. Solver versions and tolerances can
 change the path. Inspect `stop_reason` before comparing runs.
 
 ## Inspect the geometry

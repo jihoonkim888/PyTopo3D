@@ -110,3 +110,33 @@ def test_oc_extreme_gain_ratio_on_device():
     assert isinstance(new, cp.ndarray)
     assert float(new.sum()) <= 1.2
     np.testing.assert_allclose(cp.asnumpy(new), [0.7, 0.5], rtol=1e-6)
+
+
+@pytest.mark.parametrize("beta", [4., 16.])
+def test_projected_solid_gradients_and_reanalysis(monkeypatch,beta):
+    from pytopo3d.core import optimizer
+    from pytopo3d.core.quality import assess_design
+    from tests.test_projection import CASE, masks
+
+    original = optimizer.optimality_criteria_update
+    snapshots = []
+
+    def capture(x, dc, dv, *args, **kwargs):
+        snapshots.append((isinstance(x, cp.ndarray), cp.asnumpy(dc), cp.asnumpy(dv)))
+        return original(x, dc, dv, *args, **kwargs)
+
+    monkeypatch.setattr(optimizer, "optimality_criteria_update", capture)
+    obstacle, solid = masks()
+    options = dict(obstacle_mask=obstacle, solid_mask=solid)
+    case = dict(CASE, **options, projection=True, projection_beta=beta, beta_continuation=False,
+                maxloop=1, return_info=True)
+    cpu, a = top3d(**case)
+    gpu, b = top3d(**case, use_gpu=True)
+    assert [s[0] for s in snapshots] == [False, True]
+    for x, y in zip(snapshots[0][1:], snapshots[1][1:]):
+        np.testing.assert_allclose(x, y, rtol=1e-4, atol=1e-6)
+    np.testing.assert_allclose(cpu, gpu, rtol=0, atol=.002)
+    assert b["compliance"] == pytest.approx(a["compliance"], rel=1e-4)
+    check = assess_design(gpu, **options, volfrac=case["volfrac"], use_gpu=True)
+    assert "CuPy" in check["solver"]
+    assert check["physical"]["compliance"] == pytest.approx(b["compliance"], rel=1e-4)

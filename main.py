@@ -8,6 +8,13 @@ This script provides a command-line interface to run the topology optimization.
 import sys
 
 from importlib import metadata
+from pathlib import Path
+
+import numpy as np
+
+from pytopo3d.core.optimizer import OptimizationError
+from pytopo3d.core.preservation import resolve_solid_mask
+from pytopo3d.core.quality import assess_design, inspect_stl, verification_summary
 
 from pytopo3d.cli.parser import create_config_dict, parse_args
 from pytopo3d.preprocessing.geometry import load_geometry_data
@@ -79,10 +86,14 @@ def main():
                 f"any --nelx/--nely/--nelz values are ignored."
             )
 
+        solid_mask = np.load(args.solid_mask, allow_pickle=False) if args.solid_mask else None
         config = create_config_dict(args)
         config["python_version"] = sys.version.split()[0]
         config["packages"] = {}
-        for package in ("numpy", "scipy", "pypardiso", "cupy-cuda12x", "trimesh"):
+        for package in (
+            "pytopo3d", "numpy", "scipy", "pypardiso", "cupy-cuda11x", "cupy-cuda12x",
+            "scikit-image", "trimesh",
+        ):
             try:
                 config["packages"][package] = metadata.version(package)
             except metadata.PackageNotFoundError:
@@ -146,7 +157,24 @@ def main():
             combined_obstacle_mask=combined_obstacle_mask,
             use_gpu=args.gpu,
             return_info=True,
+            solid_mask=solid_mask,
+            preserve_loads=args.preserve_loads,
+            preserve_supports=args.preserve_supports,
+            projection=args.projection,
+            projection_beta=args.projection_beta,
+            beta_continuation=args.beta_continuation,
+            penal_continuation=args.penal_continuation,
+            continuation_interval=args.continuation_interval,
         )
+
+        boundary = dict(
+            force_field=force_field, support_mask=support_mask, obstacle_mask=combined_obstacle_mask
+        )
+        solid_mask = resolve_solid_mask(
+            xPhys.shape, **boundary, solid_mask=solid_mask, preserve_loads=args.preserve_loads,
+            preserve_supports=args.preserve_supports,
+        )
+        boundary["solid_mask"] = solid_mask
 
         # Save the result to the experiment directory
         result_path = results_mgr.save_result(xPhys, args.output)
@@ -195,6 +223,10 @@ def main():
             logger=logger,
             results_mgr=results_mgr,
             result_path=result_path,
+            preserve_boundaries=args.preserve_boundaries,
+            projection_beta=history["projection_beta"] if args.preserve_boundaries else None,
+            obstacle_mask=combined_obstacle_mask if args.preserve_boundaries else None,
+            solid_mask=solid_mask if args.preserve_boundaries else None,
         )
 
         # Collect and save metrics
@@ -226,18 +258,51 @@ def main():
         metrics.update({key: value for key, value in history.items()
                         if not key.endswith("_history")})
         metrics.update(stl_requested=args.export_stl, stl_exported=stl_exported,
+                       preserve_boundaries=args.preserve_boundaries,
                        animation_requested=args.create_animation, animation_created=bool(gif_path))
+        stl_path = Path(results_mgr.experiment_dir) / "optimized_design.stl" if stl_exported else None
+        if args.assess_quality or args.verify:
+            quality = assess_design(
+                xPhys, volfrac=args.volfrac, penal=history["penal"], threshold=args.stl_level,
+                **boundary, stl_path=stl_path, use_gpu=args.gpu,
+            )
+            metrics["quality"] = quality
+            metrics["verification"] = verification_summary(
+                quality, history["stop_reason"], require_stl=args.export_stl
+            )
+            logger.info("Verification: %s", metrics["verification"])
+            if quality["flags"]:
+                logger.warning("Output quality flags: %s", ", ".join(quality["flags"]))
+        elif stl_exported:
+            geometry = inspect_stl(stl_path, xPhys.shape, threshold=args.stl_level, **boundary)
+            metrics["stl_geometry"] = geometry
+            if geometry["flags"]:
+                logger.warning("STL geometry flags: %s", ", ".join(geometry["flags"]))
         results_mgr.update_metrics(metrics)
         if args.create_animation and not gif_path:
             raise RuntimeError("Requested animation could not be generated")
         if args.export_stl and not stl_exported:
             raise RuntimeError("Requested STL could not be generated")
+        if args.verify and not metrics["verification"]["verified"]:
+            logger.warning("Verification failed. See %s/metrics.json", results_mgr.experiment_dir)
+            return 3
         logger.debug("Metrics updated")
 
         logger.info(f"Optimization complete in {run_time:.2f} seconds.")
         logger.info(f"Result saved to {result_path}")
         logger.info(f"All experiment files are in {results_mgr.experiment_dir}")
 
+    except OptimizationError as exc:
+        logger.error("%s", exc)
+        try:
+            results_mgr.update_metrics({
+                "stop_reason": exc.history["stop_reason"],
+                "iterations": exc.history["iterations"],
+                "error": str(exc),
+            })
+        except OSError as write_error:
+            logger.error("Could not save failure metrics: %s", write_error)
+        return 1
     except Exception as e:
         if "logger" in locals():
             logger.error(f"Error in main function: {e}")

@@ -1,16 +1,18 @@
 # PyTopo3D
 
-> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The links below describe the 0.4.0 API.
+> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The links below describe the 0.5.0 API.
 
-Install with python -m pip install pytopo3d==0.4.0. Use the Python package from any directory. The CLI requires a repository checkout. Arrays are [y, x, z]. Force components are [Fx, Fy, Fz]. Use return_info=True to check solver and stop_reason.
+Install with python -m pip install pytopo3d==0.5.0. Use the Python package from any directory. The CLI requires a repository checkout. Arrays are [y, x, z]. Force components are [Fx, Fy, Fz]. Use return_info=True to check solver, stop_reason and connectivity. Loaded cells are solid by default. Set preserve_loads=False to match the 0.4.0 design space.
 
 ## Start
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
 - [Python API and STL workflow](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Supported problems](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/capabilities.md)
-- [Limits including multiple loads, stress constraints and mandatory solids](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/limitations.md)
+- [Limits including multiple load cases and stress constraints](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/limitations.md)
 - [Troubleshooting](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/troubleshooting.md)
+- [Load preservation and output verification](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/output-quality.md)
+- [Check binary and STL outputs](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/11_output_quality.py)
 
 ## Examples
 

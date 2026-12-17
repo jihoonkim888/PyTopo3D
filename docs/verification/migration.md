@@ -1,3 +1,48 @@
+# From 0.4.0 to 0.5.0
+
+**The design space changed.** Version 0.5.0 reserves material
+under loads by default. Results can change for otherwise identical calls.
+The OC rule, array order and return shape are unchanged. New options are
+keyword-only. For a 0.4.0 comparison in 0.5.0, set
+`preserve_loads=False` in Python or pass `--no-preserve-loads` on the CLI.
+Keep `preserve_supports`, `projection` and `penal_continuation` off and
+`solid_mask=None`. The 0.4.0 package itself has none of these keywords.
+
+A one-time `UserWarning` on the first solve with automatic load
+preservation explains this change. If your test suite treats warnings
+as errors, explicitly handle that warning. Each input cell with any
+nonzero force component is reserved, even if its corners are constrained
+or contributions cancel during assembly. Only nonzero loads on free
+degrees of freedom count in the load path check.
+
+For new designs check the combined budget, especially for a force spread
+over much of the grid. Include the automatic pads when exporting a
+projected surface and assessing its geometry. The CLI does this for you.
+The [Python example](../../examples/11_output_quality.py) demonstrates
+the same steps. Code that enumerates `info` fields must allow additional
+diagnostics and per-state lists.
+Check the actual power at early stops. Keep prior STL files if comparing
+cavities, because repair now preserves the orientation of interior shells
+when removing degenerate faces. See the [API](../python-api.md) and
+[output study](output-quality.md).
+
+The [boundary-preserving export](../python-api.md#boundary-preserving-stl-export)
+is opt-in. Existing exports retain their smoothing defaults. With the new
+option, omit smoothing or explicitly disable it. For comparisons keep both
+files unsmoothed and use the same projected physical field and masks.
+
+The CLI checks the file it actually saved. Default Laplacian smoothing
+can remove load pads at corners, even on a fully dense grid. For an
+unsmoothed comparison use `--export-stl --no-smooth-stl --verify`.
+Enabling verification alone leaves the exported geometry unchanged.
+
+Runtime errors exit with code 1. A numerical optimization failure records
+the failed state in `metrics.json`. Invalid command syntax exits with 2.
+With `--verify`, a capped run or a failed output check exits with 3 after
+saving the results. Check the recorded solver and residuals. GPU iteration
+limits and floating-point differences can affect reanalysis on difficult
+binary geometries.
+
 # Moving from 0.3.1 to 0.4.0
 
 See the [external comparison](top3d.md) for a documented difference in the

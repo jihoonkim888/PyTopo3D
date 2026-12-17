@@ -11,8 +11,12 @@
   unit solid modulus and a stiffness floor of 1e-9. The library accepts STL as a voxelized domain.
   Direct STEP import and unstructured analysis are unsupported.
 - **Supports and attachment points.** The public mask cannot express a
-  roller, directional constraint or mandatory solid region. Fixing nodes
-  does not preserve bolt bosses. Loads and supports may need redesign.
+  roller or directional constraint. Fixing nodes does not preserve bolt
+  bosses by default. Version 0.5.0 reserves load cells.
+  Use `preserve_supports=True` or specify a `solid_mask` for mounting pads.
+  Reserving a pad alone cannot guarantee a load path to a support.
+  Projection can reduce gray material while leaving a broken load path.
+  Use [output checks](verification/output-quality.md) before trusting a thresholded model.
 - **Reproduction.** The [published Top3d comparison](verification/top3d.md)
   found that 12% of cells in one final design differed in density by more
   than 0.05. The limit was 2% of cells. The

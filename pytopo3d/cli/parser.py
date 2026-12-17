@@ -65,6 +65,23 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Maximum number of iterations",
     )
 
+    physical = parser.add_argument_group("Physical density and assessment")
+    physical.add_argument("--projection", action="store_true", help="Enable tanh projection")
+    physical.add_argument("--projection-beta", type=float, default=16., help="Final beta in [1, 16]")
+    physical.add_argument("--beta-continuation", action=argparse.BooleanOptionalAction,
+                          default=True, help="Ramp beta when projection is enabled")
+    physical.add_argument("--penal-continuation", action="store_true", help="Ramp SIMP power from 1")
+    physical.add_argument("--continuation-interval", type=int, default=50, help="Updates per stage")
+    physical.add_argument("--solid-mask", help="Boolean .npy mask [y, x, z] to keep solid")
+    physical.add_argument("--preserve-loads", action=argparse.BooleanOptionalAction,
+                          default=True, help="Reserve loaded cells within the volume budget")
+    physical.add_argument("--preserve-supports", action=argparse.BooleanOptionalAction,
+                          default=False, help="Reserve support cells within the volume budget")
+    physical.add_argument("--verify", action="store_true",
+                          help="Assess quality and exit 3 if convergence or output checks fail")
+    physical.add_argument("--assess-quality", action="store_true",
+                          help="Check binary cells and any exported STL at --stl-level")
+
     # Performance parameters
     performance_group = parser.add_argument_group("Performance parameters")
     performance_group.add_argument(
@@ -94,10 +111,16 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Contour level for STL export (default: 0.5)",
     )
     output_group.add_argument(
+        "--preserve-boundaries",
+        action="store_true",
+        help="Interpolate free STL edges before projection, keeping mask and exterior "
+             "crossings (--projection --export-stl, level 0.5, disables smoothing)",
+    )
+    output_group.add_argument(
         "--smooth-stl",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Apply smoothing to the exported STL (default: True)",
+        default=None,
+        help="Apply smoothing to the exported STL (default: on unless preserving boundaries)",
     )
     output_group.add_argument(
         "--smooth-iterations",
@@ -201,6 +224,15 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         parser.error("animation requires positive frequency, at least two frames and 1-100 fps")
     if not 0 < parsed.stl_level < 1 or parsed.smooth_iterations < 0:
         parser.error("STL level must be in (0, 1) and smoothing iterations nonnegative")
+    if not 1 <= parsed.projection_beta <= 16 or parsed.continuation_interval < 1:
+        parser.error("projection beta must be in [1, 16] and continuation interval positive")
+    if parsed.preserve_boundaries:
+        if not parsed.export_stl or not parsed.projection:
+            parser.error("--preserve-boundaries requires --export-stl and --projection")
+        if parsed.stl_level != 0.5 or parsed.smooth_stl:
+            parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
+    if parsed.smooth_stl is None:
+        parsed.smooth_stl = not parsed.preserve_boundaries
     return parsed
 
 

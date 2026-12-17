@@ -59,7 +59,7 @@ class ComplianceEvaluator:
         gradient[self.obstacle_mask] = 0.0
         return gradient
 
-    def evaluate(self, xPhys, penal: float):
+    def evaluate(self, xPhys, penal: float, projection_derivative=None):
         """Return compliance and derivatives with respect to the design variables."""
         xp = self.xp
         delta = self.E0 - self.Emin
@@ -79,6 +79,7 @@ class ComplianceEvaluator:
         # Check the true residual even if the iterative solver reported success.
         scale = xp.max(xp.abs(rhs))
         residual = float(xp.linalg.norm((Kff @ uf - rhs) / scale) / xp.linalg.norm(rhs / scale))
+        self.residual = residual
         if not np.isfinite(residual) or residual > 1e-4:
             raise RuntimeError(f"Linear solve failed: relative residual {residual:.3g}")
         u = xp.zeros(self.ndof)
@@ -88,4 +89,9 @@ class ComplianceEvaluator:
         if not np.isfinite(c) or c <= 0:
             raise RuntimeError(f"Invalid compliance: {c}. Check boundary conditions and rescale extreme loads.")
         dc = -penal * delta * xPhys ** (penal - 1) * energy
-        return c, self._adjoint(dc), self._adjoint(xp.ones_like(xPhys))
+        if projection_derivative is None:
+            dv = xp.ones_like(xPhys)
+        else:
+            dc *= projection_derivative
+            dv = projection_derivative.copy()
+        return c, self._adjoint(dc), self._adjoint(dv)

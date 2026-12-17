@@ -29,6 +29,12 @@ take priority over speed or new features.
 
 ## Mathematical definition
 
+The equations below describe the 0.4.0 path, available with
+`preserve_loads=False` and no passive solids. The 0.5.0 default
+reserves the load footprint using the [extended physical map](output-quality.md).
+Support preservation, projection and continuation remain optional.
+Connectivity is checked separately from convergence.
+
 Let M be the diagonal mask of designable cells, H_ij = max(0, rmin -
 distance(i,j)), D = diag(H 1). With 0 <= x <= 1, define
 
@@ -65,5 +71,5 @@ engineering certification.
 No multiple independent load cases, unstructured meshes, nonlinear or dynamic
 analysis, stress/buckling constraints, multiphysics, multi-material designs
 or manufacturing constraints. See the [known Top3d shape difference](top3d.md). GUI, web integration, mass minimization, MMA,
-projection, continuation and callbacks are future decisions. A prototype
+robust erosion/dilation and callbacks are future decisions. A prototype
 or roadmap entry does not imply support.

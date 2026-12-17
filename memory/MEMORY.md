@@ -8,6 +8,47 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-17 | 0.5.0 release candidate
+
+The versioned [quickstart](../docs/quickstart.md), [notebooks](../notebooks/README.md)
+and [migration notes](../docs/verification/migration.md) reflect the new load
+footprint. The 0.5.0 transition warning applies on the first solve with
+automatic load preservation. See [output checks](../docs/verification/output-quality.md)
+for the study limits. The previous golden data remain unchanged.
+
+### 2026-12-17 | README gallery
+
+The [four-second loop](../assets/topology_gallery.gif) shows the nine F
+runs from the development checkout. The [rendering notes](../docs/gallery.md#nine-designs-in-four-seconds)
+link to the reproduction commands and the earlier channel animation.
+
+### 2026-12-17 | Load preservation and output checks
+
+The development solver reserves load cells by default. Support pads
+and projection remain optional. See the [migration guide](../docs/verification/migration.md)
+for 0.4.0 comparisons and the [API](../docs/python-api.md#load-and-support-material)
+for the resolved mask. The [nine-case study](../docs/verification/output-quality.md#automatic-load-preservation)
+records the separate F protocol, original controls and remaining limits.
+All nine cases passed at 0.5. The small cantilever missed the gray and
+volume screens. Use `--verify` to require convergence and output checks.
+
+### 2026-12-17 | Projected STL interpolation
+
+The [optional exporter](../docs/python-api.md#boundary-preserving-stl-export-development)
+uses the actual beta and original masks. See the
+[paired measurements](../docs/verification/output-quality.md#boundary-preserving-stl-comparison)
+for nine gallery cases and the separate STL pedestal. Rotor, Fork and
+Dome lost load contact in those baseline runs. See the later F study above.
+
+### 2026-12-16 | Output quality development
+
+The [study protocol and controls](../docs/verification/output-quality.md)
+cover the optional projection, passive solids and geometry reanalysis.
+Preserve the default OC path and v0.4.0 control traces. Report optimizer
+termination separately from connectivity and export quality. See the
+[small pad example](../examples/11_output_quality.py) and [migration
+notes](../docs/verification/migration.md). This work is local and unreleased.
+
 ### 2026-12-16 09:50 KST | README animation
 
 [Example 10](../examples/10_channel.py) supplies the densities and compliance

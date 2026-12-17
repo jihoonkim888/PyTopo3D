@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Breaking changes
+
+- Reserve loaded cells by default within the existing volume budget.
+  Use `preserve_loads=False` or `--no-preserve-loads` to reproduce the
+  old design space. Support preservation is optional. See the
+  [migration guide](docs/verification/migration.md).
+  The combined load, support and user pads must fit the material budget.
+  A one-time warning identifies the new default.
+
+### Changed
+
+- Check final connectivity and inspect CLI exports by default.
+  Use `--verify` for independent reanalysis. Failed checks and iteration
+  caps exit with code 3, distinct from runtime errors (1) and usage errors (2).
+
+### Added
+
+- Optional tanh projection, beta and SIMP power continuation, and
+  budgeted passive solid masks in the Python API and CLI.
+- Independent checks of load paths, threshold sensitivity, binary work
+  and revoxelized STL output. See the [comparison and controls](docs/verification/output-quality.md).
+- Optional boundary-preserving interpolation for projected STL output
+  at level 0.5 via `preserve_boundaries=True` or `--preserve-boundaries`.
+
+### Fixed
+
+- Preserve the orientation of interior cavities when removing
+  duplicate or degenerate faces during STL export repair.
+
 ## [0.4.0] - 2026-12-16
 
 ### Breaking changes

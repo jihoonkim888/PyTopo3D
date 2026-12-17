@@ -1,4 +1,4 @@
-"""(Re)generate golden-master reference files.
+"""Generate historical reference files with automatic load preservation disabled.
 
 Run this *intentionally*, only after a deliberate, reviewed change to the algorithm
 whose new output you want to bless as the reference:
@@ -43,7 +43,7 @@ def main():
 
 
 def _save(out_file, case):
-    xPhys = top3d(**case)
+    xPhys = top3d(**case, preserve_loads=False)
     np.savez_compressed(
         out_file,
         density=xPhys,

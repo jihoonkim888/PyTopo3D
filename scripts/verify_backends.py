@@ -51,6 +51,7 @@ def main():
         data["radius"],
         0.5,
         maxloop=data["maxloop"],
+        preserve_loads=False,  # Match the published v0.4.0 benchmark.
         tolx=0.01,
         use_gpu=args.gpu,
         return_info=True,

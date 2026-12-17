@@ -1,0 +1,103 @@
+{
+  "vault": {
+    "title": "Vault",
+    "grid": [
+      64,
+      64,
+      32
+    ],
+    "vf": 0.14,
+    "rmin": 3.4
+  },
+  "rotor": {
+    "title": "Rotor",
+    "grid": [
+      72,
+      72,
+      12
+    ],
+    "vf": 0.23,
+    "rmin": 3.3
+  },
+  "bow": {
+    "title": "Arch",
+    "grid": [
+      108,
+      24,
+      42
+    ],
+    "vf": 0.14,
+    "rmin": 3.32
+  },
+  "spire": {
+    "title": "Spire",
+    "grid": [
+      44,
+      44,
+      68
+    ],
+    "vf": 0.09,
+    "rmin": 3.3
+  },
+  "channel": {
+    "title": "Clearance",
+    "grid": [
+      64,
+      28,
+      36
+    ],
+    "vf": 0.22,
+    "rmin": 3.2
+  },
+  "portal": {
+    "title": "Portal",
+    "grid": [
+      68,
+      20,
+      52
+    ],
+    "vf": 0.17,
+    "rmin": 3.16
+  },
+  "canopy": {
+    "title": "Canopy",
+    "grid": [
+      64,
+      64,
+      40
+    ],
+    "vf": 0.13,
+    "rmin": 3.4
+  },
+  "fork": {
+    "title": "Fork",
+    "grid": [
+      68,
+      52,
+      18
+    ],
+    "vf": 0.17,
+    "rmin": 3.2
+  },
+  "dome": {
+    "title": "Dome",
+    "grid": [
+      76,
+      76,
+      28
+    ],
+    "vf": 0.105,
+    "rmin": 3.2
+  },
+  "pedestal": {
+    "grid": [
+      51,
+      31,
+      38
+    ],
+    "vf": 0.345,
+    "rmin": 2.25,
+    "title": "Pedestal",
+    "pitch": 2.0
+  }
+}
