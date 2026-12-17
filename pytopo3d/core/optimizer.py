@@ -308,9 +308,10 @@ def _iterate(
             volume_history=[],
         )
 
-    rho, derivative = physical(x, beta)
+    step = 0
     change = 0.0 if fixed_design else float("inf")
     try:
+        rho, derivative = physical(x, beta)
         for step in range(maxloop + 1):
             final_stage = stage == len(schedule) - 1
             converged = (

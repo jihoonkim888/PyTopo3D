@@ -78,7 +78,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     physical.add_argument("--preserve-supports", action=argparse.BooleanOptionalAction,
                           default=False, help="Reserve support cells within the volume budget")
     physical.add_argument("--verify", action="store_true",
-                          help="Assess quality and exit 2 if convergence or output checks fail")
+                          help="Assess quality and exit 3 if convergence or output checks fail")
     physical.add_argument("--assess-quality", action="store_true",
                           help="Check binary cells and any exported STL at --stl-level")
 

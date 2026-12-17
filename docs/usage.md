@@ -403,10 +403,14 @@ when reanalysis is enabled.
 - `--assess-quality` records diagnostic results, including compliance at
   the physical density, the `--stl-level` binary grid and the exported
   STL if requested. Disconnected outputs have no compliance value.
-- `--verify` includes that assessment and returns exit code 2 after saving
+- `--verify` includes that assessment and returns exit code 3 after saving
   results if the run stopped early or any [study check](verification/output-quality.md)
   failed. Without `--export-stl` the binary grid is the only geometric
-  output verified. Runtime or export errors return 1.
+  output verified. Runtime or export errors return 1. Argument parsing errors return 2.
+  The study screens volume deviations in both directions. A valid slack
+  solution can miss that target. Check `screening_flags` to see why.
+  The CLI assesses the saved file with the requested smoothing. Use
+  `--no-smooth-stl` to avoid eroding pads through Laplacian smoothing.
 - Inspect `verification.optimization`, `geometry_passed`, `reanalysis_passed`,
   `screening_flags` and `verified` independently. A successful solve can
   still leave an isolated load pad or miss a volume target.

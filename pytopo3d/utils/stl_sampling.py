@@ -40,7 +40,7 @@ def _scan(triangles, shape, shift):
     return (winding[:, :, :-1] == 1).swapaxes(0, 1)
 
 
-def sample_stl(path, shape):
+def sample_stl(path, shape, *, threshold=0.5):
     """Read actual STL bytes. Keep the origin, units, axis order and empty margins."""
     path = Path(path)
     if not path.is_file():
@@ -50,8 +50,13 @@ def sample_stl(path, shape):
         raise ValueError("Expected a closed, consistently oriented STL volume")
     ny, nx, nz = shape
     xyz = (nx, ny, nz)
-    if np.any(mesh.bounds[0] < -1e-5) or np.any(mesh.bounds[1] > np.array(xyz) + 1e-5):
-        raise ValueError("STL lies outside the original grid")
+    if not 0 < threshold < 1:
+        raise ValueError("STL threshold must be in (0, 1)")
+    # From an exterior zero at -0.5 to a cell centre at 0.5 with density
+    # rho <= 1, a crossing is at -0.5 + threshold/rho, at least threshold - 0.5.
+    extension = max(0.0, float(-mesh.bounds[0].min()), float((mesh.bounds[1] - xyz).max()))
+    if extension > max(0.0, 0.5 - threshold) + 1e-5:
+        raise ValueError("STL lies outside the grid and its threshold padding")
     # Offset rays away from shared triangle edges. Check both sides of a
     # centre that might coincide with the surface instead of silently trusting it.
     cells = _scan(mesh.triangles, xyz, 1e-8)
@@ -61,6 +66,7 @@ def sample_stl(path, shape):
         raise ValueError("Open STL shell")
     return cells, dict(
         mesh_volume=float(mesh.volume),
+        exterior_extension=extension,
         shell_volumes=sorted((float(s.volume) for s in shells), reverse=True),
         ambiguous_centres=int(np.count_nonzero(cells != other)),
     )

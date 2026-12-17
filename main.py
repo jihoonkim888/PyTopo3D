@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pytopo3d.core.optimizer import OptimizationError
 from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.core.quality import assess_design, inspect_stl, verification_summary
 
@@ -89,7 +90,10 @@ def main():
         config = create_config_dict(args)
         config["python_version"] = sys.version.split()[0]
         config["packages"] = {}
-        for package in ("numpy", "scipy", "pypardiso", "cupy-cuda12x", "trimesh"):
+        for package in (
+            "pytopo3d", "numpy", "scipy", "pypardiso", "cupy-cuda11x", "cupy-cuda12x",
+            "scikit-image", "trimesh",
+        ):
             try:
                 config["packages"][package] = metadata.version(package)
             except metadata.PackageNotFoundError:
@@ -270,7 +274,7 @@ def main():
             if quality["flags"]:
                 logger.warning("Output quality flags: %s", ", ".join(quality["flags"]))
         elif stl_exported:
-            geometry = inspect_stl(stl_path, xPhys.shape, **boundary)
+            geometry = inspect_stl(stl_path, xPhys.shape, threshold=args.stl_level, **boundary)
             metrics["stl_geometry"] = geometry
             if geometry["flags"]:
                 logger.warning("STL geometry flags: %s", ", ".join(geometry["flags"]))
@@ -281,13 +285,24 @@ def main():
             raise RuntimeError("Requested STL could not be generated")
         if args.verify and not metrics["verification"]["verified"]:
             logger.warning("Verification failed. See %s/metrics.json", results_mgr.experiment_dir)
-            return 2
+            return 3
         logger.debug("Metrics updated")
 
         logger.info(f"Optimization complete in {run_time:.2f} seconds.")
         logger.info(f"Result saved to {result_path}")
         logger.info(f"All experiment files are in {results_mgr.experiment_dir}")
 
+    except OptimizationError as exc:
+        logger.error("%s", exc)
+        try:
+            results_mgr.update_metrics({
+                "stop_reason": exc.history["stop_reason"],
+                "iterations": exc.history["iterations"],
+                "error": str(exc),
+            })
+        except OSError as write_error:
+            logger.error("Could not save failure metrics: %s", write_error)
+        return 1
     except Exception as e:
         if "logger" in locals():
             logger.error(f"Error in main function: {e}")

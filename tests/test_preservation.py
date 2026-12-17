@@ -129,7 +129,7 @@ def test_cli_verification_saves_metrics_before_exit(tmp_path, capped):
     if capped:
         cmd.extend(["--maxloop", "1"])
     run = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, timeout=90)
-    assert run.returncode == (2 if capped else 0), (run.stdout[-800:], run.stderr[-800:])
+    assert run.returncode == (3 if capped else 0), (run.stdout[-800:], run.stderr[-800:])
     metrics = json.loads((tmp_path / "results/check/metrics.json").read_text())
     assert metrics["solid_elements"] == 9 and metrics["preserve_supports"]
     assert metrics["quality"]["stl"]["status"] == "solved"
@@ -156,3 +156,86 @@ def test_historical_study_modes_and_support_choices():
         opts = settings("F", case)
         assert opts["preserve_loads"] and opts["projection"]
         assert opts["preserve_supports"] == (case in {"portal", "spire"})
+
+
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        (["--stl-level", "2"], 2),
+        ([], 3),
+        (["--no-smooth-stl"], 0),
+    ],
+)
+def test_cli_usage_and_actual_stl_outcomes(tmp_path, options, expected):
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve().parents[1] / "main.py"),
+        "--experiment-name",
+        "export",
+        "--nelx",
+        "6",
+        "--nely",
+        "3",
+        "--nelz",
+        "2",
+        "--volfrac",
+        "1",
+        "--export-stl",
+        "--verify",
+        *options,
+    ]
+    run = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, timeout=90)
+    assert run.returncode == expected, (run.stdout[-800:], run.stderr[-800:])
+    path = tmp_path / "results/export/metrics.json"
+    if expected == 2:
+        assert not path.exists()
+        return
+    metrics = json.loads(path.read_text())
+    assert metrics["stop_reason"] == "converged"
+    assert metrics["quality"]["binary"]["load_path"]
+    assert metrics["verification"]["solver"] == metrics["quality"]["solver"]
+    assert metrics["verification"]["verified"] == (expected == 0)
+    assert bool(metrics["quality"]["stl"]["missing_solid_cells"]) == (expected == 3)
+
+
+def test_cli_retains_failed_solver_state(monkeypatch, tmp_path):
+    import main as cli
+    from pytopo3d.core.optimizer import OptimizationError
+
+    def fail(**kwargs):
+        raise OptimizationError(RuntimeError("solver test"), 7, {"density_history": [np.ones(1)]})
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--experiment-name", "failure", "--verify"])
+    monkeypatch.setattr(cli, "visualize_initial_setup", lambda **kwargs: None)
+    monkeypatch.setattr(cli, "execute_optimization", fail)
+    assert cli.main() == 1
+    report = json.loads((tmp_path / "results/failure/metrics.json").read_text())
+    assert report["stop_reason"] == "failed" and report["iterations"] == 7
+    assert "solver test" in report["error"] and "density_history" not in report
+
+
+def test_default_load_pad_covers_the_assembled_edge():
+    from pytopo3d.utils.assembly import build_force_vector, incident_nodes
+
+    ny, nx, nz = SHAPE
+    ndof = 3 * (ny + 1) * (nx + 1) * (nz + 1)
+    loaded = np.flatnonzero(build_force_vector(nx, ny, nz, ndof)) // 3
+    nodes = incident_nodes(resolve_solid_mask(SHAPE))
+    edge = np.ravel_multi_index((np.arange(ny + 1), nx, 0), nodes.shape, order="F")
+    np.testing.assert_array_equal(loaded, edge)
+    assert nodes.ravel(order="F")[loaded].all()
+
+
+def test_initial_mapping_failure_records_state_zero(monkeypatch):
+    from pytopo3d.core.optimizer import OptimizationError
+    from pytopo3d.core.physical import DensityMap
+
+    def fail(*args):
+        raise RuntimeError("initial filter failure")
+
+    monkeypatch.setattr(DensityMap, "__call__", fail)
+    with pytest.raises(OptimizationError, match="initial filter failure") as error:
+        top3d(*CASE, save_history=True)
+    assert error.value.history["iterations"] == 0
+    assert error.value.history["density_history"] == []

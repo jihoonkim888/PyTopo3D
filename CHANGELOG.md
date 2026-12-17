@@ -21,8 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Check final connectivity and inspect CLI exports by default.
-  Use `--verify` for independent reanalysis and a nonzero exit on a
-  failed output check or an iteration cap.
+  Use `--verify` for independent reanalysis. Failed checks and iteration
+  caps exit with code 3, distinct from runtime errors (1) and usage errors (2).
 
 ### Added
 

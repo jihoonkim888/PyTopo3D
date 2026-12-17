@@ -150,6 +150,7 @@ volume screens fail. See [measured values](verification/output-quality.md#automa
 This snippet continues the projected export above. The assessment uses
 the supplied densities as they are. For custom problems include the original
 `force_field`, `support_mask`, `obstacle_mask` and resolved `solid_mask`.
+For custom STL levels pass the matching `threshold` to both checks.
 For geometry alone call `inspect_stl("part.stl", rho.shape, solid_mask=pads)`
 from `pytopo3d.core.quality` with the same boundary inputs. Pass `use_gpu=True` to request CuPy and set `stl_path`
 to the actual exported file to check it. See [report fields and

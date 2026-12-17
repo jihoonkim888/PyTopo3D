@@ -45,16 +45,23 @@ def _geometry_flags(result):
     return flags
 
 
-def _read_stl(path, interfaces, obstacle, solids):
+def _read_stl(path, interfaces, obstacle, solids, threshold):
     try:
-        cells, mesh = sample_stl(path, obstacle.shape)
+        cells, mesh = sample_stl(path, obstacle.shape, threshold=threshold)
     except (OSError, ValueError, IndexError, TypeError, RuntimeError) as exc:
         return None, dict(status="invalid_mesh", error=str(exc), compliance=None)
     return cells, dict(_geometry(cells, interfaces, obstacle, solids), **mesh)
 
 
 def inspect_stl(
-    path, shape, *, obstacle_mask=None, force_field=None, support_mask=None, solid_mask=None
+    path,
+    shape,
+    *,
+    threshold=0.5,
+    obstacle_mask=None,
+    force_field=None,
+    support_mask=None,
+    solid_mask=None,
 ):
     """Check exported geometry on the original [y,x,z] grid without a stiffness solve."""
     ny, nx, nz = shape
@@ -62,7 +69,7 @@ def inspect_stl(
         nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask
     )
     interfaces = _interfaces(shape, free, fixed, force)
-    _, result = _read_stl(path, interfaces, obstacle, solid_mask)
+    _, result = _read_stl(path, interfaces, obstacle, solid_mask, threshold)
     result["flags"] = _geometry_flags(result)
     return result
 
@@ -83,6 +90,7 @@ def verification_summary(report, stop_reason, *, require_stl=False):
     ]
     return dict(
         optimization=stop_reason,
+        solver=report["solver"],
         stl_assessed="stl" in report,
         geometry_passed=geometry,
         reanalysis_passed=solved,
@@ -204,7 +212,7 @@ def assess_design(
         > 1
     )
     if stl_path is not None:
-        cells, result = _read_stl(stl_path, interfaces, obstacle, solid_mask)
+        cells, result = _read_stl(stl_path, interfaces, obstacle, solid_mask, threshold)
         if cells is not None:
             result["changed_cells"] = int((cells != binary).sum())
         report["stl"] = check("stl", cells, result)

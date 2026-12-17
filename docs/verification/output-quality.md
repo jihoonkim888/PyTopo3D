@@ -135,6 +135,11 @@ a solve can draw stiffness from the floor.
 * The STL check uses signed ray crossings at original cell centres,
   preserving grid origin, axes and margins. It records ambiguous samples,
   changed cells, signed shell volumes and continuous mesh volume separately.
+  For a level below 0.5, interpolation into the exterior zero padding
+  can extend the surface by up to `0.5 - level` grid units. The check
+  records the maximum `exterior_extension` and rejects larger offsets.
+  The resampled volume excludes that subcell extension. Inspect the mesh
+  bounds separately if the entire surface must fit inside the domain.
   A negative shell volume denotes a cavity. Centre sampling can miss
   subcell features. This is a voxel reanalysis, not an FE solve on triangles.
   Only use STL exports in the solver grid frame. No automatic repair,
@@ -167,9 +172,28 @@ Two published cantilevers use the Python axes from the
 `tests/data/v040_cantilevers.npz` come from the v0.4.0 tag. For each
 case run the original Python solver with the inputs in
 `test_load_opt_out_against_v040` and record states 1, 10 and final plus
-the update count. The unprojected solver with load reservation disabled matched these
-arrays bit for bit on the same SciPy environment, including stops at
-67 and 98 updates. This is distinct from agreement with MATLAB Top3d.
+the update count. With load reservation disabled, the solver matched
+the arrays exactly in the original SciPy environment, including stops at
+67 and 98 updates.
+
+On the first release CI run, the 30 × 2 × 10 case differed from the
+archived final densities by up to 5.19e-7 on some runners, exceeding 1e-7.
+Changing only the OpenBLAS kernel in a separate diagnostic changed the
+v0.4.0 final densities by up to 4.15e-6 across seven configurations. The
+two solver versions agreed exactly at all three snapshots for both grids
+within each configuration.
+
+CI now runs the SHA-256 pinned 0.4.0 wheel in a separate process on the
+same runner. It requires exact agreement between releases on the density
+snapshots, iteration counts and convergence. The archived snapshots stay
+unchanged. A final density difference above 1e-7 is reported as platform
+drift only if the historical wheel also produces that difference. In that
+case the archive still gates the two earlier states at 1e-7, the stopping
+iteration and the final binary design at 0.5. Without the wheel all
+three archived states must agree at 1e-7. See the
+[reproduction steps](../../CONTRIBUTING.md#develop-and-test).
+
+This is distinct from agreement with MATLAB Top3d.
 The reference comparison in Octave still has a 12% shape mismatch in
 the first case and zero in the second. Substituting the reference OC
 only in the diagnostic gives zero for both.
@@ -410,7 +434,7 @@ and stiffness floor. It cannot certify the surface or manufacturing process.
 successful reanalysis and screening flags separately. The `verified`
 field requires convergence and all study checks for the requested outputs.
 Sensitivity at neighboring thresholds remains descriptive. The strict
-CLI saves the report before returning 2 for failed checks. Ordinary
+CLI saves the report before returning 3 for failed checks. Ordinary
 assessment leaves those results available without enforcing the screens.
 
 For this change the CPU suites passed 262 tests on Python 3.10 and

@@ -151,3 +151,21 @@ def test_fixed_loads_do_not_create_false_missing_load_nodes():
     assert q["binary"]["load_path"]
     assert q["binary"]["missing_load_nodes"] == 0
     assert q["binary"]["lost_support_patches"] == 1
+
+
+def test_low_level_allows_only_the_export_padding(tmp_path):
+    from pytopo3d.core.quality import inspect_stl
+
+    rho = np.ones((3, 6, 2))
+    path = tmp_path / "level03.stl"
+    voxel_to_stl(rho, str(path), level=0.3, smooth_mesh=False)
+    q = assess_design(rho, volfrac=1, threshold=0.3, stl_path=path)
+    assert q["stl"]["status"] == "solved"
+    assert q["stl"]["exterior_extension"] == pytest.approx(0.2, abs=1e-6)
+    assert q["stl"]["changed_cells"] == 0
+    assert not inspect_stl(path, rho.shape, threshold=0.3)["flags"]
+    assert inspect_stl(path, rho.shape)["flags"] == ["invalid_mesh"]
+    mesh = trimesh.load_mesh(path)
+    mesh.apply_translation([0.01, 0, 0])
+    mesh.export(path)
+    assert inspect_stl(path, rho.shape, threshold=0.3)["flags"] == ["invalid_mesh"]
