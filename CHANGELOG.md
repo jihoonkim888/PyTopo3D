@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Reserve loaded cells by default within the existing volume budget.
+  Use `preserve_loads=False` or `--no-preserve-loads` to reproduce the
+  old design space. Support preservation is optional. See the
+  [migration guide](docs/verification/migration.md).
+- Check final connectivity and inspect CLI exports by default.
+  Use `--verify` for independent reanalysis and a nonzero exit on a
+  failed output check or an iteration cap.
+
 ### Added
 
 - Optional tanh projection, beta and SIMP power continuation, and

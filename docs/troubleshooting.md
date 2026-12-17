@@ -8,6 +8,8 @@
 | Excluded load or empty support | Plot mask slices and force locations | Ensure the supports and loads match the actual design domain. Do not silently fall back to another problem. |
 | Unexpected CPU run | Read `info["solver"]` | Check CUDA and CuPy in the same interpreter, run [the GPU check](../examples/06_gpu.py). |
 | Failed solve | Inspect the chained exception, effective loads, force scale and disconnected components | Keep the original configuration and snapshots. Label any changed run separately. |
+| Solids exceed the budget | Compare the union of load, support and manual pads with the allowed material | Check the force footprint and the intended mounting areas. Use the [migration guide](verification/migration.md) for historical runs. |
+| Converged with a disconnected output | Inspect final `connectivity` and the actual STL | Recheck force locations, exclusions and filter capacity. Record changed pads or a new grid as a separate experiment. |
 | No surface at the requested level | Inspect the density range, stop reason and padding | Check that the field crosses the threshold. Keep the original array. |
 | Memory pressure | Inspect voxel counts, filter radius and history frequency | Estimate the grid before assembly. Record any lower resolution as a new experiment. |
 

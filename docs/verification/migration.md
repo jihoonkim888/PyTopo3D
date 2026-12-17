@@ -1,9 +1,19 @@
 # From 0.4.0 to the development checkout
 
-Existing calls retain their density map, OC rule and return shape. New
-options are keyword-only. Leave `projection` and `penal_continuation` off
-and `solid_mask=None` for historical comparisons. Code that enumerates
-info fields must allow additional diagnostics and per-state lists.
+**The design space changed.** The development checkout reserves material
+under loads by default. Results can change for otherwise identical calls.
+The OC rule, array order and return shape are unchanged. New options are
+keyword-only. For a 0.4.0 comparison on this checkout, set
+`preserve_loads=False` in Python or pass `--no-preserve-loads` on the CLI.
+Keep `preserve_supports`, `projection` and `penal_continuation` off and
+`solid_mask=None`. The 0.4.0 package itself has none of these keywords.
+
+For new designs check the combined budget, especially for a force spread
+over much of the grid. Include the automatic pads when exporting a
+projected surface and assessing its geometry. The CLI does this for you.
+The [Python example](../../examples/11_output_quality.py) demonstrates
+the same steps. Code that enumerates `info` fields must allow additional
+diagnostics and per-state lists.
 Check the actual power at early stops. Keep prior STL files if comparing
 cavities, because repair now preserves the orientation of interior shells
 when removing degenerate faces. See the [API](../python-api.md) and

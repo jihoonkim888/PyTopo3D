@@ -29,9 +29,11 @@ take priority over speed or new features.
 
 ## Mathematical definition
 
-The following equations describe the default path. See the
-[extended physical map](output-quality.md) for optional projection,
-continuation, passive solids and exported geometry checks.
+The equations below describe the 0.4.0 path, available with
+`preserve_loads=False` and no passive solids. The development default
+reserves the load footprint using the [extended physical map](output-quality.md).
+Support preservation, projection and continuation remain optional.
+Connectivity is checked separately from convergence.
 
 Let M be the diagonal mask of designable cells, H_ij = max(0, rmin -
 distance(i,j)), D = diag(H 1). With 0 <= x <= 1, define

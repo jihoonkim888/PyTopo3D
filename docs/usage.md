@@ -390,7 +390,23 @@ python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
 
 Add `--solid-mask pads.npy` for a boolean array indexed [y,x,z] matching
 the adopted grid. Set `--no-beta-continuation` to use a fixed projection.
-Add `--penal-continuation` for an independent power ramp. All optimization
-extensions are opt-in. Assessment uses `--stl-level` and writes a `quality`
-object to `metrics.json`. A successful command may still report
-`maxloop` or [geometry flags](verification/output-quality.md).
+Add `--penal-continuation` for an independent power ramp. Projection is off
+by default. The development CLI reserves the loaded edge within the volume
+budget. Use `--no-preserve-loads` for the old design space, or add
+`--preserve-supports` to reserve the clamped layer as well.
+
+Every run saves `connectivity` for the final density at 0.5 in `metrics.json`.
+For an exported STL the CLI also reads the actual file and records
+`stl_geometry`, including missing contacts, or the full `quality.stl`
+when reanalysis is enabled.
+
+- `--assess-quality` records diagnostic results, including compliance at
+  the physical density, the `--stl-level` binary grid and the exported
+  STL if requested. Disconnected outputs have no compliance value.
+- `--verify` includes that assessment and returns exit code 2 after saving
+  results if the run stopped early or any [study check](verification/output-quality.md)
+  failed. Without `--export-stl` the binary grid is the only geometric
+  output verified. Runtime or export errors return 1.
+- Inspect `verification.optimization`, `geometry_passed`, `reanalysis_passed`,
+  `screening_flags` and `verified` independently. A successful solve can
+  still leave an isolated load pad or miss a volume target.

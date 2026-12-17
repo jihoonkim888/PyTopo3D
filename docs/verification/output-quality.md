@@ -58,9 +58,11 @@ work against the mirrored half model.
 
 ## Physical field
 
-An obstacle is always empty. A passive solid is always full. A support
-constrains translations and a force applies a load. Neither operation
-implicitly reserves any cells. Supply a boolean `solid_mask` when a
+An obstacle is always empty. A passive solid is always full. The
+development checkout reserves loaded cells by default. Support constraints
+reserve material only with `preserve_supports=True`. See the
+[automatic preservation study](#automatic-load-preservation) for the
+separate comparison. Supply a boolean `solid_mask` when a
 mounting pad, for example, must survive optimization. Solids cannot overlap
 obstacles. The volume budget is `volfrac * count(~obstacle_mask)`. Each
 solid consumes one unit. If the solids use the entire budget the solver
@@ -164,7 +166,7 @@ Two published cantilevers use the Python axes from the
 [Top3d comparison](top3d.md). The pinned SciPy arrays in
 `tests/data/v040_cantilevers.npz` come from the v0.4.0 tag. For each
 case run the original Python solver with the inputs in
-`test_default_against_v040` and record states 1, 10 and final plus
+`test_load_opt_out_against_v040` and record states 1, 10 and final plus
 the update count. The unprojected development solver matched these
 arrays bit for bit on the same SciPy environment, including stops at
 67 and 98 updates. This is distinct from agreement with MATLAB Top3d.
@@ -215,7 +217,7 @@ B reached the cap on Canopy, Dome, Fork, Portal and Rotor. C reached the cap on 
 The prescribed settings were retained. Some fixed-beta runs had large
 objective oscillations and extreme work. Beta continuation is the
 recommended starting point **when opting into projection**. The
-default optimization path remains the original density filter.
+default optimization path uses the density filter with reserved load cells.
 
 ### Three separate attachment studies
 
@@ -317,7 +319,7 @@ the actual exported file. The [regression tests](../../tests/test_boundary_expor
 check an analytic plane, an ambiguous saddle, fixed crossings, a cavity, STL
 resampling and a capped CLI solve.
 
-### Local verification
+### Local verification of the earlier study
 
 The CPU suite passed on Python 3.10 (226 tests), 3.11 and 3.12
 (227 each) with SciPy. The PyPardiso environment passed 225 and
@@ -335,3 +337,85 @@ were checked against source and experiments. The original OC multiplicative
 update still cannot restore an exactly zero design variable. A surface
 passing through a sample can yield ambiguous or inconsistent crossings.
 Treat such output as needing inspection.
+
+## Automatic load preservation
+
+A separate study (F) used the same nine high-resolution grids, forces,
+supports, exclusions, volume limits and filter radii as the gallery.
+It kept the OC update, SIMP power 3, beta schedule of C, tolerance 0.01
+and cap of 2000. Mode F reserves the load footprint in every case. It also
+retains the support pads of E in Spire and Portal. Their design spaces
+therefore match E. The other seven have less freely allocatable material
+than C. This is a new design problem for those cases. A through E disable
+automatic reservations to retain their original definitions.
+
+To reproduce the CuPy runs from the checkout, use a new output root
+and the [original inputs](../../examples/quality/cases.json).
+
+```sh
+for case in vault rotor bow spire channel portal canopy fork dome
+do
+  PYTHONPATH=. python scripts/verify_output.py "$case" F "study-f/$case" --gpu --preserve-boundaries
+done
+```
+
+The baseline column identifies the corresponding earlier run. Missing
+nodes count free loaded nodes without incident material in that baseline
+at 0.5. The remaining columns report F. Volume error compares the
+resampled STL cell count with the allowed volume. Work change compares
+its compliance with the unthresholded physical field at the same loads.
+
+| Case | Baseline | Missing nodes before | Reserved cells | Updates | Gray cells | Volume error | Work change |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Vault | C | 0 | 512 | 878 | 3.26% | -0.16% | -4.78% |
+| Rotor | C | 1420 | 2880 | 420 | 3.94% | -0.55% | -5.43% |
+| Arch | C | 0 | 224 | 567 | 2.30% | -0.03% | -4.05% |
+| Spire | E | 0 | 416 | 494 | 3.18% | +0.58% | -10.36% |
+| Clearance | C | 0 | 28 | 1236 | 3.90% | +0.02% | -4.50% |
+| Portal | E | 0 | 1440 | 1155 | 3.71% | +0.35% | -6.81% |
+| Canopy | C | 0 | 256 | 700 | 2.43% | +0.19% | -5.49% |
+| Fork | C | 118 | 288 | 781 | 4.96% | +0.86% | -6.81% |
+| Dome | C | 12 | 736 | 561 | 3.51% | +0.14% | -8.58% |
+
+All nine reached the final stage and converged. At 0.5 every binary
+output and every resampled STL had one face-connected body, zero missing
+loaded nodes, no lost support patches, no obstacle intrusion and all
+reserved cells. Each mesh had one positive-volume shell. No cell centre
+changed classification between the binary grid and STL. All three
+compliance evaluations succeeded in every case. At 0.4 and 0.6 the
+density fields retained a single body and contact with the same loads
+and patches. This sensitivity check does not bound feature thickness.
+
+The seven cases with optional support pads off still have some fixed
+nodes without incident material. A surviving patch means that at least
+one full face remains in contact. For a required full mounting interface,
+specify the pad shape or preserve all support cells.
+
+A separate small CPU control (`cantilever F --preserve-boundaries`,
+12 × 4 × 6, SciPy) converged at 220 updates with a connected output.
+It missed the gray-cell and volume screens at 5.56% and +4.17%.
+The study criteria can fail on a connected, converged design.
+
+### How to interpret verification
+
+`top3d` checks the final grid at 0.5. The CLI also inspects an exported
+file, including the effects of smoothing. These checks require no extra
+equilibrium solution. `--assess-quality` and `--verify` additionally
+evaluate the physical, binary and requested STL fields under the original
+boundary conditions. A disconnected output skips the stiffness solve
+and records a null compliance. The reanalysis uses the original unit grid
+and stiffness floor. It cannot certify the surface or manufacturing process.
+
+`verification_summary` reports optimization termination, geometry,
+successful reanalysis and screening flags separately. The `verified`
+field requires convergence and all study checks for the requested outputs.
+Sensitivity at neighboring thresholds remains descriptive. The strict
+CLI saves the report before returning 2 for failed checks. Ordinary
+assessment leaves those results available without enforcing the screens.
+
+For this change the CPU suites passed 262 tests on Python 3.10 and
+263 each on 3.11 and 3.12 with SciPy. The PyPardiso environment passed
+261 tests and the CuPy environment passed 270. Backend and interpreter
+skips differed. The original golden arrays and numerical tolerances were
+unchanged. An unpacked wheel was checked outside the checkout with both a
+capped disconnected output and a connected full-volume control.

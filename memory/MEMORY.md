@@ -8,6 +8,16 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-17 | Load preservation and output checks
+
+The development solver reserves load cells by default. Support pads
+and projection remain optional. See the [migration guide](../docs/verification/migration.md)
+for 0.4.0 comparisons and the [API](../docs/python-api.md#load-and-support-material)
+for the resolved mask. The [nine-case study](../docs/verification/output-quality.md#automatic-load-preservation)
+records the separate F protocol, original controls and remaining limits.
+All nine cases passed at 0.5. The small cantilever missed the gray and
+volume screens. Use `--verify` to require convergence and output checks.
+
 ### 2026-12-17 | Projected STL interpolation
 
 The [optional exporter](../docs/python-api.md#boundary-preserving-stl-export-development)

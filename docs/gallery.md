@@ -17,7 +17,10 @@ Compliance depends on the loading and geometry. Compare states within a run.
 
 ## Reproduce a case
 
-From a checkout with the package installed, choose one command. The larger
+Use the v0.4.0 checkout and package for this table. The development
+checkout [reserves load cells](verification/migration.md) by default.
+For the new nine-case study see [load preservation](verification/output-quality.md#automatic-load-preservation).
+Choose one command below. The larger
 runs can be expensive. Add `--gpu` to examples 08 to 10 for the CUDA path
 used above. These scripts check that the solver actually used CuPy.
 For the SciPy result use the [CPU test environment](../CONTRIBUTING.md)

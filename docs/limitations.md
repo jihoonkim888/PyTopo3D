@@ -12,7 +12,9 @@
   Direct STEP import and unstructured analysis are unsupported.
 - **Supports and attachment points.** The public mask cannot express a
   roller or directional constraint. Fixing nodes does not preserve bolt
-  bosses. The development checkout accepts a separate `solid_mask`.
+  bosses by default. The development checkout reserves load cells.
+  Use `preserve_supports=True` or specify a `solid_mask` for mounting pads.
+  Reserving a pad alone cannot guarantee a load path to a support.
   Projection can reduce gray material while leaving a broken load path.
   Use [output checks](verification/output-quality.md) before trusting a thresholded model.
 - **Reproduction.** The [published Top3d comparison](verification/top3d.md)
