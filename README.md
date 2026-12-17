@@ -11,10 +11,10 @@ use CUDA with CuPy.
 [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) |
 [Paper](https://arxiv.org/abs/2504.05604)
 
-![Material forms around a clear passage as PyTopo3D optimizes a beam fixed on the left and loaded downward on the right](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/channel_optimization.gif)
+![Nine 3D structures take shape under different loads and supports, including a vault, a rotor and a beam around a clear passage](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery.gif)
 
-[Run this example](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/10_channel.py) with a 22% volume limit.
-[See how the passage and the density surface are drawn](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#channel-animation).
+[Reproduce all nine designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/output-quality.md#automatic-load-preservation) with the development checkout.
+[How the animation was made](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-in-four-seconds)
 
 [![PyPI](https://img.shields.io/pypi/v/pytopo3d)](https://pypi.org/project/pytopo3d/)
 [![Python](https://img.shields.io/pypi/pyversions/pytopo3d)](https://pypi.org/project/pytopo3d/)
@@ -28,7 +28,7 @@ use CUDA with CuPy.
 PyTopo3D minimizes compliance under a volume constraint using SIMP, a
 density filter and optimality criteria. This small cantilever uses 40% of
 the design volume. The left face is fixed and the opposite lower edge is
-loaded downward. The examples target [PyTopo3D 0.4.0](https://pypi.org/project/pytopo3d/0.4.0/).
+loaded downward. This example uses [PyTopo3D 0.4.0](https://pypi.org/project/pytopo3d/0.4.0/).
 
 ```sh
 python -m pip install pytopo3d==0.4.0
@@ -84,10 +84,10 @@ does not guarantee that material remains around a bolt hole.
 
 ## Support and verification
 
-The [supported problem](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) uses one static load vector,
+In version 0.4.0, the [supported problem](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) uses one static load vector,
 linear elasticity and unit hexahedra. Multiple independent load cases,
 stress constraints, mandatory solid regions and direct STEP import are
-[outside the current scope](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md). A mesh requires independent
+[outside the scope of that release](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md). A mesh requires independent
 validation before any engineering use.
 
 **Replication note.** In the official 30 × 10 × 2 Top3d example, 12% of

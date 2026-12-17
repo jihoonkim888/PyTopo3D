@@ -8,6 +8,12 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-17 | README gallery
+
+The [four-second loop](../assets/topology_gallery.gif) shows the nine F
+runs from the development checkout. The [rendering notes](../docs/gallery.md#nine-designs-in-four-seconds)
+link to the reproduction commands and the earlier channel animation.
+
 ### 2026-12-17 | Load preservation and output checks
 
 The development solver reserves load cells by default. Support pads
@@ -24,7 +30,7 @@ The [optional exporter](../docs/python-api.md#boundary-preserving-stl-export-dev
 uses the actual beta and original masks. See the
 [paired measurements](../docs/verification/output-quality.md#boundary-preserving-stl-comparison)
 for nine gallery cases and the separate STL pedestal. Rotor, Fork and
-Dome still miss load contact. Existing defaults and README are unchanged.
+Dome lost load contact in those baseline runs. See the later F study above.
 
 ### 2026-12-16 | Output quality development
 

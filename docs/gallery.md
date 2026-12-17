@@ -1,4 +1,8 @@
-# Example results with PyTopo3D 0.4.0
+# PyTopo3D example results
+
+See the [nine designs in the README](#nine-designs-in-four-seconds) for the development checkout.
+
+## PyTopo3D 0.4.0 results
 
 Each row is a separate compliance minimization with one static load case.
 The volume limit applies only to available cells. Counts run in x, y, z
@@ -71,9 +75,34 @@ and [test implementation](../tests/test_release_cases.py). It applies
 component-level constraints through the lower-level evaluator. The public
 support mask fixes all three translations.
 
+## Nine designs in four seconds
+
+The [README animation](../assets/topology_gallery.gif) shows nine independent
+optimizations from the development checkout. Read each row from left to right.
+
+| Left | Center | Right |
+|---|---|---|
+| Vault | Rotor | Arch |
+| Spire | Clearance | Portal |
+| Canopy | Fork | Dome |
+
+Arrows indicate the applied loads. The yellow cylinder in Clearance marks
+the passage that must stay open. Each run reserves the loaded cells within
+its volume budget. Spire and Portal also retain their support pads.
+See the [inputs, reproduction commands and checks](verification/output-quality.md#automatic-load-preservation)
+for these runs.
+
+The loop opens with the boundary conditions for 0.6 seconds. Over the next
+2.4 seconds, each view shows 18 saved states, sampling early updates more
+often. The final second holds the actual STL used for each design's
+connectivity and compliance checks. The cameras stay fixed. Blender smooths
+the shading normals and leaves the mesh vertices in place. Playback time
+does not represent solver runtime.
+
 ## Channel animation
 
-The README shows [example 10](../examples/10_channel.py), with a fixed face
+The [original channel animation](../assets/channel_optimization.gif) shows
+[example 10](../examples/10_channel.py), with a fixed face
 at x = 0 and a downward load along the opposite lower edge. Five arrows
 illustrate the load direction. The solver applies a force at each of the
 15 edge nodes. The volume limit is 22% of the available cells.
