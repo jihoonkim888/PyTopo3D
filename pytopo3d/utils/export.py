@@ -1,6 +1,6 @@
 import logging
 import time
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Optional, Union
 
 import matplotlib.pyplot as plt
@@ -12,15 +12,58 @@ from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
 
+def _free_cells(rho, obstacle_mask, solid_mask, padding):
+    """Match the physical masks before switching from array to STL axis order."""
+    if rho.min() < 0 or rho.max() > 1:
+        raise ValueError("Projected densities must be in [0, 1]")
+    free = np.ones(rho.shape, dtype=bool)
+    for name, mask, value in (("obstacle_mask", obstacle_mask, 0), ("solid_mask", solid_mask, 1)):
+        if mask is None:
+            continue
+        if not isinstance(mask, np.ndarray) or mask.dtype != bool or mask.shape != rho.shape:
+            raise ValueError(f"{name} must be a boolean array matching the density field")
+        if np.any(rho[mask] != value):
+            raise ValueError(f"{name} requires density {value} at every marked cell")
+        free[mask] = False
+    return np.pad(free.swapaxes(0, 1), padding, constant_values=False)
+
+
+def _interpolate_free_edges(vertices, rho, free, beta):
+    """Keep the physical triangulation and relocate only free/free edge crossings."""
+    lo = np.floor(vertices).astype(np.intp)
+    hi = np.ceil(vertices).astype(np.intp)
+    # Lewiner can introduce interior vertices in ambiguous cubes. Leave them
+    # and any hits exactly at sample centres at their physical positions.
+    edge = (hi - lo).sum(axis=1) == 1
+    move = edge & free[tuple(lo.T)] & free[tuple(hi.T)]
+    lo, hi = lo[move], hi[move]
+    # Inverse normalized tanh, centred on 0.5. The common beta divisor
+    # cancels in the linear interpolation fraction.
+    scale = np.tanh(float(beta) / 2)
+    a = np.arctanh((2 * rho[tuple(lo.T)] - 1) * scale)
+    b = np.arctanh((2 * rho[tuple(hi.T)] - 1) * scale)
+    # If a coordinate rounded onto an unrelated edge, leave it alone.
+    crossing = (a < 0) != (b < 0)
+    fraction = a[crossing] / (a[crossing] - b[crossing])
+    vertices[np.flatnonzero(move)[crossing]] = (
+        lo[crossing] + (hi[crossing] - lo[crossing]) * fraction[:, None]
+    )
+
+
 def voxel_to_stl(
     input_file: Union[str, np.ndarray],
     output_file: Optional[str] = None,
     level: float = 0.5,
     padding: int = 1,
     fix_mesh: bool = True,
-    smooth_mesh: bool = True,
+    smooth_mesh: bool | None = None,
     smooth_iterations: int = 5,
     upscale_factor: Optional[int] = None,
+    *,
+    preserve_boundaries: bool = False,
+    projection_beta: float | None = None,
+    obstacle_mask: np.ndarray | None = None,
+    solid_mask: np.ndarray | None = None,
 ) -> Union[str, trimesh.Trimesh]:
     """
     Convert a voxel representation (.npy file or np.ndarray) to an STL mesh file or trimesh object.
@@ -39,11 +82,19 @@ def voxel_to_stl(
     fix_mesh : bool, optional
         Whether to apply mesh repair operations (default: True)
     smooth_mesh : bool, optional
-        Whether to apply Laplacian smoothing to the final mesh (default: True)
+        Apply Laplacian smoothing (default True, disabled for preserve_boundaries).
     smooth_iterations : int, optional
         Number of iterations for mesh smoothing (default: 5)
     upscale_factor : Optional[int], optional
         Positive integer factor to upscale voxel resolution before meshing (default: None)
+    preserve_boundaries : bool, optional
+        For projected physical densities at level 0.5, interpolate free edges
+        before projection. Keep physical crossings at masks and exterior padding.
+        Requires the original grid without smoothing.
+    projection_beta : float, optional
+        Actual beta of this state from top3d, required with preserve_boundaries.
+    obstacle_mask, solid_mask : np.ndarray, optional
+        Pass the same boolean [y, x, z] masks used in the projected solve.
 
     Returns:
     --------
@@ -57,6 +108,18 @@ def voxel_to_stl(
         isinstance(upscale_factor, bool) or not isinstance(upscale_factor, Integral) or upscale_factor < 1
     ):
         raise ValueError("upscale_factor must be a positive integer or None")
+    if not isinstance(preserve_boundaries, bool):
+        raise TypeError("preserve_boundaries must be boolean")
+    if smooth_mesh is None:
+        smooth_mesh = not preserve_boundaries
+    if preserve_boundaries:
+        if (isinstance(projection_beta, bool) or not isinstance(projection_beta, Real)
+                or not 1 <= projection_beta <= 16):
+            raise ValueError("preserve_boundaries requires the actual projection_beta in [1, 16]")
+        if level != 0.5 or smooth_mesh or upscale_factor not in (None, 1):
+            raise ValueError("preserve_boundaries requires level=0.5, no smoothing and no upscaling")
+    elif any(value is not None for value in (projection_beta, obstacle_mask, solid_mask)):
+        raise ValueError("STL projection_beta and masks require preserve_boundaries=True")
     # 1. Load the voxel data from the .npy file or use the provided array
     if isinstance(input_file, str):
         voxel_data: np.ndarray = np.load(input_file)
@@ -71,6 +134,8 @@ def voxel_to_stl(
     # imported and then exported comes back with its x and y transposed.
     if voxel_data.ndim != 3 or voxel_data.size == 0 or not np.isfinite(voxel_data).all():
         raise ValueError("Expected a finite three-dimensional density field")
+    if preserve_boundaries:
+        free = _free_cells(voxel_data, obstacle_mask, solid_mask, padding)
     voxel_data = voxel_data.swapaxes(0, 1).astype(float, copy=False)
 
     # 2. Pad the voxel data with zeros to ensure a closed mesh
@@ -96,6 +161,8 @@ def voxel_to_stl(
     faces: np.ndarray
     normals: np.ndarray
     vertices, faces, normals, _ = measure.marching_cubes(padded_data, level=level, gradient_direction="ascent")
+    if preserve_boundaries:
+        _interpolate_free_edges(vertices, padded_data, free, projection_beta)
 
     # 5. Create a mesh object
     mesh: trimesh.Trimesh = trimesh.Trimesh(

@@ -217,6 +217,11 @@ def export_result_to_stl(
     logger: logging.Logger = None,
     results_mgr: ResultsManager = None,
     result_path: str = None,
+    *,
+    preserve_boundaries: bool = False,
+    projection_beta: float | None = None,
+    obstacle_mask: np.ndarray | None = None,
+    solid_mask: np.ndarray | None = None,
 ) -> bool:
     """
     Export the optimization result as an STL file if requested.
@@ -229,6 +234,10 @@ def export_result_to_stl(
         logger: Configured logger
         results_mgr: Results manager instance
         result_path: Path to the saved optimization result
+        preserve_boundaries: Interpolate only free edges before projection
+        projection_beta: Beta of the returned state for this export mode
+        obstacle_mask: Empty cells prescribed by the solve
+        solid_mask: Full cells prescribed by the solve
 
     Returns:
         True if STL export was successful, False otherwise
@@ -249,6 +258,10 @@ def export_result_to_stl(
             level=stl_level,
             smooth_mesh=smooth_stl,
             smooth_iterations=smooth_iterations,
+            preserve_boundaries=preserve_boundaries,
+            projection_beta=projection_beta,
+            obstacle_mask=obstacle_mask,
+            solid_mask=solid_mask,
         )
         if logger:
             logger.info(f"STL file exported to {stl_filename}")

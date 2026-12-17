@@ -105,10 +105,16 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Contour level for STL export (default: 0.5)",
     )
     output_group.add_argument(
+        "--preserve-boundaries",
+        action="store_true",
+        help="Interpolate free STL edges before projection, keeping mask and exterior "
+             "crossings (--projection --export-stl, level 0.5, disables smoothing)",
+    )
+    output_group.add_argument(
         "--smooth-stl",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Apply smoothing to the exported STL (default: True)",
+        default=None,
+        help="Apply smoothing to the exported STL (default: on unless preserving boundaries)",
     )
     output_group.add_argument(
         "--smooth-iterations",
@@ -214,6 +220,13 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         parser.error("STL level must be in (0, 1) and smoothing iterations nonnegative")
     if not 1 <= parsed.projection_beta <= 16 or parsed.continuation_interval < 1:
         parser.error("projection beta must be in [1, 16] and continuation interval positive")
+    if parsed.preserve_boundaries:
+        if not parsed.export_stl or not parsed.projection:
+            parser.error("--preserve-boundaries requires --export-stl and --projection")
+        if parsed.stl_level != 0.5 or parsed.smooth_stl:
+            parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
+    if parsed.smooth_stl is None:
+        parsed.smooth_stl = not parsed.preserve_boundaries
     return parsed
 
 

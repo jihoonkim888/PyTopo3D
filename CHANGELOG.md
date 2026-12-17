@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   budgeted passive solid masks in the Python API and CLI.
 - Independent checks of load paths, threshold sensitivity, binary work
   and revoxelized STL output. See the [comparison and controls](docs/verification/output-quality.md).
+- Optional boundary-preserving interpolation for projected STL output
+  at level 0.5 via `preserve_boundaries=True` or `--preserve-boundaries`.
 
 ### Fixed
 

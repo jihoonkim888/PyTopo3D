@@ -8,6 +8,14 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-17 | Projected STL interpolation
+
+The [optional exporter](../docs/python-api.md#boundary-preserving-stl-export-development)
+uses the actual beta and original masks. See the
+[paired measurements](../docs/verification/output-quality.md#boundary-preserving-stl-comparison)
+for nine gallery cases and the separate STL pedestal. Rotor, Fork and
+Dome still miss load contact. Existing defaults and README are unchanged.
+
 ### 2026-12-16 | Output quality development
 
 The [study protocol and controls](../docs/verification/output-quality.md)

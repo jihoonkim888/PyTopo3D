@@ -261,6 +261,62 @@ uses fractions, solver units, cell counts and grid volumes. Physical
 residual is reported as a relative norm. The flags column records
 geometry screening and the stop column records optimization termination.
 
+### Boundary-preserving STL comparison
+
+For a new run, the following command writes both `raw.stl` and
+`preserved.stl`. The report assesses the latter and names the file
+in `assessed_stl`. Omit the flag to assess the original export.
+
+```sh
+PYTHONPATH=. python scripts/verify_output.py cantilever C check-edges --preserve-boundaries
+```
+
+The small cantilever converges but still exceeds its cell volume target
+by 2.43% at the cutoff. Both binary and STL volume flags are expected.
+
+The exporter runs marching cubes on the physical field at 0.5. For a
+crossing between two free cells it inverts the normalized tanh at both
+ends and linearly interpolates the crossing on that edge. This changes
+vertex positions without choosing a new triangulation. Intersections
+touching a prescribed solid, obstacle or exterior padding stay in place.
+Exact sample hits and interior vertices in ambiguous cubes keep their
+original coordinates. Both comparison files omit Laplacian smoothing.
+
+We re-exported the stored final states at beta 16 with the masks from
+the original runs. The reference is the unsmoothed physical-density STL
+for the **same** state. A sharp edge here means that the outward normals
+of adjacent triangles differ by more than 20 degrees. The percentage
+counts shared triangle edges across the whole mesh. It includes
+intentional corners. The volume change uses enclosed STL volume relative
+to that reference, independently of the cell volume and the target.
+
+| Case | Run | Sharp edges, reference | Sharp edges, preserved | STL volume change | Missing loaded nodes |
+|---|---|---:|---:|---:|---:|
+| Vault | C | 17.61% | 8.31% | -0.379% | 0 |
+| Rotor | C | 19.67% | 13.86% | +0.530% | 1420 |
+| Arch | C | 16.05% | 4.44% | -0.130% | 0 |
+| Spire | E | 18.14% | 14.88% | -1.055% | 0 |
+| Clearance | C | 16.97% | 10.74% | -0.037% | 0 |
+| Portal | E | 21.74% | 16.26% | -0.455% | 0 |
+| Canopy | C | 15.19% | 4.52% | -0.898% | 0 |
+| Fork | C | 18.49% | 9.79% | -0.617% | 118 |
+| Dome | C | 24.36% | 17.08% | -0.811% | 12 |
+| Pedestal (separate STL case) | E | 23.23% | 13.31% | -0.346% | 0 |
+
+All ten STL files had one closed shell. Sampling both ways around
+the original centres gave zero ambiguous cells and the same occupancy
+as thresholding at 0.5. The original face connectivity and missing
+load counts therefore still apply. Rotor, Fork and Dome remain
+unsuitable as examples of complete load contact. On Portal, restricting
+edge midpoints to x > 34 and 13 < z < 39 gives 17.56% and 8.87%.
+
+These are observations on the listed states. Interpolation cannot
+restore a missing attachment. It does not guarantee a particular
+volume, geometric clearance, surface quality or strength. Validate
+the actual exported file. The [regression tests](../../tests/test_boundary_export.py)
+check an analytic plane, an ambiguous saddle, fixed crossings, a cavity, STL
+resampling and a capped CLI solve.
+
 ### Local verification
 
 The CPU suite passed on Python 3.10 (226 tests), 3.11 and 3.12

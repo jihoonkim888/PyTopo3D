@@ -79,6 +79,33 @@ Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an
 example that supplies both arrays. An STL cannot specify supports or loads.
 
+## Boundary-preserving STL export (development)
+
+For a projected solution, use the beta that produced the returned field.
+An early stop can leave it below the requested final beta.
+
+```python
+from pytopo3d.core.optimizer import top3d
+from pytopo3d.utils.export import voxel_to_stl
+
+rho, info = top3d(12, 4, 6, 0.4, 3.0, 1.6, 0.5,
+                  projection=True, return_info=True)
+mesh = voxel_to_stl(rho, preserve_boundaries=True,
+                    projection_beta=info["projection_beta"])
+```
+
+Use the returned physical densities at full precision. Pass the same
+`obstacle_mask` and `solid_mask` to the exporter if used in the solve.
+Unmarked cells are considered free, even at density zero or one.
+For a saved frame use its matching `beta_history` entry. A density
+array alone does not identify the projection or the masks.
+
+The option keeps the original grid, requires level 0.5 and disables
+Laplacian smoothing. Explicit smoothing and upscaling are incompatible.
+It retains the physical intersections on edges touching a mask or the
+exterior padding. Mesh volume can change. See the
+[measurements and limitations](verification/output-quality.md#boundary-preserving-stl-comparison).
+
 ## Independent output checks (development)
 
 ```python

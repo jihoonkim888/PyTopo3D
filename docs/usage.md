@@ -274,6 +274,17 @@ Options:
 - `--smooth-stl`: Apply Laplacian smoothing (default). Use `--no-smooth-stl` to disable it.
 - `--smooth-iterations`: Number of iterations for mesh smoothing (default: 5)
 
+In the development checkout, add `--preserve-boundaries` to a projected
+STL export to keep mask and exterior crossings and interpolate free
+edges before projection. This option automatically disables smoothing.
+It requires `--projection --export-stl` and level 0.5. Use the actual
+STL for [output checks](verification/output-quality.md#boundary-preserving-stl-comparison).
+
+```bash
+python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
+    --projection --export-stl --preserve-boundaries --assess-quality
+```
+
 ### Animation Generation
 
 PyTopo3D can generate animations of the optimization process.

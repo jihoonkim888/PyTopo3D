@@ -207,6 +207,10 @@ def main():
             logger=logger,
             results_mgr=results_mgr,
             result_path=result_path,
+            preserve_boundaries=args.preserve_boundaries,
+            projection_beta=history["projection_beta"] if args.preserve_boundaries else None,
+            obstacle_mask=combined_obstacle_mask if args.preserve_boundaries else None,
+            solid_mask=solid_mask if args.preserve_boundaries else None,
         )
 
         # Collect and save metrics
@@ -238,6 +242,7 @@ def main():
         metrics.update({key: value for key, value in history.items()
                         if not key.endswith("_history")})
         metrics.update(stl_requested=args.export_stl, stl_exported=stl_exported,
+                       preserve_boundaries=args.preserve_boundaries,
                        animation_requested=args.create_animation, animation_created=bool(gif_path))
         if args.assess_quality:
             stl_path = Path(results_mgr.experiment_dir) / "optimized_design.stl" if stl_exported else None

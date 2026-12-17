@@ -23,7 +23,9 @@ def settings(mode):
     )
 
 
-def run(case, mode, folder, gpu=False):
+def run(case, mode, folder, gpu=False, *, preserve_boundaries=False):
+    if preserve_boundaries and mode == "A":
+        raise ValueError("Boundary interpolation requires a projected solve (B through E)")
     config = CASES[case]
     masks = {}
     if case != "cantilever":
@@ -52,6 +54,12 @@ def run(case, mode, folder, gpu=False):
     np.save(folder / "density.npy", rho)
     stl = folder / "raw.stl"
     voxel_to_stl(rho, str(stl), smooth_mesh=False)
+    if preserve_boundaries:
+        stl = folder / "preserved.stl"
+        voxel_to_stl(
+            rho, str(stl), preserve_boundaries=True, projection_beta=info["projection_beta"],
+            obstacle_mask=masks.get("obstacle_mask"), solid_mask=masks.get("solid_mask"),
+        )
     report = assess_design(
         rho, volfrac=config["vf"], penal=info["penal"], stl_path=stl, **masks, use_gpu=gpu
     )
@@ -60,6 +68,8 @@ def run(case, mode, folder, gpu=False):
         iterations=info["iterations"],
         seconds=elapsed,
         orig=info["compliance"],
+        projection_beta=info["projection_beta"],
+        assessed_stl=stl.name,
     )
     (folder / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False))
     return report
@@ -71,6 +81,10 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=list("ABCDE"))
     parser.add_argument("out", type=Path)
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument(
+        "--preserve-boundaries", action="store_true",
+        help="Also write preserved.stl and use it for the independent check (modes B to E)",
+    )
     args = parser.parse_args()
-    result = run(args.case, args.mode, args.out, args.gpu)
+    result = run(args.case, args.mode, args.out, args.gpu, preserve_boundaries=args.preserve_boundaries)
     print(result["stop_reason"], result["flags"])
