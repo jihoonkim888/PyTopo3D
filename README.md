@@ -11,10 +11,10 @@ use CUDA with CuPy.
 [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) |
 [Paper](https://arxiv.org/abs/2504.05604)
 
-![Nine 3D structures take shape under different loads and supports, including a vault, a rotor and a beam around a clear passage](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery.gif)
+![Nine 3D designs take shape under different loads and supports. The counters show optimization updates.](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery_converged.gif)
 
-[Reproduce all nine designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/output-quality.md#automatic-load-preservation) with the v0.5.0 checkout.
-[How the animation was made](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-in-four-seconds)
+[Grids, update counts and geometry checks](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-at-convergence) |
+[Reproduce the original 0.5.0 cases](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/verification/output-quality.md#automatic-load-preservation)
 
 [![PyPI](https://img.shields.io/pypi/v/pytopo3d)](https://pypi.org/project/pytopo3d/)
 [![Python](https://img.shields.io/pypi/pyversions/pytopo3d)](https://pypi.org/project/pytopo3d/)

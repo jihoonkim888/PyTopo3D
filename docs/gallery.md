@@ -1,6 +1,65 @@
 # PyTopo3D example results
 
-See the [nine designs in the README](#nine-designs-in-four-seconds) for PyTopo3D 0.5.0.
+## Nine designs at convergence
+
+In the [README animation](../assets/topology_gallery_converged.gif),
+the numbers count optimization updates. Each run stops after **three
+consecutive updates** at the final projection stage with a maximum
+change of at most 0.01 in both the design variables and the physical
+densities. See the [stopping study](verification/stopping.md) for
+the comparison with a single small update.
+
+| Case | Grid (x × y × z) | Updates |
+|---|---|---:|
+| Arch | 324 × 72 × 126 | 2,017 |
+| Portal | 204 × 60 × 156 | 9,304 |
+| Clearance | 192 × 84 × 108 | 8,500 |
+| Canopy | 192 × 192 × 120 | 2,573 |
+| Vault | 192 × 192 × 96 | 1,166 |
+| Spire | 132 × 132 × 204 | 4,891 |
+| Dome | 228 × 228 × 84 | 1,584 |
+| Rotor | 216 × 216 × 36 | 1,837 |
+| Fork | 204 × 156 × 54 | 5,304 |
+
+The runs use three times as many cells along each axis as the
+[original 0.5.0 examples](#nine-designs-in-four-seconds). The physical
+filter radius, load resultants, support regions and volume limits stayed
+fixed. Loaded cells remain solid. Portal and Spire also retain their
+support pads.
+
+The high-resolution study used a separate matrix-free GPU solver with
+multigrid preconditioning and an FFT density filter. The
+[0.5.0 reproduction commands](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/verification/output-quality.md#automatic-load-preservation)
+run the original grids with the original single-update rule. Use
+`convergence_steps=3` in the development checkout to apply the new rule.
+
+### Reading the animation
+
+The 7.5-second loop samples 413 states across the nine cases. Early
+frames show projected density. Later frames show the 0.5 isosurface.
+For display, surface smoothing moves each vertex by at most 0.55 of a
+refined cell width. The counters advance independently on a compressed
+timeline. Analysis uses the original densities.
+
+### Sensitivity and geometry checks
+
+The first small update occurred at 6,433 for Portal and 5,870 for
+Clearance. Both subsequently exceeded the tolerance. Continuing to the
+first qualifying sequence changed 13,500 and 12,298 cells respectively
+at the 0.5 cutoff. The other seven runs shown took two more updates.
+
+Rotor illustrates sensitivity to floating-point differences. At update
+1,837, two runs gave maximum changes of 0.009999988 and 0.009999985.
+The animation shows the first of these. In another run the change was
+0.010000025 and the count reset. That run reached its 2,000-update
+limit without converging. The comparison uses unrounded values.
+
+At density cutoffs of 0.4, 0.5 and 0.6, each final design shown formed one
+face-connected component linking loads to supports. In Portal, Clearance,
+Rotor and Fork, at least 5% of available cells had intermediate densities
+between 0.1 and 0.9. The STL check flagged ambiguous cell centers in Portal,
+Clearance, Dome and Fork. Resampling the exported surface changed one
+cell each in Clearance and Fork. See [how to interpret the checks](verification/output-quality.md).
 
 ## PyTopo3D 0.4.0 results
 
@@ -77,7 +136,7 @@ support mask fixes all three translations.
 
 ## Nine designs in four seconds
 
-The [README animation](../assets/topology_gallery.gif) shows nine independent
+The [original animation](../assets/topology_gallery.gif) shows nine independent
 optimizations from PyTopo3D 0.5.0. Read each row from left to right.
 
 | Left | Center | Right |

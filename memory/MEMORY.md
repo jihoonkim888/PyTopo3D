@@ -8,6 +8,11 @@ lists changes affecting existing designs.
 
 ## Notes
 
+The [README gallery](../docs/gallery.md#nine-designs-at-convergence) shows
+the refined grids with the three-update rule. Keep the 0.5.0 animation
+and reproduction instructions separate. Record the Rotor repeat that
+reached its limit alongside the two runs that stopped at 1,837.
+
 ### 2026-12-19 | Development stopping rule
 
 Require three consecutive qualifying final-stage updates by default.
