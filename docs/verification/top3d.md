@@ -1,5 +1,8 @@
 # External checks for 0.4.0
 
+The [development stopping study](stopping.md) repeats both cases with the
+same numerical thresholds. This page preserves the single-update controls.
+
 ## Known discrepancy with the published Top3d cantilever
 
 **The 30 × 10 × 2 example failed our final shape comparison.** In 72 of
@@ -53,7 +56,7 @@ installed optimizer.
 
 ### Reproduce
 
-Use a checkout with NumPy, SciPy and Octave. The recorded comparison used
+Use the development checkout with NumPy, SciPy and Octave. On the original 0.4.0 checkout omit `--legacy-stop`. The recorded comparison used
 SciPy 1.18.1 without PyPardiso, one BLAS thread and Python 3.12.3. Download the
 [official source](https://github.com/kliu99/Top3d/releases/download/1.0/top3d.m)
 outside the checkout. The first command below returns nonzero for the
@@ -61,7 +64,7 @@ documented shape difference. Run the second separately.
 
 ```bash
 export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-python scripts/compare_top3d.py /path/to/top3d.m
+python scripts/compare_top3d.py /path/to/top3d.m --legacy-stop
 python scripts/compare_top3d.py /path/to/top3d.m --reference-oc
 ```
 

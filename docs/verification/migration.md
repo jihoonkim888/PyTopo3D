@@ -1,4 +1,13 @@
-# From 0.4.0 to 0.5.0
+# Migration notes
+
+## From 0.5.0 to the development checkout
+
+New solves require three consecutive final-stage updates within `tolx`.
+With a tight budget you may now see `maxloop` even after a small update.
+Use `convergence_steps=1` in `top3d` or `--convergence-steps 1` in the CLI
+to reproduce the 0.5.0 rule. See [the stopping checks](stopping.md).
+
+## From 0.4.0 to 0.5.0
 
 **The design space changed.** Version 0.5.0 reserves material
 under loads by default. Results can change for otherwise identical calls.

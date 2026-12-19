@@ -59,6 +59,12 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Convergence tolerance on design change",
     )
     basic_group.add_argument(
+        "--convergence-steps",
+        type=int,
+        default=3,
+        help="Consecutive final-stage updates within tolx (1 restores the old stopping rule)",
+    )
+    basic_group.add_argument(
         "--maxloop",
         type=int,
         default=2000,
@@ -213,6 +219,8 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     )
 
     parsed = parser.parse_args(args)
+    if parsed.convergence_steps < 1:
+        parser.error("--convergence-steps must be positive")
     if (not parsed.output.endswith(".npy") or os.path.basename(parsed.output) != parsed.output
             or parsed.output == "design_space_mask.npy"):
         parser.error("--output must be a .npy filename other than design_space_mask.npy")

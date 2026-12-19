@@ -165,6 +165,7 @@ def main():
             beta_continuation=args.beta_continuation,
             penal_continuation=args.penal_continuation,
             continuation_interval=args.continuation_interval,
+            convergence_steps=args.convergence_steps,
         )
 
         boundary = dict(

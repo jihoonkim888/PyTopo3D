@@ -67,7 +67,7 @@ def reference_update(x, dc, dv, volfrac, H, Hs, nele, mask, design_nele, **kwarg
     return y, np.max(abs(x - y))
 
 
-def compare(source, octave, case):
+def compare(source, octave, case, *, legacy_stop=False):
     nx, ny, nz, vf, p, r = case
     with tempfile.TemporaryDirectory() as work:
         Path(work, "top3d.m").write_text(source)
@@ -89,7 +89,7 @@ def compare(source, octave, case):
     cf = ev.evaluate(final, p)[0]
     actual, history = top3d(
         nx, nz, ny, vf, p, r, 0.5, maxloop=200, tolx=0.01, save_history=True,
-        history_frequency=1, preserve_loads=False,
+        history_frequency=1, preserve_loads=False, **({"convergence_steps": 1} if legacy_stop else {}),
     )
     diff = np.abs(actual - final)
     first = np.max(np.abs(history["density_history"][1] - mapped(ref["first"])))
@@ -109,6 +109,7 @@ def compare(source, octave, case):
         json.dumps(
             dict(
                 case=case,
+                convergence_steps=history["convergence_steps"],
                 same_state_relative_errors=same,
                 first_max=first,
                 iterations=[ref["loop"].item(), history["iterations"]],
@@ -116,6 +117,7 @@ def compare(source, octave, case):
                 relative=objective,
                 volume_delta=volume,
                 moved_fraction=moved,
+                binary_disagreement=int(np.count_nonzero((actual >= 0.5) != (final >= 0.5))),
                 max_delta=diff.max(),
                 passed=bool(ok),
             )
@@ -134,14 +136,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Diagnostic run with the original OC rule in Python",
     )
+    parser.add_argument(
+        "--legacy-stop", action="store_true",
+        help="Reproduce the one-update stopping rule (implied by --reference-oc)",
+    )
     args = parser.parse_args()
     logging.disable(logging.INFO)
     code = instrument(args.source)
     if args.reference_oc:
         print("Diagnostic only: reference OC in Python")
         with patch("pytopo3d.core.optimizer.optimality_criteria_update", reference_update):
-            passed = [compare(code, args.octave, c) for c in PROBLEMS]
+            passed = [compare(code, args.octave, c, legacy_stop=True) for c in PROBLEMS]
     else:
-        print("Default PyTopo3D OC")
-        passed = [compare(code, args.octave, c) for c in PROBLEMS]
+        print("PyTopo3D OC", "legacy stop" if args.legacy_stop else "default stop")
+        passed = [compare(code, args.octave, c, legacy_stop=args.legacy_stop) for c in PROBLEMS]
     raise SystemExit(0 if all(passed) else 1)

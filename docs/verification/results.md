@@ -1,5 +1,9 @@
 # Numerical review and measured results
 
+For the development checkout see the [stopping study](stopping.md).
+It repeats the two external Top3d checks with the one-update and
+three-update rules. The historical measurements below are unchanged.
+
 For PyTopo3D 0.5.0 see the [nine-case comparison and controls](output-quality.md#automatic-load-preservation)
 and the [change to load preservation](migration.md). The study reports
 convergence, load paths and compliance after STL export separately.

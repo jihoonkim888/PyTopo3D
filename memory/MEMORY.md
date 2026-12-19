@@ -8,6 +8,18 @@ lists changes affecting existing designs.
 
 ## Notes
 
+The [README gallery](../docs/gallery.md#nine-designs-at-convergence) shows
+the refined grids with the three-update rule. Keep the 0.5.0 animation
+and reproduction instructions separate. Record the Rotor repeat that
+reached its limit alongside the two runs that stopped at 1,837.
+
+### 2026-12-19 | Development stopping rule
+
+Require three consecutive qualifying final-stage updates by default.
+Use `convergence_steps=1` for the [archived comparison](../docs/verification/top3d.md).
+See the [new study](../docs/verification/stopping.md) for both controls and
+the [migration notes](../docs/verification/migration.md) for CLI usage.
+
 ### 2026-12-17 | 0.5.0 release candidate
 
 The versioned [quickstart](../docs/quickstart.md), [notebooks](../notebooks/README.md)

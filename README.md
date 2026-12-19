@@ -11,10 +11,10 @@ use CUDA with CuPy.
 [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) |
 [Paper](https://arxiv.org/abs/2504.05604)
 
-![Nine 3D structures take shape under different loads and supports, including a vault, a rotor and a beam around a clear passage](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery.gif)
+![Nine 3D designs take shape under different loads and supports. The counters show optimization updates.](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery_converged.gif)
 
-[Reproduce all nine designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/output-quality.md#automatic-load-preservation) with the v0.5.0 checkout.
-[How the animation was made](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-in-four-seconds)
+[Grids, update counts and geometry checks](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-at-convergence) |
+[Reproduce the original 0.5.0 cases](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/verification/output-quality.md#automatic-load-preservation)
 
 [![PyPI](https://img.shields.io/pypi/v/pytopo3d)](https://pypi.org/project/pytopo3d/)
 [![Python](https://img.shields.io/pypi/pyversions/pytopo3d)](https://pypi.org/project/pytopo3d/)
@@ -94,7 +94,10 @@ validation before any engineering use.
 
 **Replication note.** In the 0.4.0 comparison with the official 30 × 10 × 2 Top3d example, 12% of
 cells differed by more than 0.05 at convergence, above the 2% gate.
-Compliance was 0.92% higher. See the [measurement and OC diagnosis](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md).
+Compliance was 0.92% higher. The development checkout requires three consecutive
+small updates. Both reference cases passed the original limits in the
+[paired comparison](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/stopping.md).
+See the [original measurements](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md).
 The [equations](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/scope.md), [test protocol](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/plan.md)
 and [numerical review](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) describe what was checked.
 

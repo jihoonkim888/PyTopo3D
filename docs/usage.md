@@ -61,7 +61,10 @@ The main optimization parameters are:
 - `penal`: SIMP exponent (at least 1) (default: 3.0)
 - `rmin`: Positive density filter radius in elements (default: 3.0)
 - `disp_thres`: Display threshold for 3D visualization (elements with density > disp_thres are shown) (default: 0.5)
-- `tolx`: Convergence tolerance on design change (default: 0.01)
+- `tolx`: Maximum change per qualifying update (default: 0.01)
+- `--convergence-steps` (default 3) counts consecutive qualifying updates in
+  the final continuation stage. Set it to 1 for legacy runs. See the
+  [stopping study](verification/stopping.md) for examples with a temporary dip.
 - `maxloop`: Maximum number of iterations (default: 2000)
 
 ### Coordinate System and Axis Conventions
