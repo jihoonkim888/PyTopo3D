@@ -119,6 +119,7 @@ def execute_optimization(
     beta_continuation=True,
     penal_continuation=False,
     continuation_interval=50,
+    convergence_steps: int = 3,
 ) -> Tuple[np.ndarray, Optional[Dict], float]:
     """
     Run the topology optimization process.
@@ -134,6 +135,7 @@ def execute_optimization(
         force_field: Optional force field array (nely, nelx, nelz, 3)
         support_mask: Optional support mask array (nely, nelx, nelz)
         tolx: Convergence tolerance
+        convergence_steps: Required consecutive final-stage updates within tolx
         maxloop: Maximum number of iterations
         create_animation: Whether to save optimization history for animation
         animation_frequency: Frequency of saving frames for animation
@@ -179,6 +181,7 @@ def execute_optimization(
         support_mask=support_mask,
         obstacle_mask=combined_obstacle_mask,
         tolx=tolx,
+        convergence_steps=convergence_steps,
         maxloop=maxloop,
         save_history=create_animation,
         history_frequency=animation_frequency,

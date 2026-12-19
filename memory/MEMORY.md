@@ -8,6 +8,13 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-19 | Development stopping rule
+
+Require three consecutive qualifying final-stage updates by default.
+Use `convergence_steps=1` for the [archived comparison](../docs/verification/top3d.md).
+See the [new study](../docs/verification/stopping.md) for both controls and
+the [migration notes](../docs/verification/migration.md) for CLI usage.
+
 ### 2026-12-17 | 0.5.0 release candidate
 
 The versioned [quickstart](../docs/quickstart.md), [notebooks](../notebooks/README.md)

@@ -63,7 +63,9 @@ def test_sub_cell_radius():
     "tolx,reason,frames", [(0.0, "maxloop", [0, 2, 3]), (0.9, "converged", [0, 1])]
 )
 def test_stop_and_off_cadence_history(tolx, reason, frames):
-    result, hist = top3d(**dict(CASE, tolx=tolx), save_history=True, history_frequency=2)
+    result, hist = top3d(
+        **dict(CASE, tolx=tolx), save_history=True, history_frequency=2, convergence_steps=1
+    )
     assert hist["iteration_history"] == frames
     assert hist["stop_reason"] == reason
     np.testing.assert_array_equal(result, hist["density_history"][-1])

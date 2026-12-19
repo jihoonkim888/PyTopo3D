@@ -97,8 +97,10 @@ remaining volume fraction. When beta increases, the solver rescales the
 free design down by uniform bisection if the new field would exceed the
 budget. This stage reset is separate from the OC move. A slack upper bound
 is allowed. Each state uses the power and beta recorded for that state.
-Only the last stage can converge and it needs at least one update after
-the transition. A cap can return an intermediate power. Compare work
+Only the last stage can converge. The archived runs required one small
+update after the transition. The development checkout requires three
+in succession. Use `--convergence-steps 1` with `scripts/verify_output.py`
+to repeat the archived stopping rule. A cap can return an intermediate power. Compare work
 only at the same power. Reaching the change tolerance establishes neither
 stationarity nor reliable binary geometry.
 
@@ -294,7 +296,7 @@ For a new run, the following command writes both `raw.stl` and
 in `assessed_stl`. Omit the flag to assess the original export.
 
 ```sh
-PYTHONPATH=. python scripts/verify_output.py cantilever C check-edges --preserve-boundaries
+PYTHONPATH=. python scripts/verify_output.py cantilever C check-edges --preserve-boundaries --convergence-steps 1
 ```
 
 The small cantilever converges but still exceeds its cell volume target

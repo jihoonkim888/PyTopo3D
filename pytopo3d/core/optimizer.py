@@ -155,6 +155,7 @@ def top3d(
     use_gpu: bool = False,
     *,
     return_info: bool = False,
+    convergence_steps: int = 3,
     solid_mask: Optional[np.ndarray] = None,
     preserve_loads: bool = True,
     preserve_supports: bool = False,
@@ -168,7 +169,12 @@ def top3d(
 
     disp_thres is retained for display compatibility and does not affect the solve.
     With return_info or save_history, also return a dict with stop_reason,
-    iterations, change, solver, volume_fraction and compliance. Only
+    iterations, change, solver, volume_fraction and compliance. A free design
+    must satisfy change <= tolx for convergence_steps consecutive updates
+    in the final continuation stage. Use 1 for the previous stopping rule.
+    stable_steps records the current streak, independent of history sampling.
+    fixed_design means the prescribed material exhausts the budget, so a
+    zero-update solution has stable_steps=0 even when converged. Only
     save_history retains density snapshots. solid_mask reserves material within
     the volume budget. Loaded elements are reserved by default. Set
     preserve_loads=False for the original design space. preserve_supports
@@ -177,7 +183,8 @@ def top3d(
     See docs/verification/output-quality.md.
     """
     for name, value in dict(
-        nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency
+        nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency,
+        convergence_steps=convergence_steps,
     ).items():
         if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
             raise ValueError(f"{name} must be a positive integer")
@@ -249,6 +256,7 @@ def top3d(
         save_history,
         history_frequency,
         return_info,
+        convergence_steps=int(convergence_steps),
     )
     density = result[0] if return_info or save_history else result
     contact = _connectivity(density >= 0.5, _interfaces(shape, free, fixed, F))
@@ -281,6 +289,8 @@ def _iterate(
     save_history,
     history_frequency,
     return_info,
+    *,
+    convergence_steps=3,
 ):
     """Run OC with an assembled evaluator, including the MBB verification fixture."""
     shape = ev.shape
@@ -289,7 +299,7 @@ def _iterate(
     xp, mask = ev.xp, ev.obstacle_mask
     gpu = xp is not np
     physical = DensityMap(ev.H, ev.Hs, mask, xp.asarray(solid_mask) if count else None, xp)
-    fixed_design = count > 0 and target <= count + 1e-12
+    fixed_design = bool(count > 0 and target <= count + 1e-12)
     stage = len(schedule) - 1 if fixed_design else 0
     _, beta, power = schedule[stage]
     fraction = (
@@ -306,17 +316,21 @@ def _iterate(
             beta_history=[],
             penal_history=[],
             volume_history=[],
+            change_history=[],
+            stable_steps_history=[],
         )
 
     step = 0
+    stable_steps = 0
     change = 0.0 if fixed_design else float("inf")
     try:
         rho, derivative = physical(x, beta)
         for step in range(maxloop + 1):
             final_stage = stage == len(schedule) - 1
-            converged = (
-                final_stage and (fixed_design or step > schedule[stage][0]) and change <= tolx
-            )
+            # A continuation transition is not an update at the new parameters.
+            eligible = final_stage and step > schedule[stage][0]
+            stable_steps = stable_steps + 1 if eligible and change <= tolx else 0
+            converged = final_stage and (fixed_design or stable_steps >= convergence_steps)
             done = converged or step == maxloop
             if done and not (save_history or return_info):
                 break
@@ -335,6 +349,8 @@ def _iterate(
                 history["beta_history"].append(beta)
                 history["penal_history"].append(power)
                 history["volume_history"].append(volume)
+                history["change_history"].append(float(change) if np.isfinite(change) else None)
+                history["stable_steps_history"].append(stable_steps)
             if done:
                 break
             x, change = optimality_criteria_update(
@@ -377,6 +393,9 @@ def _iterate(
             stop_reason=reason,
             iterations=step,
             change=change,
+            stable_steps=stable_steps,
+            convergence_steps=convergence_steps,
+            fixed_design=fixed_design,
             solver=solver_name,
             volume_fraction=volume,
             compliance=c,

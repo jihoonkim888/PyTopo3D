@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Require three consecutive final-stage updates within `tolx` before
+  reporting convergence. This can change the returned density and the
+  update count. Use `convergence_steps=1` or `--convergence-steps 1` for
+  the old stopping rule. See the [comparison](docs/verification/stopping.md).
+
 ## [0.5.0] - 2026-12-17
 
 ### Breaking changes

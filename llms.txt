@@ -1,6 +1,6 @@
 # PyTopo3D
 
-> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The links below describe the 0.5.0 API.
+> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The 0.5.0 release uses a single-update stopping rule. The development checkout requires three consecutive final-stage changes within tolerance by default. Use convergence_steps=1 to recover the old rule in the checkout.
 
 Install with python -m pip install pytopo3d==0.5.0. Use the Python package from any directory. The CLI requires a repository checkout. Arrays are [y, x, z]. Force components are [Fx, Fy, Fz]. Use return_info=True to check solver, stop_reason and connectivity. Loaded cells are solid by default. Set preserve_loads=False to match the 0.4.0 design space.
 
@@ -30,7 +30,8 @@ Install with python -m pip install pytopo3d==0.5.0. Use the Python package from 
 
 - [Equations and physical assumptions](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/scope.md)
 - [Tests and measured results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/results.md)
-- [One Top3d example exceeded 0.05 density difference in 12% of cells](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
+- [Current stopping rule and paired Top3d controls](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
+- [Historical single-update Top3d failure in 12% of cells](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
 
 ## Further examples
 

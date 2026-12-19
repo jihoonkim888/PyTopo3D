@@ -31,7 +31,7 @@ def settings(mode, case=None):
     )
 
 
-def run(case, mode, folder, gpu=False, *, preserve_boundaries=False):
+def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence_steps=3):
     if preserve_boundaries and mode == "A":
         raise ValueError("Boundary interpolation requires a projected solve (B through F)")
     config = CASES[case]
@@ -54,6 +54,7 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False):
         **masks,
         **settings(mode, case),
         return_info=True,
+        convergence_steps=convergence_steps,
         use_gpu=gpu,
     )
     elapsed = time.perf_counter() - start
@@ -86,6 +87,8 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False):
         preserve_supports=info["preserve_supports"],
         stop_reason=info["stop_reason"],
         iterations=info["iterations"],
+        stable_steps=info["stable_steps"],
+        convergence_steps=info["convergence_steps"],
         seconds=elapsed,
         orig=info["compliance"],
         projection_beta=info["projection_beta"],
@@ -106,8 +109,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Also write preserved.stl and use it for the independent check (modes B to F)",
     )
+    parser.add_argument("--convergence-steps", type=int, default=3,
+                        help="Consecutive final updates within tolx (1 for historical runs)")
     args = parser.parse_args()
     result = run(
-        args.case, args.mode, args.out, args.gpu, preserve_boundaries=args.preserve_boundaries
+        args.case, args.mode, args.out, args.gpu, preserve_boundaries=args.preserve_boundaries,
+        convergence_steps=args.convergence_steps,
     )
     print(result["stop_reason"], result["flags"])

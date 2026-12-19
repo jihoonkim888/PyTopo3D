@@ -94,7 +94,10 @@ validation before any engineering use.
 
 **Replication note.** In the 0.4.0 comparison with the official 30 × 10 × 2 Top3d example, 12% of
 cells differed by more than 0.05 at convergence, above the 2% gate.
-Compliance was 0.92% higher. See the [measurement and OC diagnosis](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md).
+Compliance was 0.92% higher. The development checkout requires three consecutive
+small updates. Both reference cases passed the original limits in the
+[paired comparison](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/stopping.md).
+See the [original measurements](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md).
 The [equations](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/scope.md), [test protocol](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/plan.md)
 and [numerical review](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) describe what was checked.
 

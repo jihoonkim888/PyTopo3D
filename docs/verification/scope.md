@@ -23,6 +23,8 @@ take priority over speed or new features.
 * Designable cells are the voxelized STL interior (or the full grid) minus
   obstacles. Pitch sets voxelization resolution. The solver uses unit elements
   and exports use grid coordinates. No CAD world transform is retained.
+* Count three consecutive final-stage changes within tolerance by default.
+  A stage transition starts the count at zero. See [stopping checks](stopping.md).
 * Report convergence separately from an iteration cap. Record density and
   compliance for the same iterate, including initial and returned states
   when history is enabled. Fail clearly on invalid inputs or failed solves.

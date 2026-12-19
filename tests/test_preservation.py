@@ -63,6 +63,7 @@ def test_fixed_budget_can_converge_without_a_load_path():
         top3d(6, 3, 2, 0.08, 3.0, 1.5, 0.5)
     rho, h = top3d(6, 3, 2, 3 / 36, 3.0, 1.5, 0.5, return_info=True)
     assert h["iterations"] == 0 and h["stop_reason"] == "converged"
+    assert h["fixed_design"] and h["stable_steps"] == 0 and h["convergence_steps"] == 3
     assert h["connectivity"]["missing_load_nodes"] == 0
     assert not h["connectivity"]["load_path"]
     report = assess_design(rho, volfrac=3 / 36)

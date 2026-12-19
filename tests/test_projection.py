@@ -84,6 +84,7 @@ def test_history_is_evaluated_on_the_recorded_stage():
         penal_continuation=True,
         continuation_interval=2,
         tolx=2.0,
+        convergence_steps=1,  # Original one-update continuation fixture.
         save_history=True,
         history_frequency=1,
     )
@@ -215,7 +216,7 @@ def test_load_opt_out_against_v040(nx, ny, nz, vf, r, native_v040):
         pytest.skip("Pinned trace uses SciPy spsolve")
     _, h = top3d(
         nx, ny, nz, vf, 3.0, r, 0.5, maxloop=200, save_history=True,
-        history_frequency=1, preserve_loads=False,
+        history_frequency=1, preserve_loads=False, convergence_steps=1,
     )
     states = np.asarray(h["density_history"])[[1, 10, -1]]
     with np.load(Path(__file__).parent / "data/v040_cantilevers.npz") as ref:

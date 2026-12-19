@@ -1,4 +1,6 @@
-# Python API for PyTopo3D 0.5.0
+# Python API for the development checkout
+
+For the installed 0.5.0 release, see the [versioned reference](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/python-api.md).
 
 Start with the [working cantilever](quickstart.md). The public solve
 function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
@@ -7,7 +9,7 @@ function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
 top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
       obstacle_mask=None, force_field=None, support_mask=None,
       tolx=0.01, maxloop=2000, save_history=False, history_frequency=10,
-      use_gpu=False, *, return_info=False, solid_mask=None,
+      use_gpu=False, *, return_info=False, convergence_steps=3, solid_mask=None,
       preserve_loads=True, preserve_supports=False,
       projection=False, projection_beta=16.0, beta_continuation=True,
       penal_continuation=False, continuation_interval=50)
@@ -29,7 +31,8 @@ top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | beta_continuation | With projection enabled, start at 1 and double up to the target. False uses fixed beta from state zero. |
 | penal_continuation | Independently ramp the SIMP power from 1 to penal in four equal increments. |
 | continuation_interval | Positive update count between stages. Both ramps share the same clock. |
-| tolx, maxloop | Stop at the final stage when design change and, with projection, physical change are at most tolx, or when the total update budget is spent. Use maxloop=3 and tolx=0.0 for a short run. |
+| tolx, maxloop | Tolerance on maximum design change and, with projection, physical change. The total update budget includes continuation. |
+| convergence_steps | Positive integer. Require three consecutive qualifying updates in the final stage by default. Set to 1 to recover the previous rule. |
 | use_gpu | Request CuPy. Check the reported solver. The returned density is a NumPy array on both paths. |
 
 ## Interpret the result
@@ -41,7 +44,9 @@ Both request one final objective evaluation.
 | Field | Interpretation |
 |---|---|
 | solver | Backend actually used. Require "CuPy" for a GPU comparison. |
-| stop_reason | `converged` means the update met the change tolerance. `maxloop` means the budget was reached. |
+| stop_reason | `converged` means the [stopping condition](verification/stopping.md) held, even on the last allowed update. `maxloop` means the budget expired first. |
+| stable_steps, convergence_steps | Current and required counts. Stage transitions and changes above tolerance reset the count. |
+| fixed_design | True when reserved material exhausts the budget. The prescribed field is evaluated without free updates. |
 | iterations, change | Completed updates and final stopping measure. |
 | compliance | Elastic work at the returned density. Compare only like loads, supports and material models. |
 | volume_fraction | Mean physical density over available cells. A slack bound can be valid. |
@@ -53,7 +58,7 @@ Both request one final objective evaluation.
 | solid_elements, free_material_volume | Reserved cell count and remaining material used in free cells. |
 
 Set `save_history=True` to add `density_history`, `iteration_history`,
-`beta_history`, `penal_history`, `volume_history` and `compliance_history`. Each index refers to one state. State zero
+`beta_history`, `penal_history`, `volume_history`, `change_history`, `stable_steps_history` and `compliance_history`. Each index refers to one state. State zero
 and the final state are included, as are all stage transitions. Save less frequently with a larger
 `history_frequency` to reduce host memory use. Invalid dimensions, masks and force shapes
 raise `ValueError`. For a failed solve catch `OptimizationError`. The
