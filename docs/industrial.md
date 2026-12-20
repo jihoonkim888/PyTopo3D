@@ -127,3 +127,19 @@ the surface and changed classification upon reimport. The reference
 flags are `stl.ambiguous_centres` and `stl.changed_cells`. The gripper
 record has no flags. Display smoothing in the animations has no role
 in these measurements.
+
+### Full solves with the 0.6.0 GPU backend
+
+Both inputs ran from their initial designs on an RTX PRO 6000 Blackwell
+Max-Q with CuPy 14.1.1. The original settings and masks were unchanged.
+The mount stopped at 14,597 updates and the gripper at 8,295. Both met
+the three-update rule. Every clearance path and seating band in the
+table above passed again.
+
+At a density cutoff of 0.5, both optimized grids matched their archived
+classifications cell for cell. The STL files differed in bytes. Sampling
+the new mount STL changed the same two cell centres listed above. The
+mount kept one connected component and passed reanalysis, but its
+`--solve` command returned 1 for the two STL flags. The gripper passed
+all checks and returned 0. A separate replay of the saved densities,
+binary grids and STLs on another GPU reproduced both sets of flags.

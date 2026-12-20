@@ -8,19 +8,22 @@ lists changes affecting existing designs.
 
 ## Notes
 
-### 2026-12-20 | 0.6.0 local release candidate
+### 2026-12-21 | 0.6.0 local release candidate
 
 Use the [problem API](../docs/research.md) and [STEP adapter](../docs/cad.md)
 for new work. The [migration guide](../docs/verification/migration.md)
 covers three consecutive small updates and unsmoothed STL export.
-The [optional GPU backend](../docs/matrix-free.md) runs full-grid solves
-on one CUDA device. The [batch example](../examples/15_gpu_batch.py)
+[Matrix-free CUDA](../docs/matrix-free.md) is now the default for GPU
+requests. CPU remains the default device. For previous GPU runs use
+`matrix_free=False` or `--gpu --assembled`. Load saved settings through
+`OptimizationSettings.load`. The [batch example](../examples/15_gpu_batch.py)
 distributes independent problems.
 
-Review [industrial inputs and checks](../docs/industrial.md) before
-using the examples. The original mount passed all probes and retained
-two STL classification warnings. Reanalysis of the archived fields and
-short timing runs are distinct from a full rerun to convergence.
+The [regression results](../docs/verification/results.md#gpu-default-regression)
+cover the examples and density bounds. Both [industrial cases](../docs/industrial.md)
+ran from their initial states to convergence. The mount again passed its
+probes but failed strict STL verification at two cell centres. The gripper
+passed every check.
 
 The [README gallery](../docs/gallery.md#nine-designs-at-convergence) shows
 the refined grids with the three-update rule. Keep the 0.5.0 animation
