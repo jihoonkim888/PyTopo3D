@@ -1,0 +1,16 @@
+{
+  "schema": "pytopo3d.problem/1",
+  "unit": "mm",
+  "pitch": 0.5,
+  "origin": [
+    -62.0,
+    -40.0,
+    0.0
+  ],
+  "material": {
+    "young_modulus": 70000.0,
+    "poisson_ratio": 0.33
+  },
+  "volume_fraction": 0.2,
+  "fingerprint": "2a2e47e19095a0da9546cc364d8312bf4b88c2376e0f6eb48ec73372a7211f20"
+}

@@ -1,0 +1,16 @@
+{
+  "rmin": 10.4,
+  "penal": 3.0,
+  "maxloop": 1000000,
+  "tolx": 0.01,
+  "projection": true,
+  "projection_beta": 16.0,
+  "beta_continuation": true,
+  "penal_continuation": false,
+  "continuation_interval": 50,
+  "use_gpu": true,
+  "save_history": false,
+  "history_frequency": 10,
+  "convergence_steps": 3,
+  "matrix_free": true
+}
