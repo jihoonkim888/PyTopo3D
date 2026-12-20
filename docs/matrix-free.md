@@ -158,9 +158,37 @@ For a transport measurement on two visible devices run
 each direction for a single x boundary of the mount and a host-mediated
 scalar reduction. It cannot predict end-to-end speedup.
 
+### Two independent designs
+
+On two GeForce RTX 4090 devices, running the mount and gripper at the
+same time reduced the median wall time for the pair by 41%. Both
+designs used the full grids above and the matrix-free solver. Each
+design stopped at the six-update limit. These measurements describe
+throughput for two designs. They do not measure a single distributed solve.
+
+| Schedule | Trial 1 (s) | Trial 2 (s) | Trial 3 (s) | Median (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Mount then gripper on device 0 | 21.619 | 21.469 | 21.443 | 21.469 |
+| Mount on device 0 and gripper on device 1 | 12.695 | 12.749 | 12.946 | 12.749 |
+
+To repeat the timing, warm up each industrial benchmark once, then run
+the two commands above with `--save` and a fresh output path per case.
+Assign each process a single visible device. Start the timer before
+launching the first process and stop after both exit. Reverse the order
+of the two schedules for trial 2. This includes process startup, imports,
+input loading and writing the two fields. The 1.68× speedup compares
+these wall times. The single-device table above times only the optimizer.
+For each design, all six final density arrays matched the first serial
+run exactly. The relative equilibrium residuals were below 8e-6.
+
+As a separate check, the batch example ran the cantilever and MBB cases
+to convergence with both `--devices 0` and `--devices 0 1`. Both schedules
+stopped at 66 and 42 updates respectively. The maximum absolute density
+differences were below 3e-11 for the cantilever and zero for MBB.
+
 ### How much time is in the linear iterations?
 
-In separate six-update profiles on the same device, CUDA events around
+In separate six-update profiles on the RTX 3050, CUDA events around
 the seven CG calls measured 36.1 s of 60.1 s elapsed for the mount and
 26.0 s of 39.8 s for the gripper. This includes multigrid application
 inside CG. Building the hierarchy, filtering, updating densities and
@@ -170,5 +198,17 @@ If two devices halved **only** CG time with zero communication cost,
 the total speedups for those particular probes would be about 1.43×
 and 1.49×. The calculation is `total / (total - CG / 2)`. This is a
 scenario based on a single device. It does not measure two-device
-performance or predict a complete optimization. When several designs
-are needed, assigning independent problems avoids these exchanges.
+performance or predict a complete optimization.
+
+On one RTX 4090 the corresponding CG times were 4.94 s of 9.47 s
+for the mount and 3.46 s of 6.07 s for the gripper. Halving CG alone
+under the same assumptions gives 1.35× and 1.40× respectively.
+
+The two RTX 4090 devices reported no direct peer access in this setup.
+The transport probe took 125.2 microseconds to exchange 606,648 bytes
+in each direction and 41.2 microseconds for a host-mediated scalar sum
+and broadcast. Each value is the median of three runs, each with ten
+warm-ups and 100 timed samples summarized by their median. A distributed
+implementation could overlap work and transfers. These timings alone
+cannot establish its cost. For parameter sweeps, start with one
+independent optimization per GPU.

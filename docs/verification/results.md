@@ -29,8 +29,8 @@ with PyPardiso failed its solver assertion, as expected from the fixture.
 The separate PyPardiso suite skipped those two controls. The 3.12
 environment with CAD and external FEM dependencies passed 375 tests.
 The CUDA suite passed 34 tests on one GPU. All seven notebooks ran with
-local package imports in place of remote installation. The two-device
-transport and concurrency probes are outside these counts.
+local package imports in place of remote installation. The [two-device checks](../matrix-free.md#two-independent-designs)
+are outside these counts.
 
 ## Earlier versions
 
