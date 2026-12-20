@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 
 INPUTS = Path(__file__).resolve().parents[1] / "pytopo3d" / "data"
@@ -28,7 +29,7 @@ def settings(mode, case=None):
     )
 
 
-def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence_steps=3):
+def run(case, mode, folder, gpu=False, *, matrix_free=None, preserve_boundaries=False, convergence_steps=3):
     if preserve_boundaries and mode == "A":
         raise ValueError("Boundary interpolation requires a projected solve (B through F)")
     config = CASES[case]
@@ -53,6 +54,7 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence
         return_info=True,
         convergence_steps=convergence_steps,
         use_gpu=gpu,
+        matrix_free=matrix_free,
     )
     elapsed = time.perf_counter() - start
     if gpu and "CuPy" not in info["solver"]:
@@ -75,7 +77,8 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence
             solid_mask=masks.get("solid_mask"),
         )
     report = topo.assess_design(
-        rho, volfrac=config["vf"], penal=info["penal"], stl_path=stl, **masks, use_gpu=gpu
+        rho, volfrac=config["vf"], penal=info["penal"], stl_path=stl, **masks,
+        use_gpu=gpu, matrix_free=matrix_free,
     )
     report.update(
         verification=topo.verification_summary(report, info["stop_reason"], require_stl=True),
@@ -100,7 +103,7 @@ if __name__ == "__main__":
     parser.add_argument("case", choices=sorted(CASES))
     parser.add_argument("mode", choices=list("ABCDEF"))
     parser.add_argument("out", type=Path)
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     parser.add_argument(
         "--preserve-boundaries",
         action="store_true",
@@ -109,8 +112,10 @@ if __name__ == "__main__":
     parser.add_argument("--convergence-steps", type=int, default=3,
                         help="Consecutive final updates within tolx (1 for historical runs)")
     args = parser.parse_args()
+    resolve_gpu_backend(parser, args)
     result = run(
-        args.case, args.mode, args.out, args.gpu, preserve_boundaries=args.preserve_boundaries,
+        args.case, args.mode, args.out, args.gpu, matrix_free=args.matrix_free,
+        preserve_boundaries=args.preserve_boundaries,
         convergence_steps=args.convergence_steps,
     )
     print(result["stop_reason"], result["flags"])

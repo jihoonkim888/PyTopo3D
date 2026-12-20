@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -135,9 +137,12 @@ def test_incomplete_gpu_stack(monkeypatch):
     from pytopo3d.core import optimizer
 
     monkeypatch.setattr(optimizer, "HAS_CUPY", True)
+    runtime = SimpleNamespace(getDeviceCount=lambda: 1)
+    cuda = SimpleNamespace(runtime=runtime)
+    monkeypatch.setattr(optimizer, "cp", SimpleNamespace(cuda=cuda), raising=False)
     monkeypatch.delitem(solver.solvers, "gpu", raising=False)
-    with pytest.raises(RuntimeError, match="GPU solver"):
-        top3d(**CASE, use_gpu=True)
+    with pytest.raises(RuntimeError, match="GPU solver unavailable"):
+        top3d(**CASE, use_gpu=True, matrix_free=False)
 
 
 def test_unrepresentable_load_has_actionable_error():

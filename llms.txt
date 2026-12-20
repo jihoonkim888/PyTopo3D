@@ -2,7 +2,7 @@
 
 > Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The research API is available in the 0.6.0 checkout.
 
-Install this checkout with python -m pip install . and use import pytopo3d as topo. Use .[cad] for single-solid STEP, CadQuery and build123d geometry. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. For one large solve, set use_gpu=True and matrix_free=True. To distribute independent solves, use one process per visible device.
+Install this checkout with python -m pip install . and use import pytopo3d as topo. Use .[cad] for single-solid STEP, CadQuery and build123d geometry. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
 
 ## Start
 

@@ -73,7 +73,7 @@ Use [`topo.Problem`](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/res
 
 - Run `python -m pip install ".[cad]"` from the checkout to select [planar or cylindrical STEP faces](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/cad.md).
 - [Generate a dataset](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/13_benchmarks.py) with settings, density fields, iteration histories and verification reports.
-- Run `python -m pip install ".[gpu]"` for CUDA 12. Set `use_gpu=True` and add `matrix_free=True` for the [optional large-grid solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). Distribute [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py), one GPU per solve.
+- Run `python -m pip install ".[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). Add `matrix_free=False` to use assembled CUDA. Distribute [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py), one GPU per solve.
 
 For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim888/PyTopo3D/blob/main/llms.txt) links to supported tasks and runnable examples. Record the solver and stop reason. A `maxloop` stop means the run used its update budget without meeting the convergence rule.
 

@@ -6,7 +6,7 @@
 | Cannot find main.py | Was only the wheel installed? | Use the Python package directly or run the CLI from a checkout. |
 | Mask shape error | Compare `inside.shape` to the requested grid | Derive `ny, nx, nz = inside.shape`. Arrays use y first, vectors x first. |
 | Excluded load or empty support | Plot mask slices and force locations | Ensure the supports and loads match the actual design domain. Do not silently fall back to another problem. |
-| Unexpected CPU run | Read `info["solver"]` | Check CUDA and CuPy in the same interpreter, run [the GPU check](../examples/06_gpu.py). |
+| GPU solver unavailable | Check CuPy and device visibility in the same interpreter | Run [the GPU check](../examples/06_gpu.py). Omit `--gpu` or set `use_gpu=False` for CPU execution. |
 | Failed solve | Inspect the chained exception, effective loads, force scale and disconnected components | Keep the original configuration and snapshots. Label any changed run separately. |
 | Solids exceed the budget | Compare the union of load, support and manual pads with the allowed material | Check the force footprint and the intended mounting areas. Use the [migration guide](verification/migration.md) for historical runs. |
 | Converged with a disconnected output | Inspect final `connectivity` and the actual STL | Recheck force locations, exclusions and filter capacity. Record changed pads or a new grid as a separate experiment. |

@@ -27,10 +27,28 @@
   density is available. `topo.evaluate` also checks the closed STL volume. Keep the problem manifest with the output.
   STL alone cannot recover its units or the problem constraints.
 
-- The optional [matrix-free solver](../matrix-free.md) defaults to off.
-  Older settings files omit this field and retain their original backend.
-  Explicit selection requires CUDA. Use the same solver for reanalysis
-  when comparing two runs.
+- CPU remains the default. `use_gpu=True` and `--gpu` now select the
+  [matrix-free solver](../matrix-free.md). Add `matrix_free=False` or
+  `--assembled` to reproduce assembled CUDA. GPU requests now fail if
+  CuPy or CUDA is unavailable. Omit the request to use CPU.
+  Reanalysis has an independent backend selection. Different arithmetic
+  can change the stopping update or topology.
+- `topo.OptimizationSettings.load(path)` preserves explicit GPU selections.
+  A GPU record without `matrix_free` replays as assembled. On CPU, the
+  old `matrix_free=false` default loads as `None`. It selects no CUDA
+  solver until you request a GPU.
+  New settings use `None` for automatic selection. With
+  `settings.to_dict()`, GPU runs record the selected solver and automatic
+  CPU runs leave the CUDA choice open. To change devices and select the
+  new default, use `replace(settings, use_gpu=..., matrix_free=None)`
+  from `dataclasses`. When unpacking a legacy GPU dictionary directly,
+  set `matrix_free=False` explicitly. Use booleans for both switches.
+  Integer flags such as `use_gpu=1` are rejected.
+- Physical density filtering now bounds roundoff at 0 and 1 on all
+  backends. The research API accepts stored densities up to 1e-12
+  outside those bounds and clips a copy before mask checks and export.
+  Excluded and prescribed solid cells still require exactly 0 and 1
+  respectively after bounding.
 - On the first use of the new stopping rule or default standard STL
   treatment, 0.6.0 emits a separate warning for each change. The 0.5.0
   load preservation notice has retired. The load pads remain enabled.
@@ -147,8 +165,9 @@ print(info["solver"], info["stop_reason"], info["compliance"])
   **total** physical volume, zero on obstacles. Do not add a division offset.
   OC raises `ValueError` when the move limit makes the volume target
   unreachable.
-* A CuPy installation without a GPU solver now fails explicitly. If CuPy is
-  absent, top3d retains its logged CPU fallback. Check the reported solver.
+* In 0.4.0, an incomplete CuPy installation raised an error and a
+  missing installation triggered a logged CPU fallback. In 0.6.0 either
+  condition raises an error for the requested GPU solver.
 
 ## CLI and geometry
 

@@ -7,9 +7,10 @@ from pathlib import Path
 import numpy as np
 
 import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 
-def check(source, out, use_gpu=False):
+def check(source, out, use_gpu=False, *, matrix_free=None):
     out.mkdir(parents=True, exist_ok=False)
     summary = {}
     for name in ("vault", "rotor", "bow", "spire", "channel", "portal", "canopy", "fork", "dome"):
@@ -28,7 +29,7 @@ def check(source, out, use_gpu=False):
         np.save(folder / "density.npy", rho, allow_pickle=False)
         raw = folder / "raw.stl"
         topo.export_stl(p, rho, raw)
-        report = topo.evaluate(p, rho, stl_path=raw, use_gpu=use_gpu)
+        report = topo.evaluate(p, rho, stl_path=raw, use_gpu=use_gpu, matrix_free=matrix_free)
         if use_gpu and "CuPy" not in report["solver"]:
             raise RuntimeError("GPU requested but unavailable")
         c = report["physical"]["compliance"]
@@ -70,6 +71,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     args = parser.parse_args()
-    check(args.source, args.out, args.gpu)
+    resolve_gpu_backend(parser, args)
+    check(args.source, args.out, args.gpu, matrix_free=args.matrix_free)

@@ -2,13 +2,13 @@
 
 import argparse
 import json
-from dataclasses import asdict
 from pathlib import Path
 
 import cadquery as cq
 import numpy as np
 
 import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 
 def stock():
@@ -44,7 +44,7 @@ def setup(step, *, collars=False, pitch=1.0):
     return problem, {"mounts": mounts.mapping, "tip": tip.mapping}
 
 
-def run(folder, *, collars=False, pitch=1.0, use_gpu=False, convergence_steps=3):
+def run(folder, *, collars=False, pitch=1.0, use_gpu=False, matrix_free=None, convergence_steps=3):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=False)
     step = folder / "bracket.step"
@@ -53,7 +53,8 @@ def run(folder, *, collars=False, pitch=1.0, use_gpu=False, convergence_steps=3)
     problem.save(folder / "problem.json")
     print("Force [N] and moment about the origin [N mm]", problem.resultant())
     settings = topo.OptimizationSettings(
-        rmin=1.5 / pitch, projection=True, use_gpu=use_gpu, convergence_steps=convergence_steps
+        rmin=1.5 / pitch, projection=True, use_gpu=use_gpu,
+        matrix_free=matrix_free, convergence_steps=convergence_steps
     )
     result = topo.optimize(problem, settings)
     if use_gpu and "CuPy" not in result.info["solver"]:
@@ -61,13 +62,15 @@ def run(folder, *, collars=False, pitch=1.0, use_gpu=False, convergence_steps=3)
     np.save(folder / "density.npy", result.density, allow_pickle=False)
     output = folder / "design.stl"
     result.export_stl(output)
-    report = topo.evaluate(problem, result, stl_path=output, use_gpu=use_gpu)
+    report = topo.evaluate(
+        problem, result, stl_path=output, use_gpu=use_gpu, matrix_free=matrix_free
+    )
     data = {
         "mounting": "cad_collars" if collars else "adjacent_cells",
         "pitch_mm": pitch,
         "solid_elements": int(problem.solid_mask.sum()),
         "updates": int(result.info["iterations"]),
-        "settings": asdict(result.settings),
+        "settings": result.settings.to_dict(),
         "mapping": mapping,
         "assessment": report,
     }
@@ -83,9 +86,10 @@ if __name__ == "__main__":
         "--collars", action="store_true", help="Run the separate CAD collar control"
     )
     parser.add_argument("--pitch", choices=[1.0, 0.5], type=float, default=1.0)
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     parser.add_argument("--convergence-steps", type=int, default=3,
                         help="Consecutive final updates within tolx (1 for historical runs)")
     args = parser.parse_args()
-    run(args.out, collars=args.collars, pitch=args.pitch, use_gpu=args.gpu,
+    resolve_gpu_backend(parser, args)
+    run(args.out, collars=args.collars, pitch=args.pitch, use_gpu=args.gpu, matrix_free=args.matrix_free,
         convergence_steps=args.convergence_steps)

@@ -121,9 +121,31 @@ def _boundary(
     return obstacle_mask, design_nele, ndof, F, free, fixed
 
 
+def _resolve_backend(use_gpu, matrix_free):
+    """Validate the request before any solve and return whether to use matrix-free H8."""
+    if not isinstance(use_gpu, (bool, np.bool_)):
+        raise ValueError("use_gpu must be boolean")
+    if matrix_free is not None and not isinstance(matrix_free, (bool, np.bool_)):
+        raise ValueError("matrix_free must be boolean or None")
+    if matrix_free and not use_gpu:
+        raise ValueError("matrix_free requires use_gpu=True")
+    if use_gpu:
+        if not HAS_CUPY:
+            raise RuntimeError("GPU solver requires CuPy and a CUDA device")
+        try:
+            devices = cp.cuda.runtime.getDeviceCount()
+        except cp.cuda.runtime.CUDARuntimeError as exc:
+            raise RuntimeError(
+                "GPU solver could not initialize CUDA. Check the driver and device visibility."
+            ) from exc
+        if not devices:
+            raise RuntimeError("GPU solver requires a visible CUDA device")
+    return bool(use_gpu if matrix_free is None else matrix_free)
+
+
 def _evaluator(
     shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
-    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0, matrix_free=False,
+    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0, matrix_free=None,
 ):
     for name, value in (
         ("young_modulus", young_modulus), ("poisson_ratio", poisson_ratio), ("pitch", pitch)
@@ -138,13 +160,7 @@ def _evaluator(
     if not np.isfinite(scale) or scale * 1e-9 < np.finfo(float).tiny:
         raise ValueError("Rescale young_modulus or pitch for float64 stiffness")
     nely, nelx, nelz = shape
-    if not isinstance(matrix_free, bool):
-        raise ValueError("matrix_free must be boolean")
-    if matrix_free:
-        if not use_gpu:
-            raise ValueError("matrix_free requires use_gpu=True")
-        if not HAS_CUPY:
-            raise RuntimeError("matrix_free requires CuPy and a CUDA device")
+    if _resolve_backend(use_gpu, matrix_free):
         from ._matrix_free import MatrixFreeEvaluator
 
         name = "CuPy CG + Galerkin multigrid (GPU), matrix-free H8, FFT cone"
@@ -153,11 +169,8 @@ def _evaluator(
             shape, rmin, obstacle_mask, solid_mask, ndof, F, free, scale, float(poisson_ratio)
         ), name
 
-    gpu = HAS_CUPY and use_gpu
-    if use_gpu and not gpu:
-        logger.warning("GPU requested but CuPy is unavailable, falling back to CPU")
-    solver, solver_name = get_solver(gpu)
-    xp = cp if gpu else np
+    solver, solver_name = get_solver(use_gpu)
+    xp = cp if use_gpu else np
     logger.info("Linear solver: %s", solver_name)
     H, Hs = build_filter(nelx, nely, nelz, rmin)
     # Remove passive cells from the filter average. Obstacles retain their
@@ -170,7 +183,7 @@ def _evaluator(
     del rows, cols
     K = sp.csr_matrix((np.zeros(i.size), (i, j)), shape=(ndof, ndof))
     del i, j
-    if gpu:
+    if use_gpu:
         K, H = cusp.csr_matrix(K), cusp.csr_matrix(H)
     Hs = xp.asarray(Hs)
     mask = xp.asarray(obstacle_mask)
@@ -215,7 +228,7 @@ def top3d(
     use_gpu: bool = False,
     *,
     return_info: bool = False,
-    matrix_free: bool = False,
+    matrix_free: bool | None = None,
     convergence_steps: int = 3,
     solid_mask: Optional[np.ndarray] = None,
     preserve_loads: bool | None = None,
@@ -250,8 +263,8 @@ def top3d(
     Explicit nodal_forces and fixed_dofs have shape (nely+1, nelx+1, nelz+1, 3)
     with x,y,z components. Specify pads for these via solid_mask. pitch is the
     physical edge length in units consistent with forces and Young's modulus.
-    Set use_gpu=True and matrix_free=True for the full-grid H8 CUDA solver.
-    This explicit option fails if CuPy is unavailable.
+    Set use_gpu=True for the matrix-free H8 CUDA solver. Add matrix_free=False
+    for assembled CUDA. GPU requests require CuPy and a visible CUDA device.
     rmin is still measured in cells. callback receives a snapshot dict at every
     state including the initial and returned states. Callback exceptions
     propagate without conversion to a numerical OptimizationError.

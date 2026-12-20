@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- GPU requests now select matrix-free H8 with multigrid. Add
+  `matrix_free=False` or use `--gpu --assembled` for assembled CUDA.
+  Both paths require CuPy and a visible device. CPU remains the default.
 - Require three consecutive final-stage updates within `tolx` before
   reporting convergence. Use `convergence_steps=1` or `--convergence-steps 1`
   for the old rule. This can change the returned design and update count.
@@ -28,12 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optimize, compare external fields, check world-frame STL and run the
   twelve packaged problems. See the [examples](docs/research.md).
 - Reproducible [load, geometry and external FEM studies](docs/verification/research-results.md).
-- Choose the [matrix-free H8 solver](docs/matrix-free.md) with
-  `use_gpu=True, matrix_free=True` or `--gpu --matrix-free`. Existing
-  CPU and assembled GPU backends remain available.
+- Use the [matrix-free H8 solver](docs/matrix-free.md) with
+  `use_gpu=True` or `--gpu`. Save the solver choice with `settings.to_dict()`.
 - Run [independent problems](examples/15_gpu_batch.py) on visible CUDA devices.
   Inspect the [mount and gripper](docs/industrial.md) with their saved
   loads, masks, tool access probes and contact samples.
+
+### Fixed
+
+- Prevent filter roundoff from making valid designs fail evaluation or
+  STL export. Saved densities within 1e-12 of the valid interval are accepted.
+- Use the physical volume at a 100% material budget so a rounded filter
+  sum cannot trigger an unnecessary reduction in density.
 
 ## [0.5.0] - 2026-12-17
 

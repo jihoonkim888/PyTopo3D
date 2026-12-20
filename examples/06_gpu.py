@@ -17,8 +17,8 @@ case = dict(
 )
 cpu, a = topo.top3d(**case)
 gpu, b = topo.top3d(**case, use_gpu=True)
-if "CuPy" not in b["solver"]:
-    raise RuntimeError("A CUDA device and compatible CuPy installation are required")
+if "matrix-free" not in b["solver"]:
+    raise RuntimeError("Expected the default matrix-free CUDA solver")
 print(a, b)
 print("Maximum absolute density difference:", np.max(np.abs(cpu - gpu)))
 np.testing.assert_allclose(cpu, gpu, atol=0.002, rtol=0)

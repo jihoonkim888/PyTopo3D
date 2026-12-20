@@ -38,8 +38,8 @@ dependencies. Choose a new output directory for each run.
 ```sh
 PYTHONPATH=. python examples/11_output_quality.py
 PYTHONPATH=. python scripts/verify_output.py cantilever C check-c
-PYTHONPATH=. python scripts/verify_output.py spire C spire-c --gpu
-PYTHONPATH=. python scripts/verify_output.py spire E spire-e --gpu
+PYTHONPATH=. python scripts/verify_output.py spire C spire-c --gpu --assembled
+PYTHONPATH=. python scripts/verify_output.py spire E spire-e --gpu --assembled
 ```
 
 The last two runs are large. See the [case list](../../pytopo3d/data/cases.json)
@@ -382,7 +382,7 @@ and the [original inputs](../../pytopo3d/data/cases.json).
 ```sh
 for case in vault rotor bow spire channel portal canopy fork dome
 do
-  PYTHONPATH=. python scripts/verify_output.py "$case" F "study-f/$case" --gpu --preserve-boundaries
+  PYTHONPATH=. python scripts/verify_output.py "$case" F "study-f/$case" --gpu --assembled --preserve-boundaries
 done
 ```
 

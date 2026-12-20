@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .core.optimizer import top3d
+from .core.optimizer import _resolve_backend, top3d
 from .core.quality import _physical_density, assess_design, verification_summary
 from .problem import Problem
 from .utils.export import voxel_to_stl
@@ -15,7 +15,11 @@ from .utils.export import voxel_to_stl
 
 @dataclass(frozen=True)
 class OptimizationSettings:
-    """rmin is measured in cells. For a world radius R, set rmin=R/domain.pitch."""
+    """Set rmin=R/domain.pitch for world radius R. CPU is the default.
+
+    With use_gpu=True, None selects matrix-free and False selects assembled
+    CUDA. When switching devices, set matrix_free=None in dataclasses.replace.
+    """
 
     rmin: float = 1.5
     penal: float = 3.0
@@ -30,7 +34,17 @@ class OptimizationSettings:
     save_history: bool = False
     history_frequency: int = 10
     convergence_steps: int = 3
-    matrix_free: bool = False
+    matrix_free: bool | None = None
+
+    def to_dict(self):
+        """Pin the CUDA solver for replay. CPU runs need no CUDA selection."""
+        record = asdict(self)
+        for key in ("use_gpu", "matrix_free"):
+            if isinstance(record[key], np.bool_):
+                record[key] = bool(record[key])
+        if self.use_gpu and self.matrix_free is None:
+            record["matrix_free"] = True
+        return record
 
     @classmethod
     def load(cls, path):
@@ -39,6 +53,13 @@ class OptimizationSettings:
         if not isinstance(record, dict):
             raise ValueError("Expected a settings object")
         record.setdefault("convergence_steps", 1)
+        # Saved GPU runs predating the selector used assembled CuPy.
+        if record.get("use_gpu"):
+            record.setdefault("matrix_free", False)
+        elif record.get("matrix_free") is False:
+            # Older CPU records included a false default even though no CUDA
+            # solver had been selected. Keep automatic mode on device changes.
+            record["matrix_free"] = None
         return cls(**record)
 
 
@@ -156,7 +177,7 @@ def _check_mesh_volume(problem, report):
         report["flags"].append("stl.mesh_volume")
 
 
-def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_gpu=False, matrix_free=False):
+def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_gpu=False, matrix_free=None):
     """Assess a Result, an external physical density, or a world-frame STL.
 
     No filter or projection is applied. When only an STL is available, report
@@ -194,6 +215,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
         "missing_solid_cells": int(np.count_nonzero(rho[problem.solid_mask] != 1)),
     }
     if any(violations.values()):
+        _resolve_backend(use_gpu, matrix_free)
         output.update(
             physical=dict(status="invalid_design", compliance=None, **violations),
             flags=["physical." + k for k, v in violations.items() if v],
@@ -222,8 +244,9 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
     return output
 
 
-def compare(problem, designs, *, threshold=0.5, penal=None, use_gpu=False, matrix_free=False):
+def compare(problem, designs, *, threshold=0.5, penal=None, use_gpu=False, matrix_free=None):
     """Evaluate without ranking, filtering failures or changing candidate densities."""
+    _resolve_backend(use_gpu, matrix_free)
     if penal is None:
         powers = {d.info["penal"] for d in designs.values() if isinstance(d, Result)}
         if len(powers) > 1:

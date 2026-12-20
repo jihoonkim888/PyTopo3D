@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 
 def blank():
@@ -40,7 +41,7 @@ def boundary_conditions(inside):
     return fixed, force
 
 
-def run(folder, gpu):
+def run(folder, gpu, *, matrix_free=None):
     folder.mkdir(parents=True, exist_ok=False)
     path = folder / "stock.stl"
     blank().export(str(path))
@@ -59,6 +60,7 @@ def run(folder, gpu):
         support_mask=fixed,
         force_field=force,
         use_gpu=gpu,
+        matrix_free=matrix_free,
         save_history=True,
         history_frequency=5,
     )
@@ -86,7 +88,8 @@ def run(folder, gpu):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     parser.add_argument("--out", type=Path, default=Path("bracket"))
     args = parser.parse_args()
-    run(args.out, args.gpu)
+    resolve_gpu_backend(parser, args)
+    run(args.out, args.gpu, matrix_free=args.matrix_free)

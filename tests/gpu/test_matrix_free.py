@@ -37,7 +37,7 @@ def make_case(nx, ny, nz, nu, **material):
     return ev, args
 
 
-@pytest.mark.parametrize("nu", [-0.15, 0.3, 0.4, 0.45])
+@pytest.mark.parametrize("nu", [-0.15, 0.3, 0.4, 0.45, 0.49, 0.499])
 def test_displacement_and_oblique_load(nu):
     nx, ny, nz = 7, 5, 3
     ev, args = make_case(nx, ny, nz, nu)
@@ -135,3 +135,44 @@ def test_cg_status_and_checked_residual(monkeypatch, code):
         ev.evaluate(rho, 3)
         assert 1e-5 < ev.residual < 1e-4
         assert not ev.system.used_jacobi
+
+
+@pytest.mark.parametrize("option", [{}, {"matrix_free": False}])
+def test_full_density_and_gpu_selection(tmp_path, option):
+    import pytopo3d as topo
+
+    p = topo.Problem(topo.Box(4, 4, 4), volume_fraction=1.0)
+    p.fixed_dofs[:, 0, :, :] = True
+    p.nodal_forces[2, -1, 2, 2] = -1.0
+    result = topo.optimize(p, topo.OptimizationSettings(use_gpu=True, **option))
+    assert result.info["stop_reason"] == "converged"
+    assert 0 <= result.density.min() <= result.density.max() <= 1
+    assert "CuPy" in result.info["solver"]
+    assert ("matrix-free" in result.info["solver"]) == option.get("matrix_free", True)
+    path = tmp_path / "result.stl"
+    result.export_stl(path)
+    report = topo.evaluate(p, result, stl_path=path, use_gpu=True, **option)
+    other = topo.compare(p, {"density": result.density}, use_gpu=True, **option)
+    assert report["solver"] == other["density"]["solver"] == result.info["solver"]
+    assert report["physical"]["compliance"] == pytest.approx(result.info["compliance"], rel=1e-4)
+    assert report["stl"]["changed_cells"] == 0
+
+
+@pytest.mark.parametrize("nx,ny,nz", [(1, 1, 1), (2, 1, 3), (7, 5, 1)])
+@pytest.mark.parametrize("radius", [1.0, 9.5])
+def test_default_cuda_on_one_cell_thick_grids(nx, ny, nz, radius):
+    import pytopo3d as topo
+
+    opts = bar(nx, ny, nz, tension=1.0)
+    rho, info = topo.top3d(
+        nx, ny, nz, 1.0, 3.0, radius, 0.5, use_gpu=True, return_info=True, **opts
+    )
+    cpu = topo.assess_design(rho, volfrac=1.0, **opts)
+    gpu = topo.assess_design(rho, volfrac=1.0, use_gpu=True, **opts)
+    assert "matrix-free" in info["solver"] == gpu["solver"]
+    assert info["stop_reason"] == "converged"
+    np.testing.assert_allclose(rho, 1.0, atol=1e-12, rtol=0)
+    expected = nx / (ny * nz)
+    assert cpu["physical"]["compliance"] == pytest.approx(expected, rel=1e-8)
+    assert gpu["physical"]["compliance"] == pytest.approx(expected, rel=1e-4)
+    assert info["compliance"] == pytest.approx(expected, rel=1e-4)

@@ -2,20 +2,21 @@
 
 import argparse
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 
-def run(name, folder, *, use_gpu=False, matrix_free=False, convergence_steps=3):
+def run(name, folder, *, use_gpu=False, matrix_free=None, convergence_steps=3):
     problem, settings = topo.benchmark(name)
     settings = replace(settings, use_gpu=use_gpu, matrix_free=matrix_free, convergence_steps=convergence_steps)
     folder.mkdir(parents=True, exist_ok=False)
     problem.save(folder / "problem.json")
-    (folder / "settings.json").write_text(json.dumps(asdict(settings), indent=2))
+    (folder / "settings.json").write_text(json.dumps(settings.to_dict(), indent=2))
     with (folder / "history.jsonl").open("x", encoding="utf-8") as history:
 
         def record(state):
@@ -53,11 +54,11 @@ if __name__ == "__main__":
         "--cases", nargs="+", choices=topo.benchmarks(), default=["cantilever", "mbb"]
     )
     parser.add_argument("--out", type=Path, default=Path("runs"))
-    parser.add_argument("--gpu", action="store_true")
-    parser.add_argument("--matrix-free", action="store_true", help="Requires --gpu")
+    add_gpu_options(parser)
     parser.add_argument("--convergence-steps", type=int, default=3,
                         help="Consecutive final updates within tolx (1 for historical runs)")
     args = parser.parse_args()
+    resolve_gpu_backend(parser, args)
     for case in args.cases:
         run(case, args.out / case, use_gpu=args.gpu,
             matrix_free=args.matrix_free, convergence_steps=args.convergence_steps)

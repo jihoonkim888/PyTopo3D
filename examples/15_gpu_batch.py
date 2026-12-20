@@ -29,7 +29,7 @@ def worker(device, cases, root):
     with cp.cuda.Device(device):
         for name in cases:
             problem, settings = topo.benchmark(name)
-            cfg = replace(settings, use_gpu=True, matrix_free=True)
+            cfg = replace(settings, use_gpu=True)
             start = perf_counter()
             result = topo.optimize(problem, cfg)
             cp.cuda.Device().synchronize()

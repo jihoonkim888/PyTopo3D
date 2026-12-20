@@ -1,26 +1,25 @@
 # Choosing a solver for a 3D grid
 
-Start with a small CPU control. For a large CUDA problem, try the
-matrix-free option before reducing the resolution. The same grid,
+CPU remains the default. A GPU request selects matrix-free CUDA in 0.6.0. The same grid,
 loads, volume budget, SIMP parameters and stopping rule apply.
 
 | Request | Fine stiffness | Linear solver |
 | --- | --- | --- |
 | Default | Assembled sparse | PyPardiso when installed, otherwise SciPy |
-| `use_gpu=True` | Assembled sparse | CuPy conjugate gradients with Jacobi |
-| `use_gpu=True, matrix_free=True` | H8 stencil on the full grid | CuPy conjugate gradients with multigrid |
+| `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi |
+| `use_gpu=True` | H8 stencil on the full grid | CuPy conjugate gradients with multigrid |
 
 Install the GPU extra with `python -m pip install ".[gpu]"` on a
-CUDA 12 host. The matrix-free option requires CuPy and an accessible
-device. It raises an error if either is unavailable. The assembled GPU
-option can fall back to CPU when CuPy is missing. Check the reported solver.
+CUDA 12 host. Both GPU paths require CuPy and a visible CUDA device.
+A GPU solve raises an error if either is unavailable. Check the reported solver.
+The explicit `matrix_free=True` form also requires `use_gpu=True`.
 
 ```python
 from dataclasses import replace
 import pytopo3d as topo
 
 problem, settings = topo.benchmark("clearance")
-gpu = dict(use_gpu=True, matrix_free=True)
+gpu = dict(use_gpu=True)
 result = topo.optimize(problem, replace(settings, **gpu))
 print(result.info["solver"], result.info["stop_reason"], result.info["residual"])
 report = topo.evaluate(problem, result, **gpu)
@@ -29,7 +28,9 @@ print(report["physical"], report["flags"])
 
 The same two switches work in `topo.top3d`, `topo.assess_design`
 and `topo.compare`. Each evaluation chooses its own backend.
-For the checkout CLI use `python main.py --gpu --matrix-free`.
+For the checkout CLI use `python main.py --gpu`. Add `--assembled` to
+reproduce the older GPU path. The explicit `--matrix-free` flag is
+still accepted. See [migration](verification/migration.md) for saved inputs.
 [Mount and gripper](industrial.md) include full-resolution inputs.
 
 ## What changes inside the solve
@@ -58,6 +59,10 @@ Memory demand still depends on the grid, restraints, FFT sizes,
 temporary arrays and any other GPU users. Signed 32-bit kernel offsets
 limit admissible grid sizes. A grid inside that limit can exhaust device
 memory. Retaining density histories also consumes host memory.
+
+For comparisons through convergence, see the [twelve benchmarks and four
+STEP inputs](verification/stopping.md#matrix-free-repeat) and the
+[example regressions](verification/results.md#gpu-default-regression).
 
 ## Measurements on one device
 
@@ -148,7 +153,7 @@ Use a new directory and indices relative to the visible devices.
 For one device use `--devices 0`. Each worker runs its assigned cases
 in sequence. Check the solver, stopping reason and residual in each JSON
 file. Run the [dataset example](../examples/13_benchmarks.py) with
-`--gpu --matrix-free` for histories and independent STL reanalysis.
+`--gpu` for histories and independent STL reanalysis.
 
 One optimization uses one device. Splitting a grid would require data
 exchange between adjacent subdomains, global reductions in conjugate

@@ -1,4 +1,4 @@
-"""Single-device H8 operator and FFT cone. Imported only for explicit CUDA solves.
+"""Single-device H8 operator and FFT cone. Imported for matrix-free CUDA solves.
 
 The public array order is (y, x, z). CUDA uses contiguous x rows, a halo of
 zeros and three separate displacement components. All physical cells are used.
@@ -31,7 +31,6 @@ class Cone:
 
     def __init__(self, shape, r):
         self.shape = tuple(shape)
-        self.uses_fft = r > 1
         self.radius = r
         if r <= 1:
             return

@@ -155,6 +155,26 @@ STLs reproduced the reports.
 | Spire | 494 | 496 | 3.151139 | Enclosed volume |
 | Vault | 878 | 880 | 0.167702 | None |
 
+## Matrix-free repeat
+
+With `--gpu` in 0.6.0, all twelve packaged benchmarks and all four STEP
+cases converged on a GeForce RTX 3050 using CuPy 14.2.0. The comparisons
+used the same problem fingerprints, thresholds and stopping rule as the
+tables above. The baseline used CPU for Cantilever and MBB and assembled
+CUDA for the other fourteen cases.
+
+- Every final binary field matched its baseline at a cutoff of 0.5.
+  The largest relative change in physical compliance was 4.65e-6 or less.
+  Clearance was the only change in stop count, from 1,238 to 1,237.
+- Replaying all sixteen densities and exported STLs reproduced the
+  solver, flags and solve statuses. Six packaged benchmarks and both
+  0.5 mm STEP cases passed every output check. Both 1 mm STEP cases
+  retained the enclosed-volume warning. The layer case also retained
+  detached material.
+
+Other designs can follow different optimization paths. See the
+[bracket and bridge comparisons](results.md#gpu-default-regression).
+
 ## Reproduction
 
 Use a development checkout with the test dependencies. The external
@@ -179,11 +199,24 @@ Keep the same backend for replay.
 
 ```bash
 python examples/13_benchmarks.py --cases cantilever mbb --out repeat/bench
-python examples/13_benchmarks.py --gpu --out repeat/bench \
+python examples/13_benchmarks.py --gpu --assembled --out repeat/bench \
   --cases arch canopy clearance dome fork pedestal portal rotor spire vault
 for pitch in 1 0.5; do
-  python examples/14_cad_bracket.py --gpu --pitch "$pitch" --out "repeat/$pitch/adjacent"
-  python examples/14_cad_bracket.py --gpu --pitch "$pitch" --collars --out "repeat/$pitch/collars"
+  python examples/14_cad_bracket.py --gpu --assembled --pitch "$pitch" --out "repeat/$pitch/adjacent"
+  python examples/14_cad_bracket.py --gpu --assembled --pitch "$pitch" --collars --out "repeat/$pitch/collars"
 done
 python -m scripts.replay_study repeat
+```
+
+For the matrix-free repeat, run all twelve problems on CUDA and use
+a separate directory for the four STEP cases.
+
+```bash
+python examples/13_benchmarks.py --gpu --out mf/bench \
+  --cases cantilever mbb arch canopy clearance dome fork pedestal portal rotor spire vault
+for pitch in 1 0.5; do
+  python examples/14_cad_bracket.py --gpu --pitch "$pitch" --out "mf/step/$pitch/adjacent"
+  python examples/14_cad_bracket.py --gpu --pitch "$pitch" --collars --out "mf/step/$pitch/collars"
+done
+python -m scripts.replay_study mf
 ```

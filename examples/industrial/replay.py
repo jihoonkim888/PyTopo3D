@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -87,7 +86,7 @@ def solve(problem, settings, output):
         matrix_free=settings.matrix_free,
     )
     return stl, {
-        "settings": asdict(settings),
+        "settings": settings.to_dict(),
         "optimizer": result.info,
         "assessment": assessment,
     }

@@ -85,7 +85,7 @@ Use the v0.4.0 checkout and package for this table. Version 0.5.0
 [reserves load cells](verification/migration.md) by default.
 For the new nine-case study see [load preservation](verification/output-quality.md#automatic-load-preservation).
 Choose one command below. The larger
-runs can be expensive. Add `--gpu` to examples 08 to 10 for the CUDA path
+runs can be expensive. Add `--gpu --assembled` to examples 08 to 10 for the original CUDA path
 used above. These scripts check that the solver actually used CuPy.
 For the SciPy result use the [CPU test environment](../CONTRIBUTING.md)
 without PyPardiso and set `PYTHONPATH=.` when running example 05.
@@ -168,7 +168,7 @@ illustrate the load direction. The solver applies a force at each of the
 15 edge nodes. The volume limit is 22% of the available cells.
 
 To save the full history with the GPU backend, run
-`python examples/10_channel.py --gpu` from a checkout. The recorded solve
+`python examples/10_channel.py --gpu --assembled` from a checkout. The recorded solve
 converged at update 431. The animation samples 28 states including the
 initial and final states. Frame timing is illustrative. Each compliance
 value comes from the corresponding saved state.

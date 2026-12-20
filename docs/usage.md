@@ -355,7 +355,9 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
    assert "CuPy" in info["solver"]
    ```
 
-For a large grid use `--gpu --matrix-free` or `use_gpu=True, matrix_free=True`. See the [CUDA solver comparison](matrix-free.md). The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
+`--gpu` and `use_gpu=True` select matrix-free H8 and multigrid. Add
+`--assembled` or `matrix_free=False` for the earlier assembled solver.
+Both GPU modes require CuPy and a visible CUDA device. See the [CUDA solver comparison](matrix-free.md). The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
 
 ### Experiment Management
 

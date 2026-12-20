@@ -115,13 +115,13 @@ either `density.npy` or the original `frames.npz` with the last state.
 
 ```bash
 for pitch in 1 0.5; do
-  python examples/14_cad_bracket.py --pitch "$pitch" --gpu --convergence-steps 1 --out "study/refinement/$pitch/adjacent"
-  python examples/14_cad_bracket.py --pitch "$pitch" --gpu --convergence-steps 1 --collars --out "study/refinement/$pitch/collars"
+  python examples/14_cad_bracket.py --pitch "$pitch" --gpu --assembled --convergence-steps 1 --out "study/refinement/$pitch/adjacent"
+  python examples/14_cad_bracket.py --pitch "$pitch" --gpu --assembled --convergence-steps 1 --collars --out "study/refinement/$pitch/collars"
 done
 for name in vault rotor bow spire channel portal canopy fork dome; do
-  python scripts/verify_output.py "$name" F "fields/$name" --preserve-boundaries --gpu --convergence-steps 1
+  python scripts/verify_output.py "$name" F "fields/$name" --preserve-boundaries --gpu --assembled --convergence-steps 1
 done
-python scripts/check_gallery.py fields study/gallery --gpu
+python scripts/check_gallery.py fields study/gallery --gpu --assembled
 python scripts/plot_research.py study figures
 ```
 

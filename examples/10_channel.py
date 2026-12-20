@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 
 def channel():
@@ -15,7 +16,7 @@ def channel():
     return (y - 6.5) ** 2 + (z - 8.5) ** 2 <= 3.5**2
 
 
-def run(out, gpu):
+def run(out, gpu, *, matrix_free=None):
     out.mkdir(parents=True, exist_ok=False)
     void = channel()
     ny, nx, nz = void.shape
@@ -30,6 +31,7 @@ def run(out, gpu):
         obstacle_mask=void,
         preserve_loads=False,  # Match the original README animation.
         use_gpu=gpu,
+        matrix_free=matrix_free,
         save_history=True,
         history_frequency=1,
     )
@@ -55,9 +57,10 @@ def run(out, gpu):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     parser.add_argument(
         "--out", type=Path, default=Path("channel"), help="New directory"
     )
     args = parser.parse_args()
-    run(args.out, args.gpu)
+    resolve_gpu_backend(parser, args)
+    run(args.out, args.gpu, matrix_free=args.matrix_free)

@@ -4,7 +4,7 @@ from numbers import Real
 
 import numpy as np
 
-from pytopo3d.core.optimizer import _boundary, _evaluator
+from pytopo3d.core.optimizer import _boundary, _evaluator, _resolve_backend
 from pytopo3d.core.connectivity import _connectivity, _interfaces
 from pytopo3d.utils.stl_sampling import sample_stl
 
@@ -152,7 +152,7 @@ def assess_design(
     solid_mask=None,
     stl_path=None,
     use_gpu=False,
-    matrix_free=False,
+    matrix_free=None,
     nodal_forces=None,
     fixed_dofs=None,
     young_modulus=1.0,
@@ -175,6 +175,8 @@ def assess_design(
     continuous reference. Disconnected or mask-violating imports are flagged
     without a solve.
     """
+    # An invalid STL can skip the lazy solve, but must still validate the request.
+    _resolve_backend(use_gpu, matrix_free)
     for name, value in (("volfrac", volfrac), ("penal", penal), ("threshold", threshold)):
         if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
             raise ValueError(f"{name} must be a finite real number")

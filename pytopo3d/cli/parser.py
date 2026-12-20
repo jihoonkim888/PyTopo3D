@@ -9,6 +9,29 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 
+def add_gpu_options(parser):
+    parser.add_argument(
+        "--gpu", action="store_true",
+        help="Use CUDA with matrix-free H8 and multigrid by default (requires CuPy)",
+    )
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument(
+        "--matrix-free", action="store_true", default=None,
+        help="Select the default matrix-free CUDA solver explicitly (requires --gpu)",
+    )
+    backend.add_argument(
+        "--assembled", dest="matrix_free", action="store_false", default=None,
+        help="Select the previous assembled CUDA solver (requires --gpu)",
+    )
+
+
+def resolve_gpu_backend(parser, args):
+    if args.matrix_free is not None and not args.gpu:
+        parser.error("--matrix-free and --assembled require --gpu")
+    if args.gpu and args.matrix_free is None:
+        args.matrix_free = True
+
+
 def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     """
     Parse command-line arguments for the topology optimization.
@@ -90,17 +113,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
 
     # Performance parameters
     performance_group = parser.add_argument_group("Performance parameters")
-    performance_group.add_argument(
-        "--gpu",
-        action="store_true",
-        default=False,
-        help="Enable GPU acceleration when available (requires CuPy)",
-    )
-
-    performance_group.add_argument(
-        "--matrix-free", action="store_true",
-        help="Use matrix-free H8 and multigrid (requires --gpu and CuPy)",
-    )
+    add_gpu_options(performance_group)
 
     # Output parameters
     output_group = parser.add_argument_group("Output parameters")
@@ -224,8 +237,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     )
 
     parsed = parser.parse_args(args)
-    if parsed.matrix_free and not parsed.gpu:
-        parser.error("--matrix-free requires --gpu")
+    resolve_gpu_backend(parser, parsed)
     if parsed.convergence_steps < 1:
         parser.error("--convergence-steps must be positive")
     if (not parsed.output.endswith(".npy") or os.path.basename(parsed.output) != parsed.output

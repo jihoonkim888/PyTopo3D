@@ -27,10 +27,42 @@ The full CPU suites passed under Python 3.10, 3.11 and 3.12. The
 historical wheel control requires a SciPy-only environment. Invoking it
 with PyPardiso failed its solver assertion, as expected from the fixture.
 The separate PyPardiso suite skipped those two controls. The 3.12
-environment with CAD and external FEM dependencies passed 375 tests.
-The CUDA suite passed 34 tests on one GPU. All seven notebooks ran with
+environment with CAD and external FEM dependencies passed 394 tests.
+The CUDA suite passed 44 tests on one GPU. All seven notebooks ran with
 local package imports in place of remote installation. The [two-device checks](../matrix-free.md#two-independent-designs)
 are outside these counts.
+
+### GPU default regression
+
+All 15 numbered examples ran. Example 06 compares the same three updates
+on both devices. Its `maxloop` stop is intentional. Example 15 gave the
+same stop counts for Cantilever and MBB on one and two GPUs (66 and 42).
+The largest absolute density difference between the two schedules was
+below 6e-11. Each worker solved an independent problem.
+
+The [bracket](../../examples/08_bracket.py), [load paths](../../examples/09_load_paths.py)
+and [channel](../../examples/10_channel.py) used the same loads, supports
+and masks as the earlier assembled CUDA runs. At a density cutoff of 0.5,
+the bracket changed 13 of 29,341 cells and the bridge changed 22 of 13,440.
+The bracket stopped at 738 updates instead of 772 and the bridge at 181
+instead of 196. Canopy, Vault and Channel retained their binary fields.
+The bridge still had a separate component. Rechecking all ten saved
+densities with PyPardiso gave the same quality flags within each pair.
+For a fixed density, the largest relative compliance difference between
+a GPU solve and the CPU direct solve was below 2.2e-7.
+
+The [benchmark and STEP repeats](stopping.md#matrix-free-repeat) compare
+the same problem fingerprints. The [industrial checks](../industrial.md)
+also test the exported triangles at the specified tool paths and seats.
+
+Two roundoff cases have regression tests. In a full 4 × 4 × 4 block, a
+sparse filter produced values one floating-point step above 1. Bounding
+the filter output fixes the handoff from optimization to evaluation.
+All 17 previously rejected archived fields passed reanalysis without
+editing the files. Physical and binary compliance agreed with PyPardiso
+to within 2.7e-8 relative error. On a 2 × 1 × 3 grid at full volume, the
+linear volume estimate could exceed six cells by one floating-point step.
+Using the physical sum avoids an unnecessary OC bisection in that case.
 
 ## Earlier versions
 
@@ -122,13 +154,14 @@ Zero cells exceeded 0.05 difference on either grid. The filters contained
 35,392 and 338,464 entries. The CuPy memory pool retained 12,003,328 and
 102,087,680 bytes after the respective solves. This is not peak VRAM.
 
-Run from the repository root in each CPU environment. Add --gpu for CuPy.
+Run from the repository root in each CPU environment. Use `--gpu --assembled`
+for the historical CuPy measurements.
 Omit --large for the smaller grid. Use distinct output paths per run.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 PYTHONPATH=. /usr/bin/time -v python scripts/verify_backends.py --large --save large-cpu.npy
-PYTHONPATH=. /usr/bin/time -v python scripts/verify_backends.py --large --gpu --save large-gpu.npy
+PYTHONPATH=. /usr/bin/time -v python scripts/verify_backends.py --large --gpu --assembled --save large-gpu.npy
 ```
 
 ## Independent convergence run
