@@ -465,8 +465,10 @@ def _iterate(
                 mask,
                 design_nele,
                 use_gpu=gpu,
+                # At full volume the linear estimate can round above the
+                # number of cells and trigger a spurious OC bisection.
                 physical_volume=(lambda trial: physical(trial, beta)[0].sum())
-                if beta or count
+                if beta or count or volfrac == 1.0
                 else None,
                 damping=min(0.5, 1.5 / beta) if beta else 0.5,
             )

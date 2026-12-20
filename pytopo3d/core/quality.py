@@ -9,6 +9,25 @@ from pytopo3d.core.connectivity import _connectivity, _interfaces
 from pytopo3d.utils.stl_sampling import sample_stl
 
 
+def _physical_density(density, *, shape=None):
+    """Accept roundoff in saved fields without modifying the source array."""
+    rho = np.asarray(density)
+    if (
+        rho.ndim != 3
+        or not rho.size
+        or (shape is not None and rho.shape != shape)
+        or rho.dtype.kind not in "biuf"
+        or not np.isfinite(rho).all()
+    ):
+        raise ValueError("Expected a finite 3-D physical density matching the domain")
+    low, high = rho.min(), rho.max()
+    if low < -1e-12 or high > 1 + 1e-12:
+        raise ValueError("Physical density must be in [0,1]")
+    if low < 0 or high > 1:
+        return np.clip(rho, 0.0, 1.0)
+    return rho
+
+
 def _solve(ev, rho, penal):
     try:
         compliance = ev.evaluate(ev.xp.asarray(rho, dtype=float), penal)[0]
@@ -169,17 +188,7 @@ def assess_design(
         )
         rho = None
     else:
-        rho = np.asarray(density)
-        if (
-            rho.ndim != 3
-            or not rho.size
-            or rho.dtype.kind not in "biuf"
-            or not np.isfinite(rho).all()
-            or rho.min() < -1e-12
-            or rho.max() > 1 + 1e-12
-        ):
-            raise ValueError("density must be a finite 3-D physical field in [0, 1]")
-        rho = np.clip(rho.astype(float), 0.0, 1.0)
+        rho = _physical_density(density).astype(float, copy=False)
         shape = rho.shape
     ny, nx, nz = shape
     obstacle, size, ndof, force, free, fixed = _boundary(

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .core.optimizer import top3d
-from .core.quality import assess_design, verification_summary
+from .core.quality import _physical_density, assess_design, verification_summary
 from .problem import Problem
 from .utils.export import voxel_to_stl
 
@@ -113,15 +113,7 @@ def _field(problem, design):
         if design._signature() != design._stamp:
             raise ValueError("Result changed. Pass the edited array as an external design")
         design = design.density
-    a = np.asarray(design)
-    if (
-        a.shape != problem.domain.shape
-        or a.dtype.kind not in "biuf"
-        or not np.isfinite(a).all()
-        or np.any((a < 0) | (a > 1))
-    ):
-        raise ValueError("Expected a finite physical density matching the domain, in [0,1]")
-    return a
+    return _physical_density(design, shape=problem.domain.shape)
 
 
 def export_stl(problem, design, path, *, threshold=0.5, smooth=False, preserve_boundaries=False):
