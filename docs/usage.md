@@ -12,7 +12,7 @@ This code performs 3D structural topology optimization using the SIMP (Solid Iso
 
 ## Installation
 
-These examples use the development checkout. For the published 0.5.0 wheel use the [versioned quickstart](quickstart.md).
+These examples use the 0.6.0 checkout. Start with the [quickstart](quickstart.md).
 
 **Install from the repository root**
 
@@ -355,7 +355,7 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
    assert "CuPy" in info["solver"]
    ```
 
-The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
+For a large grid use `--gpu --matrix-free` or `use_gpu=True, matrix_free=True`. See the [CUDA solver comparison](matrix-free.md). The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
 
 ### Experiment Management
 

@@ -21,5 +21,7 @@ and [limitations](limitations.md) before designing a comparison.
 | Save and replay a problem, assess an external design | Nodal forces, pressure, axis restraints, prescribed and excluded regions | [Research API](research.md) |
 | Run benchmark studies | Resolved inputs, histories, density and assessment | [Dataset](../examples/13_benchmarks.py) |
 | Apply conditions on STEP or in-memory CAD | Planar and cylindrical faces on one solid | [Bracket](cad.md) |
+| Reserve space for tools and moving parts | Excluded cells and explicit post-export probes | [Mount and gripper](industrial.md) |
+| Solve large grids or run a batch | One matrix-free solve per device | [GPU options](matrix-free.md) |
 
 See [sample results and geometry checks](gallery.md) for worked examples.

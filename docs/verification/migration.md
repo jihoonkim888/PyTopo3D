@@ -1,6 +1,6 @@
 # Migration notes
 
-## From 0.5.0 to the development checkout
+## From 0.5.0 to 0.6.0
 
 - A free design now needs three consecutive final-stage updates within
   `tolx`. Earlier results, update counts and termination at a tight budget
@@ -26,6 +26,14 @@
 - Grid checks now flag a change in sampled occupancy when the original
   density is available. `topo.evaluate` also checks the closed STL volume. Keep the problem manifest with the output.
   STL alone cannot recover its units or the problem constraints.
+
+- The optional [matrix-free solver](../matrix-free.md) defaults to off.
+  Older settings files omit this field and retain their original backend.
+  Explicit selection requires CUDA. Use the same solver for reanalysis
+  when comparing two runs.
+- On the first use of the new stopping rule or default standard STL
+  treatment, 0.6.0 emits a separate warning for each change. The 0.5.0
+  load preservation notice has retired. The load pads remain enabled.
 
 ## From 0.4.0 to 0.5.0
 

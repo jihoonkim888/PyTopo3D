@@ -1,6 +1,6 @@
 # When to stop a density optimization
 
-The development default is three consecutive updates with `change <= tolx`.
+The 0.6.0 default is three consecutive updates with `change <= tolx`.
 A single small change can be temporary. In the 30 × 10 × 2 Top3d control,
 the first such update was 67. The next update exceeded the tolerance.
 With the new rule, the first qualifying sequence ended at 121. The

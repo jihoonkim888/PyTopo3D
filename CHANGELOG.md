@@ -7,16 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [0.6.0]
 
-- Define, save and reload a physical problem with `import pytopo3d as topo`.
-  Apply area-weighted face forces, inward pressure, directional restraints
-  and material regions on cubic grids. STEP and in-memory CAD are optional.
-- Optimize, compare external fields, check world-frame STL and run the
-  twelve packaged problems. See the [examples](docs/research.md).
-- Reproducible [load, geometry and external FEM studies](docs/verification/research-results.md).
-
-### Changed
+### Breaking changes
 
 - Require three consecutive final-stage updates within `tolx` before
   reporting convergence. Use `convergence_steps=1` or `--convergence-steps 1`
@@ -26,6 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pass `smooth_mesh=True` or `--smooth-stl` to reproduce the previous
   default. Grid checks flag changes in sampled occupancy. The problem
   API also checks enclosed volume. See [migration](docs/verification/migration.md).
+
+### Added
+
+- Define, save and reload a physical problem with `import pytopo3d as topo`.
+  Apply area-weighted face forces, inward pressure, directional restraints
+  and material regions on cubic grids. STEP and in-memory CAD are optional.
+- Optimize, compare external fields, check world-frame STL and run the
+  twelve packaged problems. See the [examples](docs/research.md).
+- Reproducible [load, geometry and external FEM studies](docs/verification/research-results.md).
+- Choose the [matrix-free H8 solver](docs/matrix-free.md) with
+  `use_gpu=True, matrix_free=True` or `--gpu --matrix-free`. Existing
+  CPU and assembled GPU backends remain available.
+- Run [independent problems](examples/15_gpu_batch.py) on visible CUDA devices.
+  Inspect the [mount and gripper](docs/industrial.md) with their saved
+  loads, masks, tool access probes and contact samples.
 
 ## [0.5.0] - 2026-12-17
 

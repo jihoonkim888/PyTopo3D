@@ -1,21 +1,20 @@
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytopo3d"
-version = "0.6.0.dev0"
+version = "0.6.0"
 description = "3D SIMP Topology Optimization Framework for Python"
 readme = "README.md"
 authors = [
     {name = "Jihoon Kim", email = "jihoon.kim@kaist.ac.kr"},
     {name = "Namwoo Kang", email = "nwkang@kaist.ac.kr"},
 ]
-license = {text = "MIT"}
+license = "MIT"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",

@@ -4,7 +4,7 @@ Guidance for AI coding agents (and human contributors) working in this repositor
 
 Read [memory/MEMORY.md](memory/MEMORY.md) for the current verification record and document index.
 
-Use `import pytopo3d as topo` for examples. For the development API, read [research workflows](docs/research.md) and [STEP conditions](docs/cad.md).
+Use `import pytopo3d as topo` for examples. For the problem API, read [research workflows](docs/research.md) and [STEP conditions](docs/cad.md).
 For a user problem, start with [capabilities](docs/capabilities.md),
 [limits](docs/limitations.md) and the [Python API](docs/python-api.md).
 The [plain-text index](llms.txt) links to runnable examples. Check the
@@ -48,6 +48,10 @@ python -c "import pytopo3d as topo"
 Key parameters: `nelx/nely/nelz` (element counts), `volfrac` (volume fraction), `penal` (SIMP penalization), `rmin` (filter radius). See [the usage guide](docs/usage.md) for CLI options.
 
 > **STL design spaces override the grid.** If you load the design space from an STL (`--design-space-stl`), the resolution comes from the STL's voxelization (mesh size / pitch) and your `--nelx/--nely/--nelz` are **ignored** (a warning is logged). The adopted shape follows the internal `(nely, nelx, nelz)` order — see **Axis / array layout** below.
+
+For large grids, read [matrix-free CUDA](docs/matrix-free.md) and the
+[industrial inputs](docs/industrial.md). Keep the single-solve GPU option
+separate from running different problems on independent devices.
 
 ## Tests
 

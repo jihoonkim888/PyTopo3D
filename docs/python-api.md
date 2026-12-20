@@ -1,6 +1,6 @@
-# Python API for the development checkout
+# Python API for 0.6.0
 
-Install with `python -m pip install .` from the repository root. For the problem-based API, see [research workflows](research.md). The [released quickstart](quickstart.md) uses version 0.5.0. The following sections cover the array interface.
+Install with `python -m pip install .` from the repository root. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
 
 Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
 
@@ -8,7 +8,7 @@ Start with the [working cantilever](quickstart.md). The array solve function is 
 topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
       obstacle_mask=None, force_field=None, support_mask=None,
       tolx=0.01, maxloop=2000, save_history=False, history_frequency=10,
-      use_gpu=False, *, return_info=False, convergence_steps=3, solid_mask=None,
+      use_gpu=False, *, return_info=False, matrix_free=False, convergence_steps=3, solid_mask=None,
       preserve_loads=None, preserve_supports=False,
       projection=False, projection_beta=16.0, beta_continuation=True,
       penal_continuation=False, continuation_interval=50,
@@ -38,6 +38,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
 | use_gpu | Request CuPy. Check the reported solver. The returned density is a NumPy array on both paths. |
+| matrix_free | Select [matrix-free H8 and multigrid](matrix-free.md). Requires `use_gpu=True` and CuPy. Default False. |
 
 ## Interpret the result
 

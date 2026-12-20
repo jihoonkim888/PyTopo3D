@@ -1,8 +1,14 @@
 # Define, solve and check a problem
 
-Use this development checkout with `python -m pip install .` from the
-repository root. The [0.5.0 wheel](quickstart.md) uses the older array
-API. The [migration guide](verification/migration.md) covers STL defaults.
+Install this 0.6.0 checkout with `python -m pip install .` from the
+repository root. The [migration guide](verification/migration.md) covers
+stopping and STL defaults. See the [quickstart](quickstart.md) for the
+array API.
+
+For large cases, pass `use_gpu=True, matrix_free=True` to
+`OptimizationSettings` and to each call to `evaluate` or `compare`.
+These evaluation calls default to CPU even for GPU-generated results.
+See [CUDA measurements](matrix-free.md) and the [industrial examples](industrial.md).
 
 ## Define one physical problem
 

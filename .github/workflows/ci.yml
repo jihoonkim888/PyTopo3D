@@ -56,8 +56,13 @@ jobs:
           cd "$RUNNER_TEMP"
           python - <<'PY'
           import pytopo3d as topo
+          assert len(topo.benchmarks()) == 12
           for name in topo.benchmarks():
               topo.benchmark(name)[0].validate()
+          problem, settings = topo.benchmark("mbb")
+          result = topo.optimize(problem, settings)
+          assert result.info["stop_reason"] == "converged"
+          assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
           rho, info = topo.top3d(4, 3, 2, .45, 3., 1.6, .5, maxloop=3, tolx=0., return_info=True)
           assert rho.shape == (3, 4, 2)
           assert info["stop_reason"] == "maxloop"

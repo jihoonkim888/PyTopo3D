@@ -1,8 +1,38 @@
 # Numerical review and measured results
 
+For 0.6.0 see the [GPU measurements and independent checks](../matrix-free.md)
+and [mount and gripper records](../industrial.md#recorded-results).
 See the [current stopping checks](stopping.md) for the paired Top3d
 comparisons, STEP bracket and all twelve packaged benchmarks.
 See the [development study](research-results.md) for CAD load transfer, independent FEM and the difference between grid checks and closed STL volume.
+
+## Local 0.6.0 checks
+
+The current Top3d controls passed with the three-update rule. In both
+grids zero cells exceeded the absolute density difference limit of 0.05.
+At a binary cutoff of 0.5, the 30 × 10 × 2 and 12 × 6 × 8 cases differed
+from the reference in zero and two cells respectively. Repeating the
+historical one-update control reproduced the 72/600 discrepancy. The
+reference OC control reproduced both binary fields. See [stopping](stopping.md)
+for the individual margins and the limits of this test.
+
+The [independent H8 study](independent-fem.md) reproduced the four
+scikit-fem controls to a maximum relative compliance difference below
+8e-14 with both SciPy and PyPardiso. In the slot example, changing the
+surface reduced the volume from 480 to 432 mm³ despite identical cell
+centre samples. Reanalysis of that surface on two tetrahedral meshes
+gave 0.529992 and 0.687617 N mm. A grid check alone cannot certify a mesh.
+
+The full CPU suites passed under Python 3.10, 3.11 and 3.12. The
+historical wheel control requires a SciPy-only environment. Invoking it
+with PyPardiso failed its solver assertion, as expected from the fixture.
+The separate PyPardiso suite skipped those two controls. The 3.12
+environment with CAD and external FEM dependencies passed 375 tests.
+The CUDA suite passed 34 tests on one GPU. All seven notebooks ran with
+local package imports in place of remote installation. The two-device
+transport and concurrency probes are outside these counts.
+
+## Earlier versions
 
 For PyTopo3D 0.5.0 see the [nine-case comparison and controls](output-quality.md#automatic-load-preservation)
 and the [change to load preservation](migration.md). The study reports

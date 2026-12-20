@@ -3,6 +3,9 @@
 - **One load case.** Adding forces combines them in one right-hand side.
   Independent load cases, worst-case objectives and stress constraints
   are outside the solver. Choose a different formulation for those tasks.
+- **One GPU per solve.** The [batch example](../examples/15_gpu_batch.py)
+  runs independent cases. Each grid, multigrid hierarchy and work space
+  must fit on its own device.
 - **One objective.** The design minimizes compliance under a bound on
   material volume. It cannot minimize mass under a stiffness constraint,
   impose buckling limits or certify strength.
@@ -23,7 +26,8 @@
 - **Reproduction.** The [published Top3d comparison](verification/top3d.md)
   found that 12% of cells in one final design differed in density by more
   than 0.05. The limit was 2% of cells. The
-  objective and both derivatives agreed at identical states. Do not assume
+  objective and both derivatives agreed at identical states. Both controls
+  passed under the [three-update rule](verification/stopping.md). Do not assume
   the same final topology across solvers, versions or update rules.
 - **Geometry.** Density thresholds and smoothing can change topology.
   STL has no unit metadata. The research API retains the origin and pitch
