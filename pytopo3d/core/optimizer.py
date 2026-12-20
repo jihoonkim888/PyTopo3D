@@ -6,7 +6,7 @@ from numbers import Integral, Real
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
-from pytopo3d.utils.release_notice import warn_050_once
+from pytopo3d.utils.release_notice import warn_060_once
 import scipy.sparse as sp
 
 
@@ -123,7 +123,7 @@ def _boundary(
 
 def _evaluator(
     shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
-    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0,
+    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0, matrix_free=False,
 ):
     for name, value in (
         ("young_modulus", young_modulus), ("poisson_ratio", poisson_ratio), ("pitch", pitch)
@@ -138,6 +138,21 @@ def _evaluator(
     if not np.isfinite(scale) or scale * 1e-9 < np.finfo(float).tiny:
         raise ValueError("Rescale young_modulus or pitch for float64 stiffness")
     nely, nelx, nelz = shape
+    if not isinstance(matrix_free, bool):
+        raise ValueError("matrix_free must be boolean")
+    if matrix_free:
+        if not use_gpu:
+            raise ValueError("matrix_free requires use_gpu=True")
+        if not HAS_CUPY:
+            raise RuntimeError("matrix_free requires CuPy and a CUDA device")
+        from ._matrix_free import MatrixFreeEvaluator
+
+        name = "CuPy CG + Galerkin multigrid (GPU), matrix-free H8, FFT cone"
+        logger.info("Linear solver: %s", name)
+        return MatrixFreeEvaluator(
+            shape, rmin, obstacle_mask, solid_mask, ndof, F, free, scale, float(poisson_ratio)
+        ), name
+
     gpu = HAS_CUPY and use_gpu
     if use_gpu and not gpu:
         logger.warning("GPU requested but CuPy is unavailable, falling back to CPU")
@@ -200,6 +215,7 @@ def top3d(
     use_gpu: bool = False,
     *,
     return_info: bool = False,
+    matrix_free: bool = False,
     convergence_steps: int = 3,
     solid_mask: Optional[np.ndarray] = None,
     preserve_loads: bool | None = None,
@@ -234,6 +250,8 @@ def top3d(
     Explicit nodal_forces and fixed_dofs have shape (nely+1, nelx+1, nelz+1, 3)
     with x,y,z components. Specify pads for these via solid_mask. pitch is the
     physical edge length in units consistent with forces and Young's modulus.
+    Set use_gpu=True and matrix_free=True for the full-grid H8 CUDA solver.
+    This explicit option fails if CuPy is unavailable.
     rmin is still measured in cells. callback receives a snapshot dict at every
     state including the initial and returned states. Callback exceptions
     propagate without conversion to a numerical OptimizationError.
@@ -273,8 +291,8 @@ def top3d(
         nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask,
         nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
-    if preserve_loads is True:
-        warn_050_once()
+    if convergence_steps == 3:
+        warn_060_once("stopping")
     solid_mask = resolve_solid_mask(
         shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
         obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,
@@ -291,7 +309,7 @@ def top3d(
         solid_mask = None
     ev, solver_name = _evaluator(
         shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
-        young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch,
+        young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch, matrix_free=matrix_free,
     )
     interfaces = _interfaces(shape, free, fixed, F, nodal_support=fixed_dofs is not None)
     capacity = None
@@ -362,7 +380,7 @@ def _iterate(
     *,
     convergence_steps=3,
 ):
-    """Run OC with an assembled evaluator, including the MBB verification fixture."""
+    """Run OC with a compliance evaluator, including the MBB verification fixture."""
     shape = ev.shape
     count = int(np.count_nonzero(solid_mask)) if solid_mask is not None else 0
     target = volfrac * design_nele

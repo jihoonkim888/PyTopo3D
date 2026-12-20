@@ -1,19 +1,22 @@
-"""Transition notice for 0.5.0. Retire in the following release."""
+"""Transition notices for 0.6.0. Retire in the following release."""
 
 import warnings
 
-_warned = False
+_warned = set()
 
 
-def warn_050_once():
-    global _warned
-    if not _warned:
-        warnings.warn(
-            "PyTopo3D 0.5.0 reserves loaded cells within the volume budget by default. "
-            "Designs may change. Use preserve_loads=False or --no-preserve-loads "
-            "for the previous design space. See "
-            "https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/verification/migration.md",
-            UserWarning,
-            stacklevel=3,
-        )
-        _warned = True
+def warn_060_once(feature):
+    if feature in _warned:
+        return
+    changes = {
+        "stopping": (
+            "requires three consecutive small updates by default. "
+            "Use convergence_steps=1 or --convergence-steps 1 for the previous stopping rule."
+        ),
+        "export": (
+            "exports standard STL without smoothing by default. "
+            "Use smooth_mesh=True or --smooth-stl for the previous surface treatment."
+        ),
+    }
+    warnings.warn(f"PyTopo3D 0.6.0 {changes[feature]}", UserWarning, stacklevel=3)
+    _warned.add(feature)

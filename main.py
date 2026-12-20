@@ -155,7 +155,7 @@ def main():
             animation_frequency=getattr(args, "animation_frequency", 10),
             logger=logger,
             combined_obstacle_mask=combined_obstacle_mask,
-            use_gpu=args.gpu,
+            use_gpu=args.gpu, matrix_free=args.matrix_free,
             return_info=True,
             solid_mask=solid_mask,
             preserve_loads=args.preserve_loads,
@@ -265,7 +265,7 @@ def main():
         if args.assess_quality or args.verify:
             quality = assess_design(
                 xPhys, volfrac=args.volfrac, penal=history["penal"], threshold=args.stl_level,
-                **boundary, stl_path=stl_path, use_gpu=args.gpu,
+                **boundary, stl_path=stl_path, use_gpu=args.gpu, matrix_free=args.matrix_free,
             )
             metrics["quality"] = quality
             metrics["verification"] = verification_summary(

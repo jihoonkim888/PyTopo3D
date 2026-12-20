@@ -10,6 +10,8 @@ from scipy import ndimage
 from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
+from .release_notice import warn_060_once
+
 
 def _free_cells(rho, obstacle_mask, solid_mask, padding):
     """Match the physical masks before switching from array to STL axis order."""
@@ -109,6 +111,8 @@ def voxel_to_stl(
     if not isinstance(preserve_boundaries, bool):
         raise TypeError("preserve_boundaries must be boolean")
     if smooth_mesh is None:
+        if not preserve_boundaries:
+            warn_060_once("export")
         smooth_mesh = False
     if preserve_boundaries:
         if (isinstance(projection_beta, bool) or not isinstance(projection_beta, Real)

@@ -97,6 +97,11 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Enable GPU acceleration when available (requires CuPy)",
     )
 
+    performance_group.add_argument(
+        "--matrix-free", action="store_true",
+        help="Use matrix-free H8 and multigrid (requires --gpu and CuPy)",
+    )
+
     # Output parameters
     output_group = parser.add_argument_group("Output parameters")
     output_group.add_argument(
@@ -219,6 +224,8 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     )
 
     parsed = parser.parse_args(args)
+    if parsed.matrix_free and not parsed.gpu:
+        parser.error("--matrix-free requires --gpu")
     if parsed.convergence_steps < 1:
         parser.error("--convergence-steps must be positive")
     if (not parsed.output.endswith(".npy") or os.path.basename(parsed.output) != parsed.output
@@ -240,6 +247,9 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         if parsed.stl_level != 0.5 or parsed.smooth_stl:
             parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
     if parsed.smooth_stl is None:
+        if parsed.export_stl and not parsed.preserve_boundaries:
+            from pytopo3d.utils.release_notice import warn_060_once
+            warn_060_once("export")
         parsed.smooth_stl = False
     return parsed
 

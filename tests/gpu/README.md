@@ -6,9 +6,10 @@ runners). They have to be run by hand on a GPU box.
 
 `test_cpu_gpu_parity.py` runs four fixed-budget comparisons, a one-step masked
 gradient check, an obstacle problem through convergence and an OC update
-with sensitivities that differ by 100 orders of magnitude. Both paths share
-the filter builder, so keep the independent
-distance checks in `tests/test_filter.py` even if parity passes.
+with sensitivities that differ by 100 orders of magnitude. Run both assembled and matrix-free cases. The latter also checks the
+FFT filter against direct distances, directional restraints, coarse
+operators on odd grids, high Poisson ratios and rejection of a false
+solver success. See [measurements](../../docs/matrix-free.md).
 
 ## Running locally on a GPU machine
 
@@ -16,7 +17,7 @@ distance checks in `tests/test_filter.py` even if parity passes.
 python -m venv .venv-gpu && source .venv-gpu/bin/activate
 # The [ctk] extra installs the CUDA toolkit (libs + headers) as wheels, so CuPy
 # works without a system CUDA install. Match the wheel to your CUDA major version.
-pip install numpy scipy matplotlib pytest "cupy-cuda12x[ctk]"
+pip install ".[gpu]" pytest
 PYTHONPATH=. pytest tests/gpu -v
 ```
 

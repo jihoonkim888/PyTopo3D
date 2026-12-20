@@ -133,6 +133,7 @@ def assess_design(
     solid_mask=None,
     stl_path=None,
     use_gpu=False,
+    matrix_free=False,
     nodal_forces=None,
     fixed_dofs=None,
     young_modulus=1.0,
@@ -200,6 +201,7 @@ def assess_design(
             ev, report["solver"] = _evaluator(
                 shape, 1.0, obstacle, None, ndof, force, free, use_gpu,
                 young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch,
+                matrix_free=matrix_free,
             )
         return _solve(ev, field, penal)
 

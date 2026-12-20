@@ -29,7 +29,7 @@ if [ ! -x "$VENV/bin/python" ]; then
     echo "creating venv at $VENV"
     python3 -m venv "$VENV"
     "$VENV/bin/pip" install --upgrade pip wheel
-    "$VENV/bin/pip" install numpy scipy matplotlib pytest "cupy-cuda12x[ctk]"
+    "$VENV/bin/pip" install ".[gpu]" pytest
 fi
 
 echo "--- GPU visible to the job ---"

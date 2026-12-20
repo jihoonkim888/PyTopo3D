@@ -8,7 +8,35 @@ import scipy.sparse as sp
 from pytopo3d.core.compliance import element_compliance
 
 
-class ComplianceEvaluator:
+class DensityEvaluator:
+    """Common SIMP objective and filter adjoint for both stiffness operators."""
+
+    def _adjoint(self, field):
+        """Pull a physical derivative back through M D^-1 H M."""
+        field[self.obstacle_mask] = 0.0
+        gradient = (self.H.T @ (field.ravel(order="F") / self.Hs)).reshape(self.shape, order="F")
+        gradient[self.obstacle_mask] = 0.0
+        return gradient
+
+    def evaluate(self, xPhys, penal: float, projection_derivative=None):
+        """Return compliance and derivatives with respect to the design variables."""
+        xp = self.xp
+        delta = self.E0 - self.Emin
+        modulus = self.Emin + delta * xPhys**penal
+        energy = self._energy(modulus)
+        c = float((modulus * energy).sum())
+        if not np.isfinite(c) or c <= 0:
+            raise RuntimeError(f"Invalid compliance: {c}. Check boundary conditions and rescale extreme loads.")
+        dc = -penal * delta * xPhys ** (penal - 1) * energy
+        if projection_derivative is None:
+            dv = xp.ones_like(xPhys)
+        else:
+            dc *= projection_derivative
+            dv = projection_derivative.copy()
+        return c, self._adjoint(dc), self._adjoint(dv)
+
+
+class ComplianceEvaluator(DensityEvaluator):
     """Assemble, solve, and return ``(c, dc, dv)`` on the selected array backend.
 
     Static problem data (element stiffness, the CSR scatter map and its preallocated
@@ -52,18 +80,8 @@ class ComplianceEvaluator:
         self.E0 = E0
         self.Emin = Emin
 
-    def _adjoint(self, field):
-        """Pull a physical derivative back through M D^-1 H M."""
-        field[self.obstacle_mask] = 0.0
-        gradient = (self.H.T @ (field.ravel(order="F") / self.Hs)).reshape(self.shape, order="F")
-        gradient[self.obstacle_mask] = 0.0
-        return gradient
-
-    def evaluate(self, xPhys, penal: float, projection_derivative=None):
-        """Return compliance and derivatives with respect to the design variables."""
+    def _energy(self, modulus):
         xp = self.xp
-        delta = self.E0 - self.Emin
-        modulus = self.Emin + delta * xPhys**penal
         values = xp.kron(modulus.ravel(order="F"), self.KE.ravel())
         self.K.data.fill(0)
         xp.add.at(self.K.data, self.dup2uniq, values)
@@ -85,13 +103,4 @@ class ComplianceEvaluator:
         u = xp.zeros(self.ndof)
         u[free] = uf
         energy = element_compliance(u, self.edofMat, self.KE).reshape(self.shape, order="F")
-        c = float((modulus * energy).sum())
-        if not np.isfinite(c) or c <= 0:
-            raise RuntimeError(f"Invalid compliance: {c}. Check boundary conditions and rescale extreme loads.")
-        dc = -penal * delta * xPhys ** (penal - 1) * energy
-        if projection_derivative is None:
-            dv = xp.ones_like(xPhys)
-        else:
-            dc *= projection_derivative
-            dv = projection_derivative.copy()
-        return c, self._adjoint(dc), self._adjoint(dv)
+        return energy

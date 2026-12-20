@@ -85,7 +85,8 @@ def apply_filter(
         or isinstance(Hs, cp.ndarray)
     )
     if gpu:
-        matrix = H if isinstance(H, cusp.csr_matrix) else cusp.csr_matrix(H)
+        # A matrix-free convolution implements @ directly on the device.
+        matrix = cusp.csr_matrix(H) if sp.issparse(H) or isinstance(H, np.ndarray) else H
         result = (matrix @ cp.asarray(x).ravel(order="F")) / cp.asarray(Hs)
         if not use_gpu and not isinstance(x, cp.ndarray):
             result = cp.asnumpy(result)

@@ -15,7 +15,8 @@ except cp.cuda.runtime.CUDARuntimeError:
     pytest.skip("CUDA runtime unavailable", allow_module_level=True)
 
 
-def test_directional_supports_and_material():
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_directional_supports_and_material(matrix_free):
     opts = dict(**bar(), young_modulus=71000.0, poisson_ratio=0.22, pitch=0.25)
     opts["nodal_forces"][1, -1, 1] += [60.0, -120.0, -45.0]
     states = []
@@ -31,14 +32,14 @@ def test_directional_supports_and_material():
             0.5,
             maxloop=3,
             tolx=0.0,
-            use_gpu=gpu,
+            use_gpu=gpu, matrix_free=matrix_free and gpu,
             return_info=True,
             callback=history.append,
             **opts,
         )
         assert ("CuPy" in info["solver"]) == gpu
         assert all(isinstance(s["density"], np.ndarray) for s in history)
-        q = assess_design(rho, volfrac=0.75, use_gpu=gpu, **opts)
+        q = assess_design(rho, volfrac=0.75, use_gpu=gpu, matrix_free=matrix_free and gpu, **opts)
         assert q["physical"]["compliance"] == pytest.approx(info["compliance"], rel=1e-4)
         states.append(history)
 

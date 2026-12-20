@@ -32,6 +32,7 @@ def replay(folder):
         penal=report["penal"],
         threshold=report["threshold"],
         use_gpu=gpu,
+        matrix_free="matrix-free" in report["solver"],
         stl_path=path,
     )
     if new["solver"] != report["solver"]:

@@ -30,6 +30,7 @@ class OptimizationSettings:
     save_history: bool = False
     history_frequency: int = 10
     convergence_steps: int = 3
+    matrix_free: bool = False
 
     @classmethod
     def load(cls, path):
@@ -163,7 +164,7 @@ def _check_mesh_volume(problem, report):
         report["flags"].append("stl.mesh_volume")
 
 
-def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_gpu=False):
+def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_gpu=False, matrix_free=False):
     """Assess a Result, an external physical density, or a world-frame STL.
 
     No filter or projection is applied. When only an STL is available, report
@@ -183,7 +184,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
                 threshold=threshold,
                 stl_path=design,
                 stl_origin=d.origin,
-                use_gpu=use_gpu,
+                use_gpu=use_gpu, matrix_free=matrix_free,
                 **_physics(problem),
             )
         )
@@ -213,7 +214,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
             stl_path=stl_path,
             stl_origin=d.origin,
             penal=power if penal is None else penal,
-            use_gpu=use_gpu,
+            use_gpu=use_gpu, matrix_free=matrix_free,
             **_physics(problem),
         )
     )
@@ -229,7 +230,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
     return output
 
 
-def compare(problem, designs, *, threshold=0.5, penal=None, use_gpu=False):
+def compare(problem, designs, *, threshold=0.5, penal=None, use_gpu=False, matrix_free=False):
     """Evaluate without ranking, filtering failures or changing candidate densities."""
     if penal is None:
         powers = {d.info["penal"] for d in designs.values() if isinstance(d, Result)}
@@ -237,7 +238,7 @@ def compare(problem, designs, *, threshold=0.5, penal=None, use_gpu=False):
             raise ValueError("Different SIMP exponents. Compare density arrays at a common penal")
         penal = next(iter(powers), 3.0)
     return {
-        name: evaluate(problem, design, threshold=threshold, penal=penal, use_gpu=use_gpu)
+        name: evaluate(problem, design, threshold=threshold, penal=penal, use_gpu=use_gpu, matrix_free=matrix_free)
         for name, design in designs.items()
     }
 

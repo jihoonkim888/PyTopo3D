@@ -57,6 +57,9 @@ class DensityMap:
 
     def __call__(self, x, beta):
         field = apply_filter(self.H, x, self.Hs, x.shape, use_gpu=self.xp is not np)
+        # FFT roundoff near zero would make fractional SIMP powers invalid.
+        if getattr(self.H, "uses_fft", False):
+            field = self.xp.clip(field, 0.0, 1.0)
         rho, derivative = project(field, beta, self.xp)
         rho[self.excluded] = 0.0
         if self.solid is not None:
