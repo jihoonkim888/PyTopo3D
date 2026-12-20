@@ -1,8 +1,8 @@
 """A small 3D cantilever. Run after installing pytopo3d with pip."""
 
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
-rho, info = top3d(
+rho, info = topo.top3d(
     nelx=12,
     nely=4,
     nelz=6,

@@ -4,6 +4,8 @@ Use a small CPU problem first. PyTopo3D minimizes compliance under an upper
 volume bound. It returns a density field. Set the supports and loads to
 match your problem before treating the result as a design.
 
+This lesson uses the released submodules. See the [development example](research.md) for the shorter problem-based API.
+
 ## Install
 
 Use Python 3.10 to 3.12 for the tested CPU path. The release used here is
@@ -23,9 +25,10 @@ the repository root can select the source tree over an installed wheel.
 
 ```python
 import numpy as np
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
+import pytopo3d.core.optimizer
 
-rho, info = top3d(
+rho, info = topo.core.optimizer.top3d(
     nelx=12, nely=4, nelz=6,
     volfrac=0.40, penal=3.0, rmin=1.5, disp_thres=0.5,
     return_info=True,
@@ -49,9 +52,9 @@ Continue in the same Python session. The mesh uses x, y, z coordinates.
 The array uses y, x, z. The exporter performs the conversion.
 
 ```python
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d.utils.export
 
-mesh = voxel_to_stl(rho, level=0.5, smooth_mesh=False)
+mesh = topo.utils.export.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 print(mesh.bounds, mesh.is_watertight)
 ```
 

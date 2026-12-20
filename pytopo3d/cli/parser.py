@@ -126,7 +126,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         "--smooth-stl",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Apply smoothing to the exported STL (default: on unless preserving boundaries)",
+        help="Apply smoothing to the exported STL (default: off, may alter interfaces)",
     )
     output_group.add_argument(
         "--smooth-iterations",
@@ -240,7 +240,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         if parsed.stl_level != 0.5 or parsed.smooth_stl:
             parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
     if parsed.smooth_stl is None:
-        parsed.smooth_stl = not parsed.preserve_boundaries
+        parsed.smooth_stl = False
     return parsed
 
 

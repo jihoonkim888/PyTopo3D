@@ -81,7 +81,7 @@ def voxel_to_stl(
     fix_mesh : bool, optional
         Whether to apply mesh repair operations (default: True)
     smooth_mesh : bool, optional
-        Apply Laplacian smoothing (default True, disabled for preserve_boundaries).
+        Apply Laplacian smoothing (default False, incompatible with preserve_boundaries).
     smooth_iterations : int, optional
         Number of iterations for mesh smoothing (default: 5)
     upscale_factor : Optional[int], optional
@@ -109,7 +109,7 @@ def voxel_to_stl(
     if not isinstance(preserve_boundaries, bool):
         raise TypeError("preserve_boundaries must be boolean")
     if smooth_mesh is None:
-        smooth_mesh = not preserve_boundaries
+        smooth_mesh = False
     if preserve_boundaries:
         if (isinstance(projection_beta, bool) or not isinstance(projection_beta, Real)
                 or not 1 <= projection_beta <= 16):

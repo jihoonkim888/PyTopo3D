@@ -10,9 +10,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.utils.export import voxel_to_stl
-from pytopo3d.utils.import_design_space import stl_to_design_space
+import pytopo3d as topo
 
 
 def blank():
@@ -22,7 +20,7 @@ def blank():
     section |= np.hypot(x - 50, z - 18) <= 10
     for cx, cz, radius in [(7, 7, 3), (7, 29, 3), (50, 18, 4)]:
         section &= np.hypot(x - cx, z - cz) >= radius
-    return voxel_to_stl(np.repeat(section[None], 12, axis=0), smooth_mesh=False)
+    return topo.voxel_to_stl(np.repeat(section[None], 12, axis=0), smooth_mesh=False)
 
 
 def boundary_conditions(inside):
@@ -46,10 +44,10 @@ def run(folder, gpu):
     folder.mkdir(parents=True, exist_ok=False)
     path = folder / "stock.stl"
     blank().export(str(path))
-    inside = stl_to_design_space(str(path), pitch=1)
+    inside = topo.stl_to_design_space(str(path), pitch=1)
     fixed, force = boundary_conditions(inside)
     ny, nx, nz = inside.shape
-    rho, info = top3d(
+    rho, info = topo.top3d(
         nx,
         ny,
         nz,
@@ -78,7 +76,7 @@ def run(folder, gpu):
             for k in ("density_history", "iteration_history", "compliance_history")
         },
     )
-    mesh = voxel_to_stl(rho, smooth_mesh=False)
+    mesh = topo.voxel_to_stl(rho, smooth_mesh=False)
     mesh.export(str(folder / "bracket.stl"))
     print(info, "Watertight:", mesh.is_watertight)
     (folder / "summary.json").write_text(

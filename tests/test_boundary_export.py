@@ -104,9 +104,10 @@ def test_legacy_smoothing_and_exact_midpoint():
     rho = np.full((3, 5, 2), 0.8)
     rho[:, 1, :] = 0.5
     expected = voxel_to_stl(rho, smooth_mesh=True)
-    np.testing.assert_array_equal(voxel_to_stl(rho).vertices, expected.vertices)
+    assert not np.array_equal(voxel_to_stl(rho).vertices, expected.vertices)
     actual = voxel_to_stl(rho, preserve_boundaries=True, projection_beta=16)
     raw = voxel_to_stl(rho, smooth_mesh=False)
+    np.testing.assert_array_equal(voxel_to_stl(rho).vertices, raw.vertices)
     np.testing.assert_array_equal(actual.vertices, raw.vertices)
 
 

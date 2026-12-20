@@ -1,6 +1,6 @@
 # Interactive Python lessons
 
-Each notebook installs PyTopo3D 0.5.0 and runs independently. Start a fresh
+Each of the six hosted notebooks installs PyTopo3D 0.5.0 and runs independently. Start a fresh
 kernel for each lesson. The first five support CPU execution. The last
 requires a compatible NVIDIA GPU and CUDA 12. The GPU lesson raises an
 error if the requested backend is unavailable.
@@ -17,3 +17,7 @@ error if the requested backend is unavailable.
 Use the files pane to download the STL and NumPy output before closing a
 hosted runtime. For private geometry use a local notebook environment.
 The STL lesson generates a test part when no filename is provided.
+
+## Development checkout
+
+[Check a delivered design](07_check_design.ipynb) uses the problem API. Install this checkout in the local kernel. The six hosted lessons above stay pinned to the 0.5.0 release.

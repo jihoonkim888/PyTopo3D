@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from numbers import Integral, Real
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
 from pytopo3d.utils.release_notice import warn_050_once
 import scipy.sparse as sp
 
 
-from pytopo3d.core.connectivity import _connectivity, _interfaces
+from pytopo3d.core.connectivity import _connectivity, _interfaces, restrains_rigid_motion
 from pytopo3d.core.evaluator import ComplianceEvaluator
 from pytopo3d.core.physical import DensityMap, initial_value, stages
 from pytopo3d.core.preservation import resolve_solid_mask
@@ -47,7 +47,10 @@ class OptimizationError(RuntimeError):
         self.history = dict(history, stop_reason="failed", iterations=step)
 
 
-def _boundary(nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask):
+def _boundary(
+    nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask,
+    *, nodal_forces=None, fixed_dofs=None,
+):
     shape = (nely, nelx, nelz)
     for name, mask in (
         ("obstacle_mask", obstacle_mask),
@@ -69,8 +72,31 @@ def _boundary(nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_
             raise ValueError("force_field must contain finite real forces")
 
     ndof = 3 * (nelx + 1) * (nely + 1) * (nelz + 1)
-    F = build_force_vector(nelx, nely, nelz, ndof, force_field)
-    free, fixed = build_supports(nelx, nely, nelz, ndof, support_mask)
+    nodal_shape = (nely + 1, nelx + 1, nelz + 1, 3)
+    # Nodes run y first, then x, then z. DOFs at each node are contiguous x,y,z.
+    if nodal_forces is None:
+        F = build_force_vector(nelx, nely, nelz, ndof, force_field)
+    else:
+        if force_field is not None:
+            raise ValueError("Use either nodal_forces or force_field")
+        forces = np.asarray(nodal_forces)
+        if forces.shape != nodal_shape or forces.dtype.kind not in "fiu":
+            raise ValueError(f"nodal_forces must be a real array of shape {nodal_shape}")
+        F = forces.transpose(2, 1, 0, 3).astype(float, order="C").ravel()
+        if not np.isfinite(F).all():
+            raise ValueError("nodal_forces must contain finite forces")
+    if fixed_dofs is None:
+        free, fixed = build_supports(nelx, nely, nelz, ndof, support_mask)
+    else:
+        if support_mask is not None:
+            raise ValueError("Use either fixed_dofs or support_mask")
+        fixed_dofs = np.asarray(fixed_dofs)
+        if fixed_dofs.shape != nodal_shape or fixed_dofs.dtype != bool:
+            raise ValueError(f"fixed_dofs must be a boolean array of shape {nodal_shape}")
+        if not restrains_rigid_motion(np.argwhere(fixed_dofs)):
+            raise ValueError("fixed_dofs must restrain all six rigid motions")
+        constrained = fixed_dofs.transpose(2, 1, 0, 3).ravel()
+        free, fixed = np.flatnonzero(~constrained), np.flatnonzero(constrained)
     if not free.size or not np.any(F[free]):
         raise ValueError("At least one free degree of freedom must have a nonzero load")
 
@@ -80,6 +106,8 @@ def _boundary(nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_
         available = incident_nodes(~obstacle_mask).ravel(order="F")
         if not available[fixed // 3].any():
             raise ValueError("No fixed node touches the designable region")
+        if fixed_dofs is not None and not available[fixed // 3].all():
+            raise ValueError("Every explicit fixed node must touch the designable region")
         if not available[np.flatnonzero(F) // 3].all():
             raise ValueError("Every loaded node must touch the designable region")
 
@@ -93,7 +121,22 @@ def _boundary(nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_
     return obstacle_mask, design_nele, ndof, F, free, fixed
 
 
-def _evaluator(shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu):
+def _evaluator(
+    shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
+    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0,
+):
+    for name, value in (
+        ("young_modulus", young_modulus), ("poisson_ratio", poisson_ratio), ("pitch", pitch)
+    ):
+        if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
+            raise ValueError(f"{name} must be a finite real number")
+    if not -1 < poisson_ratio < 0.5 or young_modulus <= 0 or pitch <= 0:
+        raise ValueError("Require -1 < poisson_ratio < 0.5 and positive young_modulus and pitch")
+    # On a cubic mesh B^T D B scales as pitch^-2 and det(J) as pitch^3.
+    # Carry that net factor in both SIMP coefficients, including the floor.
+    scale = float(young_modulus) * float(pitch)
+    if not np.isfinite(scale) or scale * 1e-9 < np.finfo(float).tiny:
+        raise ValueError("Rescale young_modulus or pitch for float64 stiffness")
     nely, nelx, nelz = shape
     gpu = HAS_CUPY and use_gpu
     if use_gpu and not gpu:
@@ -119,7 +162,9 @@ def _evaluator(shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu):
     if solid_mask is not None:
         mask = mask | xp.asarray(solid_mask)
     ev = ComplianceEvaluator(
-        KE=xp.asarray(lk_H8(0.3)),
+        KE=xp.asarray(lk_H8(float(poisson_ratio))),
+        E0=scale,
+        Emin=scale * 1e-9,
         dup2uniq=xp.asarray(scatter),
         K=K,
         freedofs0=xp.asarray(free),
@@ -157,13 +202,19 @@ def top3d(
     return_info: bool = False,
     convergence_steps: int = 3,
     solid_mask: Optional[np.ndarray] = None,
-    preserve_loads: bool = True,
+    preserve_loads: bool | None = None,
     preserve_supports: bool = False,
     projection: bool = False,
     projection_beta: float = 16.0,
     beta_continuation: bool = True,
     penal_continuation: bool = False,
     continuation_interval: int = 50,
+    nodal_forces: Optional[np.ndarray] = None,
+    fixed_dofs: Optional[np.ndarray] = None,
+    young_modulus: float = 1.0,
+    poisson_ratio: float = 0.3,
+    pitch: float = 1.0,
+    callback: Optional[Callable[[dict], None]] = None,
 ) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """Solve a single load case, returning physical density indexed [y, x, z].
 
@@ -176,11 +227,16 @@ def top3d(
     fixed_design means the prescribed material exhausts the budget, so a
     zero-update solution has stable_steps=0 even when converged. Only
     save_history retains density snapshots. solid_mask reserves material within
-    the volume budget. Loaded elements are reserved by default. Set
+    the volume budget. Element and default loads are reserved by default. Set
     preserve_loads=False for the original design space. preserve_supports
     optionally reserves supports. projection enables a smooth Heaviside with staged beta
     by default. penal_continuation independently ramps the SIMP exponent.
-    See docs/verification/output-quality.md.
+    Explicit nodal_forces and fixed_dofs have shape (nely+1, nelx+1, nelz+1, 3)
+    with x,y,z components. Specify pads for these via solid_mask. pitch is the
+    physical edge length in units consistent with forces and Young's modulus.
+    rmin is still measured in cells. callback receives a snapshot dict at every
+    state including the initial and returned states. Callback exceptions
+    propagate without conversion to a numerical OptimizationError.
     """
     for name, value in dict(
         nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency,
@@ -197,6 +253,12 @@ def top3d(
         raise ValueError("Require 0 < volfrac <= 1, penal >= 1 and rmin > 0")
     if tolx < 0 or not 0 <= disp_thres <= 1:
         raise ValueError("Require tolx >= 0 and 0 <= disp_thres <= 1")
+    if callback is not None and not callable(callback):
+        raise ValueError("callback must be callable")
+    if preserve_loads is None:
+        preserve_loads = nodal_forces is None
+    if (nodal_forces is not None and preserve_loads) or (fixed_dofs is not None and preserve_supports):
+        raise ValueError("Use an explicit solid_mask to preserve nodal load or support regions")
 
     schedule = stages(
         penal,
@@ -208,7 +270,8 @@ def top3d(
     )
     shape = (nely, nelx, nelz)
     obstacle_mask, design_nele, ndof, F, free, fixed = _boundary(
-        nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask
+        nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask,
+        nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
     if preserve_loads is True:
         warn_050_once()
@@ -226,7 +289,11 @@ def top3d(
         )
     if not count:
         solid_mask = None
-    ev, solver_name = _evaluator(shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu)
+    ev, solver_name = _evaluator(
+        shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
+        young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch,
+    )
+    interfaces = _interfaces(shape, free, fixed, F, nodal_support=fixed_dofs is not None)
     capacity = None
     if (projection or count) and obstacle_mask.any():
         # Upper bound at the midpoint, independent of beta. Ignore the budget
@@ -237,7 +304,7 @@ def top3d(
         )
         upper, _ = mapping((~ev.obstacle_mask).astype(float), 0.0)
         cells = (cp.asnumpy(upper) if xp is not np else upper) >= 0.5 - 1e-12
-        capacity = _connectivity(cells, _interfaces(shape, free, fixed, F))
+        capacity = _connectivity(cells, interfaces)
         capacity["unreachable_cells"] = int(design_nele - cells.sum())
         if not capacity["load_path"] or capacity["lost_support_patches"]:
             logger.warning(
@@ -256,10 +323,11 @@ def top3d(
         save_history,
         history_frequency,
         return_info,
+        callback=callback,
         convergence_steps=int(convergence_steps),
     )
     density = result[0] if return_info or save_history else result
-    contact = _connectivity(density >= 0.5, _interfaces(shape, free, fixed, F))
+    contact = _connectivity(density >= 0.5, interfaces)
     if not contact["load_path"] or contact["components"] != 1 or contact["lost_support_patches"]:
         logger.warning(
             "Connectivity at density 0.5: %d components, %d missing loaded nodes, "
@@ -270,6 +338,7 @@ def top3d(
     if return_info or save_history:
         result[1].update(
             preserve_loads=preserve_loads, preserve_supports=preserve_supports,
+            young_modulus=float(young_modulus), poisson_ratio=float(poisson_ratio), pitch=float(pitch),
             connectivity=contact,
         )
         if capacity is not None:
@@ -289,6 +358,7 @@ def _iterate(
     save_history,
     history_frequency,
     return_info,
+    callback=None,
     *,
     convergence_steps=3,
 ):
@@ -323,6 +393,7 @@ def _iterate(
     step = 0
     stable_steps = 0
     change = 0.0 if fixed_design else float("inf")
+    calling_user = False
     try:
         rho, derivative = physical(x, beta)
         for step in range(maxloop + 1):
@@ -332,7 +403,7 @@ def _iterate(
             stable_steps = stable_steps + 1 if eligible and change <= tolx else 0
             converged = final_stage and (fixed_design or stable_steps >= convergence_steps)
             done = converged or step == maxloop
-            if done and not (save_history or return_info):
+            if done and not (save_history or return_info or callback is not None):
                 break
             if derivative is None:
                 c, dc, dv = ev.evaluate(rho, power)
@@ -340,6 +411,18 @@ def _iterate(
                 c, dc, dv = ev.evaluate(rho, power, derivative)
             volume = float(rho.sum()) / design_nele
             logger.info("State %d: Obj=%.8g, Vol=%.6f", step, c, volume)
+            if callback is not None:
+                snapshot = dict(
+                    iteration=step, compliance=c, volume_fraction=volume,
+                    change=float(change) if np.isfinite(change) else None,
+                    stable_steps=stable_steps, convergence_steps=convergence_steps,
+                    fixed_design=fixed_design,
+                    density=cp.asnumpy(rho) if gpu else rho.copy(),
+                    penal=power, projection_beta=beta,
+                )
+                calling_user = True
+                callback(snapshot)
+                calling_user = False
             if save_history and (
                 done or step % history_frequency == 0 or step == schedule[stage][0]
             ):
@@ -383,6 +466,8 @@ def _iterate(
                 change = max(change, float(xp.max(xp.abs(previous - rho))))
 
     except (RuntimeError, ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
+        if calling_user:
+            raise
         raise OptimizationError(exc, step, history) from exc
 
     reason = "converged" if converged else "maxloop"

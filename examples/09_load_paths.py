@@ -6,8 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d as topo
 
 # x, y, z element counts, available volume fraction and filter radius.
 CASES = {
@@ -44,7 +43,7 @@ def run(name, out, gpu):
     nx, ny, nz, volume, radius = CASES[name]
     out.mkdir(parents=True, exist_ok=False)
     fixed, force = patches(name)
-    rho, info = top3d(
+    rho, info = topo.top3d(
         nx,
         ny,
         nz,
@@ -71,7 +70,7 @@ def run(name, out, gpu):
             for k in ("density_history", "iteration_history", "compliance_history")
         },
     )
-    mesh = voxel_to_stl(rho, smooth_mesh=False)
+    mesh = topo.voxel_to_stl(rho, smooth_mesh=False)
     mesh.export(str(out / f"{name}.stl"))
     print(name, info, "Watertight:", mesh.is_watertight, "Bodies:", mesh.body_count)
     (out / "summary.json").write_text(

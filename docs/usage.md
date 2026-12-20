@@ -12,16 +12,16 @@ This code performs 3D structural topology optimization using the SIMP (Solid Iso
 
 ## Installation
 
-You can install PyTopo3D in two ways:
+These examples use the development checkout. For the published 0.5.0 wheel use the [versioned quickstart](quickstart.md).
 
-**Option 1: Install via pip**
+**Install from the repository root**
 
 ```bash
 # Basic installation
-pip install pytopo3d==0.5.0
+pip install .
 
 # With GPU acceleration support
-pip install "pytopo3d[gpu]==0.5.0"
+pip install ".[gpu]"
 ```
 
 **Option 2: Clone the repository**
@@ -87,12 +87,12 @@ To set up a `top3d`-style cantilever (a downward `-y` load at the free-end tip, 
 
 ```python
 import numpy as np
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
 nelx, nely, nelz = 60, 20, 10
 force_field = np.zeros((nely, nelx, nelz, 3))
 force_field[0, nelx - 1, :, 1] = -1.0  # -y load on the far-x tip elements (y=0 row, all z)
-result = top3d(nelx, nely, nelz, 0.3, 3.0, 1.5, 0.5, force_field=force_field)
+result = topo.top3d(nelx, nely, nelz, 0.3, 3.0, 1.5, 0.5, force_field=force_field)
 ```
 
 Note: `force_field` is **element**-based — `build_force_vector` spreads each element's force over its 8 corner nodes — so this loads the tip *elements* rather than the exact nodal edge that MATLAB `top3d` uses (the total magnitude also differs). It reproduces the load direction and bending plane, which is what matters for orientation comparison, not `top3d`'s exact nodal load.
@@ -115,7 +115,7 @@ python main.py --help
 
 ```python
 import numpy as np
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
 # Define parameters
 nelx, nely, nelz = 32, 16, 16
@@ -125,7 +125,7 @@ rmin = 3.0
 disp_thres = 0.5
 
 # Run optimization
-result = top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres)
+result = topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres)
 
 # Save result
 np.save("optimized_design.npy", result)
@@ -147,11 +147,11 @@ python main.py --obstacle-config examples/obstacles_config_cylinder.json
 
 ```python
 import numpy as np
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
 mask = np.zeros((4, 12, 6), dtype=bool)
 mask[:, 5:7, 2:4] = True
-rho = top3d(12, 4, 6, .4, 3., 1.5, .5, obstacle_mask=mask)
+rho = topo.top3d(12, 4, 6, .4, 3., 1.5, .5, obstacle_mask=mask)
 assert not rho[mask].any()
 ```
 
@@ -217,10 +217,11 @@ Command line options:
 #### Python API Usage
 
 ```python
-from pytopo3d.preprocessing.geometry import load_geometry_data
+import pytopo3d as topo
+import pytopo3d.preprocessing.geometry
 
 # Load design space from STL
-design_space_mask, obstacle_mask, combined_obstacle_mask = load_geometry_data(
+design_space_mask, obstacle_mask, combined_obstacle_mask = topo.preprocessing.geometry.load_geometry_data(
     nelx=60,
     nely=30,
     nelz=20,
@@ -234,9 +235,9 @@ nely, nelx, nelz = design_space_mask.shape
 print(f"Resolution from voxelization: {nely}x{nelx}x{nelz}")
 
 # Use the mask in optimization
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
-result = top3d(
+result = topo.top3d(
     nelx=nelx,
     nely=nely,
     nelz=nelz,
@@ -274,7 +275,7 @@ python main.py --nelx 32 --nely 16 --nelz 16 \
 Options:
 - `--export-stl`: Flag to enable STL export of the final optimization result
 - `--stl-level`: Contour level for the marching cubes algorithm (default: 0.5)
-- `--smooth-stl`: Apply Laplacian smoothing (default). Use `--no-smooth-stl` to disable it.
+- `--smooth-stl`: Opt into Laplacian smoothing. The default is off. Check the saved mesh for lost contact cells.
 - `--smooth-iterations`: Number of iterations for mesh smoothing (default: 5)
 
 Add `--preserve-boundaries` to a projected
@@ -316,7 +317,7 @@ To use GPU acceleration, install PyTopo3D with GPU support:
 
 ```bash
 # Via pip
-pip install "pytopo3d[gpu]==0.5.0"
+pip install ".[gpu]"
 
 # For development installation
 pip install -e ".[gpu]"
@@ -338,10 +339,10 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
 
 2. **Python API**:
    ```python
-   from pytopo3d.core.optimizer import top3d
+   import pytopo3d as topo
 
    # Enable GPU acceleration with the use_gpu parameter
-   result, info = top3d(
+   result, info = topo.top3d(
        nelx=64,
        nely=32,
        nelz=32,

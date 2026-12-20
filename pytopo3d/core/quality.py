@@ -45,9 +45,11 @@ def _geometry_flags(result):
     return flags
 
 
-def _read_stl(path, interfaces, obstacle, solids, threshold):
+def _read_stl(path, interfaces, obstacle, solids, threshold, stl_origin, pitch):
     try:
-        cells, mesh = sample_stl(path, obstacle.shape, threshold=threshold)
+        cells, mesh = sample_stl(
+            path, obstacle.shape, threshold=threshold, stl_origin=stl_origin, pitch=pitch
+        )
     except (OSError, ValueError, IndexError, TypeError, RuntimeError) as exc:
         return None, dict(status="invalid_mesh", error=str(exc), compliance=None)
     return cells, dict(_geometry(cells, interfaces, obstacle, solids), **mesh)
@@ -62,31 +64,38 @@ def inspect_stl(
     force_field=None,
     support_mask=None,
     solid_mask=None,
+    nodal_forces=None,
+    fixed_dofs=None,
+    stl_origin=None,
+    pitch=1.0,
 ):
-    """Check exported geometry on the original [y,x,z] grid without a stiffness solve."""
+    """Check a grid STL or a world STL with explicit lower corner stl_origin."""
     ny, nx, nz = shape
     obstacle, _, _, force, free, fixed = _boundary(
-        nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask
+        nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask,
+        nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
-    interfaces = _interfaces(shape, free, fixed, force)
-    _, result = _read_stl(path, interfaces, obstacle, solid_mask, threshold)
+    interfaces = _interfaces(shape, free, fixed, force, nodal_support=fixed_dofs is not None)
+    _, result = _read_stl(path, interfaces, obstacle, solid_mask, threshold, stl_origin, pitch)
     result["flags"] = _geometry_flags(result)
     return result
 
 
 def verification_summary(report, stop_reason, *, require_stl=False):
     """Separate iteration termination, geometry, reanalysis and study thresholds."""
+    if "physical" not in report:
+        raise ValueError("Optimizer verification requires an assessed density")
     outputs = [report["binary"]]
     if "stl" in report:
         outputs.append(report["stl"])
     complete = not require_stl or "stl" in report
-    geometry = complete and all(not _geometry_flags(item) for item in outputs)
+    geometry = complete and all(not _geometry_flags(item) for item in outputs) and "stl.changed_cells" not in report["flags"]
     solved = complete and all(
         item["status"] == "solved" and item["compliance"] is not None
         for item in [report["physical"], *outputs]
     )
     screens = [
-        flag for flag in report["flags"] if flag.endswith((".gray", ".volume", ".compliance"))
+        flag for flag in report["flags"] if flag.endswith((".gray", ".volume", ".compliance", ".mesh_volume"))
     ]
     return dict(
         optimization=stop_reason,
@@ -97,6 +106,19 @@ def verification_summary(report, stop_reason, *, require_stl=False):
         screening_flags=screens,
         verified=stop_reason == "converged" and geometry and solved and not report["flags"],
     )
+
+
+def _stl_shape(nodal_forces, fixed_dofs, *cell_arrays):
+    """Infer the original FE grid from the problem, never the STL bounds."""
+    for field in (nodal_forces, fixed_dofs, *cell_arrays):
+        if field is not None:
+            shape = np.shape(field)[:3]
+            if field is nodal_forces or field is fixed_dofs:
+                shape = tuple(n - 1 for n in shape)
+            if len(shape) == 3 and min(shape) > 0:
+                return shape
+            break
+    raise ValueError("STL-only assessment requires a grid from loads, supports or masks")
 
 
 def assess_design(
@@ -111,6 +133,12 @@ def assess_design(
     solid_mask=None,
     stl_path=None,
     use_gpu=False,
+    nodal_forces=None,
+    fixed_dofs=None,
+    young_modulus=1.0,
+    poisson_ratio=0.3,
+    pitch=1.0,
+    stl_origin=None,
 ):
     """Return JSON-safe diagnostics for a physical field, binary cells and optional STL.
 
@@ -118,48 +146,62 @@ def assess_design(
     iterate. No density filtering, projection, smoothing or island removal.
     The report is independent of optimizer convergence. Volume and compliance
     changes are fractions, relative to the target and physical field respectively.
+    Supply pitch in consistent material units. Without stl_origin any STL
+    remains in grid coordinates. With stl_origin=(x,y,z), the STL uses world
+    coordinates and the same pitch. Mesh diagnostics remain in grid units.
+
+    With density=None, provide stl_path and at least one grid-shaped load,
+    support or mask array. This assesses the imported cells once, with no
+    continuous reference. Disconnected or mask-violating imports are flagged
+    without a solve.
     """
     for name, value in (("volfrac", volfrac), ("penal", penal), ("threshold", threshold)):
         if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
             raise ValueError(f"{name} must be a finite real number")
     if not (0 < volfrac <= 1 and penal >= 1 and 0 < threshold < 1):
         raise ValueError("Require 0 < volfrac <= 1, penal >= 1, 0 < threshold < 1")
-    rho = np.asarray(density)
-    if (
-        rho.ndim != 3
-        or not rho.size
-        or rho.dtype.kind not in "biuf"
-        or not np.isfinite(rho).all()
-        or rho.min() < -1e-12
-        or rho.max() > 1 + 1e-12
-    ):
-        raise ValueError("density must be a finite 3-D physical field in [0, 1]")
-    rho = np.clip(rho.astype(float), 0.0, 1.0)
-    ny, nx, nz = rho.shape
+    if density is None:
+        if stl_path is None:
+            raise ValueError("Provide a density or stl_path")
+        shape = _stl_shape(
+            nodal_forces, fixed_dofs, obstacle_mask, solid_mask, force_field, support_mask
+        )
+        rho = None
+    else:
+        rho = np.asarray(density)
+        if (
+            rho.ndim != 3
+            or not rho.size
+            or rho.dtype.kind not in "biuf"
+            or not np.isfinite(rho).all()
+            or rho.min() < -1e-12
+            or rho.max() > 1 + 1e-12
+        ):
+            raise ValueError("density must be a finite 3-D physical field in [0, 1]")
+        rho = np.clip(rho.astype(float), 0.0, 1.0)
+        shape = rho.shape
+    ny, nx, nz = shape
     obstacle, size, ndof, force, free, fixed = _boundary(
-        nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask
+        nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask,
+        nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
-    if rho[obstacle].any() or (solid_mask is not None and np.any(rho[solid_mask] != 1)):
-        raise ValueError("Physical density violates the supplied masks")
-    interfaces = _interfaces(rho.shape, free, fixed, force)
-    # rmin=1 is the identity. No new mapping of the physical field is applied.
-    ev, solver = _evaluator(rho.shape, 1.0, obstacle, None, ndof, force, free, use_gpu)
-    physical = _solve(ev, rho, penal)
-    allowed = rho[~obstacle]
-    physical.update(
-        volume_fraction=float(allowed.mean()),
-        gray_fraction=float(np.mean((allowed > 0.1) & (allowed < 0.9))),
-        gray_index=float(np.mean(4 * allowed * (1 - allowed))),
-    )
+    interfaces = _interfaces(shape, free, fixed, force, nodal_support=fixed_dofs is not None)
     target = float(volfrac * size)
-    binary = rho >= threshold
     flags = []
-    if physical["status"] != "solved":
-        flags.append("physical.solve_failed")
-    if physical["gray_fraction"] >= 0.05:
-        flags.append("physical.gray")
-    if abs(physical["volume_fraction"] / volfrac - 1) > 0.02:
-        flags.append("physical.volume")
+    report = dict(
+        solver=None, threshold=float(threshold), target_fraction=float(volfrac), flags=flags
+    )
+    ev = None
+
+    def solve(field):
+        nonlocal ev
+        if ev is None:
+            # rmin=1 is the identity. Avoid FE assembly for rejected imports.
+            ev, report["solver"] = _evaluator(
+                shape, 1.0, obstacle, None, ndof, force, free, use_gpu,
+                young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch,
+            )
+        return _solve(ev, field, penal)
 
     def check(name, cells, result):
         flags.extend(name + "." + key for key in _geometry_flags(result))
@@ -171,49 +213,57 @@ def assess_design(
         )
         if not result["load_path"]:
             result.update(status="disconnected", compliance=None)
+        elif rho is None and (result["obstacle_intrusions"] or result["missing_solid_cells"]):
+            result.update(status="invalid_design", compliance=None)
         else:
-            result.update(_solve(ev, cells, penal))
+            result.update(solve(cells))
         if result["status"] == "solve_failed":
             flags.append(name + ".solve_failed")
         if abs(result["relative_volume_error"]) > 0.02:
             flags.append(name + ".volume")
-        if physical["compliance"] and result["compliance"]:
+        if rho is not None and physical["compliance"] and result["compliance"]:
             change = result["compliance"] / physical["compliance"] - 1
             result["relative_compliance_change"] = change
             if change > 0.10:
                 flags.append(name + ".compliance")
         return result
 
-    report = dict(
-        solver=solver,
-        threshold=float(threshold),
-        penal=float(penal),
-        target_fraction=float(volfrac),
-        physical=physical,
-        binary=check("binary", binary, _geometry(binary, interfaces, obstacle, solid_mask)),
-        thresholds={
+    if rho is not None:
+        if rho[obstacle].any() or (solid_mask is not None and np.any(rho[solid_mask] != 1)):
+            raise ValueError("Physical density violates the supplied masks")
+        physical = solve(rho)
+        allowed = rho[~obstacle]
+        physical.update(
+            volume_fraction=float(allowed.mean()),
+            gray_fraction=float(np.mean((allowed > 0.1) & (allowed < 0.9))),
+            gray_index=float(np.mean(4 * allowed * (1 - allowed))),
+        )
+        if physical["status"] != "solved":
+            flags.append("physical.solve_failed")
+        if physical["gray_fraction"] >= 0.05:
+            flags.append("physical.gray")
+        if abs(physical["volume_fraction"] / volfrac - 1) > 0.02:
+            flags.append("physical.volume")
+        report.update(physical=physical, penal=float(penal))
+        binary = rho >= threshold
+        report["binary"] = check("binary", binary, _geometry(binary, interfaces, obstacle, solid_mask))
+        report["thresholds"] = {
             str(t): _connectivity(rho >= t, interfaces)
             for t in sorted({0.4, 0.5, 0.6, float(threshold)})
-        },
-        flags=flags,
-    )
-    report["threshold_sensitive"] = (
-        len(
-            {
-                (
-                    item["components"],
-                    item["load_path"],
-                    item["missing_load_nodes"],
-                    item["lost_support_patches"],
-                )
-                for item in report["thresholds"].values()
-            }
-        )
-        > 1
-    )
+        }
+        signatures = {
+            (item["components"], item["load_path"], item["missing_load_nodes"],
+             item["lost_support_patches"])
+            for item in report["thresholds"].values()
+        }
+        report["threshold_sensitive"] = len(signatures) > 1
     if stl_path is not None:
-        cells, result = _read_stl(stl_path, interfaces, obstacle, solid_mask, threshold)
-        if cells is not None:
+        cells, result = _read_stl(
+            stl_path, interfaces, obstacle, solid_mask, threshold, stl_origin, pitch
+        )
+        if rho is not None and cells is not None:
             result["changed_cells"] = int((cells != binary).sum())
+            if result["changed_cells"]:
+                flags.append("stl.changed_cells")
         report["stl"] = check("stl", cells, result)
     return report

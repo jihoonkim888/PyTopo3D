@@ -1,0 +1,248 @@
+"""A small interface for generating and comparing designs in one fixed frame."""
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .core.optimizer import top3d
+from .core.quality import assess_design, verification_summary
+from .problem import Problem
+from .utils.export import voxel_to_stl
+
+
+@dataclass(frozen=True)
+class OptimizationSettings:
+    """rmin is measured in cells. For a world radius R, set rmin=R/domain.pitch."""
+
+    rmin: float = 1.5
+    penal: float = 3.0
+    maxloop: int = 2000
+    tolx: float = 0.01
+    projection: bool = False
+    projection_beta: float = 16.0
+    beta_continuation: bool = True
+    penal_continuation: bool = False
+    continuation_interval: int = 50
+    use_gpu: bool = False
+    save_history: bool = False
+    history_frequency: int = 10
+    convergence_steps: int = 3
+
+    @classmethod
+    def load(cls, path):
+        """Read a saved settings.json. Pre-streak records used a single update."""
+        record = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            raise ValueError("Expected a settings object")
+        record.setdefault("convergence_steps", 1)
+        return cls(**record)
+
+
+@dataclass(frozen=True)
+class Result:
+    problem: Problem
+    density: np.ndarray
+    info: dict
+    settings: OptimizationSettings
+    problem_id: str
+
+    _stamp: tuple = field(init=False, repr=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "_stamp", self._signature())
+
+    def _signature(self):
+        return (
+            hashlib.sha256(self.density.tobytes()).digest(),
+            self.density.dtype,
+            self.info["stop_reason"],
+            self.info["penal"],
+            self.info["projection_beta"],
+        )
+
+    def export_stl(self, path, **kwargs):
+        return export_stl(self.problem, self, path, **kwargs)
+
+
+class EvaluationReport(dict):
+    """JSON-compatible assessment. External candidates have no optimization status."""
+
+
+def _boundary(problem):
+    return {
+        "nodal_forces": problem.nodal_forces,
+        "fixed_dofs": problem.fixed_dofs,
+        "obstacle_mask": problem.obstacle_mask,
+        "solid_mask": problem.solid_mask,
+        "pitch": problem.domain.pitch,
+    }
+
+
+def _physics(problem):
+    return dict(**_boundary(problem), **asdict(problem.material), volfrac=problem.volume_fraction)
+
+
+def optimize(problem, settings=None, *, callback=None):
+    """Solve once. The result records the exact problem and actual final SIMP power."""
+    settings = OptimizationSettings() if settings is None else settings
+    problem.validate()
+    ident = problem.fingerprint()
+    density, info = top3d(
+        *problem.domain.dimensions,
+        disp_thres=0.5,
+        **_physics(problem),
+        **asdict(settings),
+        preserve_loads=False,
+        preserve_supports=False,
+        return_info=True,
+        callback=callback,
+    )
+    if problem.fingerprint() != ident:
+        raise ValueError("Problem changed during optimization")
+    return Result(problem, density, info, settings, ident)
+
+
+def _field(problem, design):
+    if isinstance(design, Result):
+        if problem.fingerprint() != design.problem_id:
+            raise ValueError("Result was produced for a different problem")
+        if design._signature() != design._stamp:
+            raise ValueError("Result changed. Pass the edited array as an external design")
+        design = design.density
+    a = np.asarray(design)
+    if (
+        a.shape != problem.domain.shape
+        or a.dtype.kind not in "biuf"
+        or not np.isfinite(a).all()
+        or np.any((a < 0) | (a > 1))
+    ):
+        raise ValueError("Expected a finite physical density matching the domain, in [0,1]")
+    return a
+
+
+def export_stl(problem, design, path, *, threshold=0.5, smooth=False, preserve_boundaries=False):
+    """Save a surface in world coordinates. Smoothing requires explicit opt-in."""
+    rho = _field(problem, design)
+    if not 0 < threshold < 1:
+        raise ValueError("threshold must lie strictly between zero and one")
+    extra = {}
+    if preserve_boundaries:
+        if not isinstance(design, Result) or not design.info["projection_beta"]:
+            raise ValueError("Boundary interpolation requires a projected Result")
+        extra = {
+            "projection_beta": design.info["projection_beta"],
+            "solid_mask": problem.solid_mask,
+            "obstacle_mask": problem.obstacle_mask,
+        }
+    mesh = voxel_to_stl(
+        rho, level=threshold, smooth_mesh=smooth, preserve_boundaries=preserve_boundaries, **extra
+    )
+    mesh.apply_scale(problem.domain.pitch)
+    mesh.apply_translation(problem.domain.origin)
+    with Path(path).open("xb") as f:
+        f.write(mesh.export(file_type="stl"))
+    return mesh
+
+
+def _check_mesh_volume(problem, report):
+    """Keep sampled occupancy separate from the integral of the closed surface."""
+    stl = report.get("stl", {})
+    if "mesh_volume" not in stl:
+        return
+    mesh_cells = stl["mesh_volume"]
+    budget = problem.budget
+    stl.update(
+        enclosed_volume=mesh_cells * problem.domain.pitch**3,
+        target_volume=budget * problem.domain.pitch**3,
+        relative_mesh_volume_error=mesh_cells / budget - 1,
+    )
+    if abs(stl["relative_mesh_volume_error"]) > 0.02:
+        report["flags"].append("stl.mesh_volume")
+
+
+def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_gpu=False):
+    """Assess a Result, an external physical density, or a world-frame STL.
+
+    No filter or projection is applied. When only an STL is available, report
+    geometric checks and grid work, with no continuous comparison baseline.
+    """
+    problem.validate()
+    d = problem.domain
+    ident = problem.fingerprint()
+    output = EvaluationReport(problem_id=ident, unit=d.unit, threshold=threshold)
+    if isinstance(design, (str, Path)):
+        if stl_path is not None:
+            raise ValueError("Supply one STL path")
+        output["source"] = "stl"
+        output.update(
+            assess_design(
+                None,
+                threshold=threshold,
+                stl_path=design,
+                stl_origin=d.origin,
+                use_gpu=use_gpu,
+                **_physics(problem),
+            )
+        )
+        _check_mesh_volume(problem, output)
+        return output
+
+    rho = _field(problem, design)
+    output["source"] = "result" if isinstance(design, Result) else "density"
+    power = design.info["penal"] if isinstance(design, Result) else 3.0
+    if isinstance(design, Result) and penal is not None and penal != power:
+        raise ValueError("Cannot compare a Result at a different SIMP exponent")
+    output["penal"] = power if penal is None else penal
+    violations = {
+        "obstacle_intrusions": int(np.count_nonzero(rho[problem.obstacle_mask])),
+        "missing_solid_cells": int(np.count_nonzero(rho[problem.solid_mask] != 1)),
+    }
+    if any(violations.values()):
+        output.update(
+            physical=dict(status="invalid_design", compliance=None, **violations),
+            flags=["physical." + k for k, v in violations.items() if v],
+        )
+        return output
+    output.update(
+        assess_design(
+            rho,
+            threshold=threshold,
+            stl_path=stl_path,
+            stl_origin=d.origin,
+            penal=power if penal is None else penal,
+            use_gpu=use_gpu,
+            **_physics(problem),
+        )
+    )
+    if isinstance(design, Result) and stl_path is not None:
+        output["grid_verification"] = verification_summary(
+            output, design.info["stop_reason"], require_stl=True
+        )
+    _check_mesh_volume(problem, output)
+    if isinstance(design, Result):
+        output["verification"] = verification_summary(
+            output, design.info["stop_reason"], require_stl=stl_path is not None
+        )
+    return output
+
+
+def compare(problem, designs, *, threshold=0.5, penal=None, use_gpu=False):
+    """Evaluate without ranking, filtering failures or changing candidate densities."""
+    if penal is None:
+        powers = {d.info["penal"] for d in designs.values() if isinstance(d, Result)}
+        if len(powers) > 1:
+            raise ValueError("Different SIMP exponents. Compare density arrays at a common penal")
+        penal = next(iter(powers), 3.0)
+    return {
+        name: evaluate(problem, design, threshold=threshold, penal=penal, use_gpu=use_gpu)
+        for name, design in designs.items()
+    }
+
+
+def batch(problems, settings=None, *, callback=None):
+    """Stream (name, result) pairs. The caller controls persistence and scheduling."""
+    for name, problem in problems.items():
+        yield name, optimize(problem, settings, callback=callback)

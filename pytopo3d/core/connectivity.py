@@ -1,13 +1,29 @@
 """Face connectivity and support contact on the original H8 grid."""
 
+from itertools import product
+
 import numpy as np
 from scipy import ndimage
 
 from pytopo3d.utils.assembly import incident_nodes
 
 
-def _interfaces(shape, free, fixed, force):
-    """Only loads doing work count. A supported cell must touch a whole fixed face."""
+def restrains_rigid_motion(constraints):
+    """Check that homogeneous nodal restraints eliminate all six rigid motions.
+
+    Each row of constraints is (y, x, z, component). For a restraint along
+    axis n, rigid motion t + w cross r must satisfy n.t + (r cross n).w = 0.
+    """
+    if len(constraints) < 6:
+        return False
+    points = constraints[:, [1, 0, 2]].astype(float)
+    points -= points.mean(axis=0)
+    axes = np.eye(3)[constraints[:, 3]]
+    return np.linalg.matrix_rank(np.column_stack((axes, np.cross(points, axes)))) == 6
+
+
+def _interfaces(shape, free, fixed, force, *, nodal_support=False):
+    """Only loads doing work count. Explicit DOFs can model rollers and point supports."""
     nodes = tuple(n + 1 for n in shape)
     loaded = np.zeros(force.size // 3, dtype=bool)
     loaded[free[force[free] != 0] // 3] = True
@@ -15,6 +31,10 @@ def _interfaces(shape, free, fixed, force):
     fixed_nodes[fixed // 3] = True
     fixed_nodes = fixed_nodes.reshape(nodes, order="F")
     patches, count = ndimage.label(fixed_nodes)
+    if nodal_support:
+        coords = np.unravel_index(fixed // 3, nodes, order="F")
+        constraints = np.column_stack((*coords, fixed % 3))
+        return loaded.reshape(nodes, order="F"), fixed_nodes, patches, count, constraints
     faces = []
     for axis in range(3):
         # A square exists at a node if all four corners are fixed.
@@ -28,20 +48,40 @@ def _interfaces(shape, free, fixed, force):
             selection = [slice(None)] * 3
             selection[axis] = slice(start, shape[axis] + start)
             faces.append(face[tuple(selection)])
-    return loaded.reshape(nodes, order="F"), fixed_nodes, faces, count
+    return loaded.reshape(nodes, order="F"), fixed_nodes, faces, count, None
+
+
+def _nodal_anchors(labels, constraints, anchored):
+    """Check restraints incident on each face-connected body separately."""
+    # A shared edge or corner cannot transmit another body's restraints.
+    # Work at constrained nodes only, avoiding a grid scan per component.
+    padded = np.pad(labels, 1)
+    y, x, z = constraints[:, :3].T
+    neighbors = np.stack([
+        padded[y + dy, x + dx, z + dz] for dy, dx, dz in product(range(2), repeat=3)
+    ])
+    for component in np.unique(neighbors):
+        if component:
+            touches = (neighbors == component).any(axis=0)
+            anchored[component] = restrains_rigid_motion(constraints[touches])
 
 
 def _connectivity(cells, interfaces):
-    loaded, fixed, faces, patch_count = interfaces
+    loaded, fixed, patches, patch_count, constraints = interfaces
     labels, count = ndimage.label(cells)  # six neighbours, no edges or corners
     sizes = np.bincount(labels.ravel())[1:]
     anchored = np.zeros(count + 1, dtype=bool)
     contacted = np.zeros(patch_count + 1, dtype=bool)
-    for face in faces:
-        touch = (face > 0) & cells
-        anchored[labels[touch]] = True
-        contacted[face[touch]] = True
     nodes = incident_nodes(cells)
+    if constraints is None:
+        # Historical cell supports and default clamp require a whole fixed face.
+        for face in patches:
+            touch = (face > 0) & cells
+            anchored[labels[touch]] = True
+            contacted[face[touch]] = True
+    else:
+        contacted[patches[nodes & fixed]] = True
+        _nodal_anchors(labels, constraints, anchored)
     reachable = incident_nodes(anchored[labels])
     return dict(
         components=int(count),

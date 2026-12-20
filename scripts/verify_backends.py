@@ -10,7 +10,7 @@ from importlib.metadata import version
 import numpy as np
 import psutil
 
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 from pytopo3d.utils.filter import build_filter
 from pytopo3d.utils.solver import get_solver
 
@@ -44,7 +44,7 @@ def main():
     data.update(filter_seconds=time.perf_counter() - start, nonzeros=H.nnz)
     del H
     start = time.perf_counter()
-    rho, info = top3d(
+    rho, info = topo.top3d(
         *shape,
         0.3,
         3.0,

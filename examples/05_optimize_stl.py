@@ -3,16 +3,14 @@
 import argparse
 from pathlib import Path
 
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.utils.export import voxel_to_stl
-from pytopo3d.utils.import_design_space import stl_to_design_space
+import pytopo3d as topo
 
 
 def solve(path, pitch):
     # True means inside the STL. The optimizer expects True for excluded cells.
-    inside = stl_to_design_space(str(path), pitch=pitch)
+    inside = topo.stl_to_design_space(str(path), pitch=pitch)
     ny, nx, nz = inside.shape
-    rho, info = top3d(
+    rho, info = topo.top3d(
         nx,
         ny,
         nz,
@@ -25,7 +23,7 @@ def solve(path, pitch):
     )
     assert not rho[~inside].any()
     print(info)
-    return voxel_to_stl(rho, level=0.5, smooth_mesh=False)
+    return topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 
 
 if __name__ == "__main__":

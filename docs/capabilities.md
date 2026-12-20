@@ -18,5 +18,8 @@ and [limitations](limitations.md) before designing a comparison.
 | Explore several load paths | Distribute one vertical load over several patches | [Vault, canopy and bridge](../examples/09_load_paths.py) |
 | Reserve a cylindrical clearance | Exclude cells along the length of the beam | [Channel](../examples/10_channel.py) |
 | Preserve mounting pads and check exports | Automatic load pads, optional support pads and projection, binary and STL reanalysis | [Output quality](../examples/11_output_quality.py) |
+| Save and replay a problem, assess an external design | Nodal forces, pressure, axis restraints, prescribed and excluded regions | [Research API](research.md) |
+| Run benchmark studies | Resolved inputs, histories, density and assessment | [Dataset](../examples/13_benchmarks.py) |
+| Apply conditions on STEP or in-memory CAD | Planar and cylindrical faces on one solid | [Bracket](cad.md) |
 
 See [sample results and geometry checks](gallery.md) for worked examples.

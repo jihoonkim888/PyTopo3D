@@ -1,5 +1,6 @@
 """Sample an exported, closed STL on its original unit FE grid."""
 
+from numbers import Real
 from pathlib import Path
 
 import numpy as np
@@ -13,24 +14,26 @@ def _scan(triangles, shape, shift):
     crossings = np.zeros((nx, ny, nz + 1), dtype=np.int32)
     for start in range(0, len(triangles), 8192):
         tri = triangles[start : start + 8192]
+        # A face parallel to the ray can't contribute a signed crossing.
+        # Skip it before expanding bounds and dividing by the projected area.
+        u, v = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+        areas = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
         low = np.maximum(0, np.ceil(tri[:, :, :2].min(1) - offset).astype(int))
         high = np.minimum([nx, ny], np.floor(tri[:, :, :2].max(1) - offset).astype(int) + 1)
         width = np.maximum(0, high - low)
         counts = width.prod(axis=1)
+        counts[areas == 0] = 0
         ids = np.repeat(np.arange(len(tri)), counts)
         if not len(ids):
             continue
         index = np.arange(len(ids)) - np.repeat(np.cumsum(counts) - counts, counts)
         ix = low[ids, 0] + index // width[ids, 1]
         iy = low[ids, 1] + index % width[ids, 1]
-        a, b, c = tri[ids].transpose(1, 0, 2)
-        u, v = b - a, c - a
+        a, u, v, det = tri[ids, 0], u[ids], v[ids], areas[ids]
         dx, dy = ix + offset[0] - a[:, 0], iy + offset[1] - a[:, 1]
-        det = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
-        with np.errstate(invalid="ignore", divide="ignore"):
-            r = (dx * v[:, 1] - dy * v[:, 0]) / det
-            s = (dy * u[:, 0] - dx * u[:, 1]) / det
-        hit = (det != 0) & (r >= 0) & (s >= 0) & (r + s <= 1)
+        r = (dx * v[:, 1] - dy * v[:, 0]) / det
+        s = (dy * u[:, 0] - dx * u[:, 1]) / det
+        hit = (r >= 0) & (s >= 0) & (r + s <= 1)
         z = a[hit, 2] + r[hit] * u[hit, 2] + s[hit] * v[hit, 2]
         iz = np.clip(np.ceil(z - 0.5 - shift).astype(int), 0, nz)
         np.add.at(crossings, (ix[hit], iy[hit], iz), -np.sign(det[hit]).astype(int))
@@ -40,22 +43,49 @@ def _scan(triangles, shape, shift):
     return (winding[:, :, :-1] == 1).swapaxes(0, 1)
 
 
-def sample_stl(path, shape, *, threshold=0.5):
-    """Read actual STL bytes. Keep the origin, units, axis order and empty margins."""
+def _to_grid(mesh, stl_origin, pitch, xyz, padding):
+    """Invert world scaling before welding triangles or computing volume."""
+    origin = np.asarray(stl_origin)
+    if origin.shape != (3,) or origin.dtype.kind not in "fiu" or not np.isfinite(origin).all():
+        raise ValueError("stl_origin must be a finite (x,y,z) triple")
+    if isinstance(pitch, bool) or not isinstance(pitch, Real) or not np.isfinite(pitch) or pitch <= 0:
+        raise ValueError("pitch must be a finite positive scalar")
+    origin = origin.astype(float)
+    # Binary STL rounds each coordinate to float32. At each grid boundary
+    # allow half a local spacing, but never accept a grid that loses whole cells.
+    bounds = np.array([origin - padding * pitch, origin + (np.array(xyz) + padding) * pitch])
+    with np.errstate(over="ignore", invalid="ignore"):
+        spacing = np.spacing(np.abs(bounds).astype(np.float32)).astype(float) / pitch
+    if not np.isfinite(spacing).all() or np.any(spacing >= 1):
+        raise ValueError("Grid pitch is too small for float32 STL coordinates at this origin")
+    mesh.vertices = (mesh.vertices - origin) / pitch
+    mesh.process()
+    return spacing / 2
+
+
+def sample_stl(path, shape, *, threshold=0.5, stl_origin=None, pitch=1.0):
+    """Read actual STL bytes, keeping empty margins. Volumes are in grid units.
+
+    Use stl_origin=(x,y,z) at the lower grid corner and pitch for world STLs.
+    With stl_origin=None the file is already in unit grid coordinates.
+    """
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(path)
-    mesh = trimesh.load_mesh(path, file_type="stl")
-    if mesh.is_empty or not mesh.is_volume or not np.isfinite(mesh.vertices).all():
-        raise ValueError("Expected a closed, consistently oriented STL volume")
     ny, nx, nz = shape
     xyz = (nx, ny, nz)
     if not 0 < threshold < 1:
         raise ValueError("STL threshold must be in (0, 1)")
+    mesh = trimesh.load_mesh(path, file_type="stl", process=stl_origin is None)
+    padding = max(0.0, 0.5 - threshold)
+    rounding = 0.0 if stl_origin is None else _to_grid(mesh, stl_origin, pitch, xyz, padding)
+    if mesh.is_empty or not mesh.is_volume or not np.isfinite(mesh.vertices).all():
+        raise ValueError("Expected a closed, consistently oriented STL volume")
     # From an exterior zero at -0.5 to a cell centre at 0.5 with density
     # rho <= 1, a crossing is at -0.5 + threshold/rho, at least threshold - 0.5.
-    extension = max(0.0, float(-mesh.bounds[0].min()), float((mesh.bounds[1] - xyz).max()))
-    if extension > max(0.0, 0.5 - threshold) + 1e-5:
+    overhang = np.array([-mesh.bounds[0], mesh.bounds[1] - xyz])
+    extension = max(0.0, float(overhang.max()))
+    if np.any(overhang > padding + 1e-5 + rounding):
         raise ValueError("STL lies outside the grid and its threshold padding")
     # Offset rays away from shared triangle edges. Check both sides of a
     # centre that might coincide with the surface instead of silently trusting it.

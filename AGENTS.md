@@ -4,6 +4,7 @@ Guidance for AI coding agents (and human contributors) working in this repositor
 
 Read [memory/MEMORY.md](memory/MEMORY.md) for the current verification record and document index.
 
+Use `import pytopo3d as topo` for examples. For the development API, read [research workflows](docs/research.md) and [STEP conditions](docs/cad.md).
 For a user problem, start with [capabilities](docs/capabilities.md),
 [limits](docs/limitations.md) and the [Python API](docs/python-api.md).
 The [plain-text index](llms.txt) links to runnable examples. Check the
@@ -41,7 +42,7 @@ Flat layout — the package and its packaging files both live at the repo root:
 python main.py --nelx 32 --nely 16 --nelz 16 --volfrac 0.3 --penal 3.0 --rmin 3.0
 
 # Python API
-python -c "from pytopo3d.core.optimizer import top3d"
+python -c "import pytopo3d as topo"
 ```
 
 Key parameters: `nelx/nely/nelz` (element counts), `volfrac` (volume fraction), `penal` (SIMP penalization), `rmin` (filter radius). See [the usage guide](docs/usage.md) for CLI options.

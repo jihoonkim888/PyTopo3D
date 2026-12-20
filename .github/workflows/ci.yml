@@ -55,8 +55,10 @@ jobs:
           pip install .
           cd "$RUNNER_TEMP"
           python - <<'PY'
-          from pytopo3d.core.optimizer import top3d
-          rho, info = top3d(4, 3, 2, .45, 3., 1.6, .5, maxloop=3, tolx=0., return_info=True)
+          import pytopo3d as topo
+          for name in topo.benchmarks():
+              topo.benchmark(name)[0].validate()
+          rho, info = topo.top3d(4, 3, 2, .45, 3., 1.6, .5, maxloop=3, tolx=0., return_info=True)
           assert rho.shape == (3, 4, 2)
           assert info["stop_reason"] == "maxloop"
           assert abs(info["volume_fraction"] - .45) < .005
@@ -68,9 +70,29 @@ jobs:
         env:
           MPLBACKEND: Agg
         run: |
-          for n in 01 02 03 04 05 07; do
+          for n in 01 02 03 04 05 07 12 13; do
             python "$GITHUB_WORKSPACE"/examples/"$n"_*.py
           done
 
   # The GPU parity tests (tests/gpu/) require a CUDA GPU and are run manually on a
   # GPU machine / Slurm cluster -- see tests/gpu/README.md. They are not part of CI.
+
+  research-checks:
+    name: STEP and independent elasticity (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install optional CAD and validation dependencies
+        run: python -m pip install ".[cad,validation]" pytest
+      - name: Check face transfer, archived problems and external analysis
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        run: |
+          python -c "import cadquery, skfem, tetgen"
+          python -m pytest -q tests/test_cad.py tests/test_research_api.py tests/test_research_fem.py tests/test_force_transfer.py

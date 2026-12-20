@@ -58,7 +58,8 @@ def test_duplicate_names_preserve_results(tmp_path):
 
 
 def test_cli_smoothing_explicit():
-    assert parse_args([]).smooth_stl
+    assert not parse_args([]).smooth_stl
+    assert parse_args(["--smooth-stl"]).smooth_stl
     assert not parse_args(["--no-smooth-stl"]).smooth_stl
 
 

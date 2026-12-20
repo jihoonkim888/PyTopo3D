@@ -7,13 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.core.preservation import resolve_solid_mask
-from pytopo3d.core.quality import assess_design, verification_summary
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d as topo
 
 
-INPUTS = Path(__file__).resolve().parents[1] / "examples" / "quality"
+INPUTS = Path(__file__).resolve().parents[1] / "pytopo3d" / "data"
 CASES = json.loads((INPUTS / "cases.json").read_text())
 CASES["cantilever"] = dict(grid=[12, 4, 6], vf=0.4, rmin=1.6)
 
@@ -45,7 +42,7 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence
         masks["solid_mask"] = masks["support_mask"] | np.any(masks["force_field"] != 0, axis=-1)
     folder.mkdir(parents=True, exist_ok=False)
     start = time.perf_counter()
-    rho, info = top3d(
+    rho, info = topo.top3d(
         *config["grid"],
         config["vf"],
         3.0,
@@ -61,15 +58,15 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence
     if gpu and "CuPy" not in info["solver"]:
         raise RuntimeError("Requested GPU unavailable")
     if mode == "F":
-        masks["solid_mask"] = resolve_solid_mask(
+        masks["solid_mask"] = topo.resolve_solid_mask(
             rho.shape, **masks, preserve_supports=info["preserve_supports"]
         )
     np.save(folder / "density.npy", rho)
     stl = folder / "raw.stl"
-    voxel_to_stl(rho, str(stl), smooth_mesh=False)
+    topo.voxel_to_stl(rho, str(stl), smooth_mesh=False)
     if preserve_boundaries:
         stl = folder / "preserved.stl"
-        voxel_to_stl(
+        topo.voxel_to_stl(
             rho,
             str(stl),
             preserve_boundaries=True,
@@ -77,11 +74,11 @@ def run(case, mode, folder, gpu=False, *, preserve_boundaries=False, convergence
             obstacle_mask=masks.get("obstacle_mask"),
             solid_mask=masks.get("solid_mask"),
         )
-    report = assess_design(
+    report = topo.assess_design(
         rho, volfrac=config["vf"], penal=info["penal"], stl_path=stl, **masks, use_gpu=gpu
     )
     report.update(
-        verification=verification_summary(report, info["stop_reason"], require_stl=True),
+        verification=topo.verification_summary(report, info["stop_reason"], require_stl=True),
         solid_elements=info["solid_elements"],
         preserve_loads=info["preserve_loads"],
         preserve_supports=info["preserve_supports"],

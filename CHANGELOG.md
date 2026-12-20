@@ -7,12 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Define, save and reload a physical problem with `import pytopo3d as topo`.
+  Apply area-weighted face forces, inward pressure, directional restraints
+  and material regions on cubic grids. STEP and in-memory CAD are optional.
+- Optimize, compare external fields, check world-frame STL and run the
+  twelve packaged problems. See the [examples](docs/research.md).
+- Reproducible [load, geometry and external FEM studies](docs/verification/research-results.md).
+
 ### Changed
 
 - Require three consecutive final-stage updates within `tolx` before
-  reporting convergence. This can change the returned density and the
-  update count. Use `convergence_steps=1` or `--convergence-steps 1` for
-  the old stopping rule. See the [comparison](docs/verification/stopping.md).
+  reporting convergence. Use `convergence_steps=1` or `--convergence-steps 1`
+  for the old rule. This can change the returned design and update count.
+  See [stopping checks](docs/verification/stopping.md).
+- Standard STL export now defaults to no smoothing in Python and the CLI.
+  Pass `smooth_mesh=True` or `--smooth-stl` to reproduce the previous
+  default. Grid checks flag changes in sampled occupancy. The problem
+  API also checks enclosed volume. See [migration](docs/verification/migration.md).
 
 ## [0.5.0] - 2026-12-17
 

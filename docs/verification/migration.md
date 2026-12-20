@@ -2,10 +2,30 @@
 
 ## From 0.5.0 to the development checkout
 
-New solves require three consecutive final-stage updates within `tolx`.
-With a tight budget you may now see `maxloop` even after a small update.
-Use `convergence_steps=1` in `top3d` or `--convergence-steps 1` in the CLI
-to reproduce the 0.5.0 rule. See [the stopping checks](stopping.md).
+- A free design now needs three consecutive final-stage updates within
+  `tolx`. Earlier results, update counts and termination at a tight budget
+  can change. Set `convergence_steps=1` in `top3d` or `OptimizationSettings`,
+  or pass `--convergence-steps 1` in the CLI, for the old behavior. For saved
+  JSON files `topo.OptimizationSettings.load(path)` assumes one update if
+  the key is missing. When unpacking an old dictionary yourself, set the
+  key explicitly.
+  A prescribed design still needs zero updates. See the
+  [stopping study](stopping.md) for the original comparison and new controls.
+
+- Use `import pytopo3d as topo`. The previous submodule imports and
+  positional `top3d` calls remain available. See the [new problem API](../research.md).
+- **STL smoothing is now off by default** in Python and the CLI. To replay
+  the old standard export set `smooth_mesh=True` in `voxel_to_stl`, or
+  use `--smooth-stl`. Boundary interpolation still requires smoothing off.
+  This changes the exported file and may change CLI verification outcomes.
+  Changing the export option alone leaves the optimized densities unchanged.
+- Use `topo.stl_to_design_space` for the old surface-touch voxelization.
+  The new `topo.load_stl` samples centres from the minimum bounding corner.
+  These methods can produce different grids, volumes and supports. Avoid
+  mixing an earlier mask or density with a new grid.
+- Grid checks now flag a change in sampled occupancy when the original
+  density is available. `topo.evaluate` also checks the closed STL volume. Keep the problem manifest with the output.
+  STL alone cannot recover its units or the problem constraints.
 
 ## From 0.4.0 to 0.5.0
 
@@ -84,11 +104,12 @@ The positional signature and default density-only return are preserved.
 Use this small example to record the actual solver and stop condition.
 
 ```python
-from pytopo3d.core.optimizer import OptimizationError, top3d
+import pytopo3d as topo
+import pytopo3d.core.optimizer
 
 try:
-    rho, info = top3d(12, 8, 6, .3, 3., 3., .5, return_info=True)
-except OptimizationError as error:
+    rho, info = topo.core.optimizer.top3d(12, 8, 6, .3, 3., 3., .5, return_info=True)
+except topo.core.optimizer.OptimizationError as error:
     print(error.history["iterations"])
     raise
 

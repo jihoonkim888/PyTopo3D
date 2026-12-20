@@ -20,7 +20,8 @@ With the new rule, the first qualifying sequence ended at 121. The
   design that reaches the cap reports `maxloop`. A fully prescribed design
   is evaluated at step zero and reports `fixed_design=True`.
 * For historical runs use `convergence_steps=1` or `--convergence-steps 1`.
-  For a comparison, keep the original solver, loads, settings and masks.
+  The [settings loader](../research.md) uses one when a saved record
+  predates this field. Keep the original solver, loads, settings and masks.
 * `converged` reports a stopping condition. Check feasibility, equilibrium,
   load paths, geometry and discretization error separately.
 
@@ -48,8 +49,9 @@ In the second case the compliance error increased slightly and two cells
 changed sides of the binary cutoff. The acceptance test compares continuous
 density. It cannot certify a thresholded part.
 
-On the first grid, both binary fields had the same three detached
-two-cell components. Both retained a path to the
+A separate [research API replay](independent-fem.md#reproduction) found
+the same three detached two-cell components on the first grid in both
+the reference and the new Python result. Both retained a path to the
 clamp. On the second grid the new binary field had 136 occupied cells
 out of 576 (23.61%) at a 30% target. This matters when comparing stiffness
 after thresholding.
@@ -92,10 +94,10 @@ column uses the diagnostic below at 0.01.
 In the next 20 updates the design change exceeded 0.01 again in three
 of eight cases after a single crossing, one of eight after two and one
 of eight after three. After five, one of seven with a full follow-up
-window rebounded. Only 18 updates remained for beam-0.25. The cantilever
-rebounds at 55 even after a five-update sequence. The second Top3d case rebounds
-later, at 130. These data cannot identify an optimal count. Three guards
-against a temporary two-update dip with one extra update on a steady run.
+window rebounded. Only 18 updates remained for beam-0.25. The cantilever rebounds at
+55 even after a five-update sequence. The second Top3d case rebounds
+later, at 130. These data cannot identify an optimal count. Three also
+screens out the two-update dips observed on the projected bracket below.
 The largest compliance decrease from one to three was 3.08% on beam-0.25.
 
 The [diagnostic script](../../scripts/verify_stopping.py) uses the
@@ -106,6 +108,52 @@ after applying the filter adjoint. For a nonnegative multiplier λ, let
 the volume constraint. This bound-weighted KKT residual assumes a feasible
 design and positive volume gradients. The threshold is diagnostic. The
 default rule does not test stationarity or guarantee global optimality.
+
+## STEP bracket
+
+These CUDA runs used the same four problem fingerprints and settings
+as the [archived study](research-results.md), apart from the stop count.
+The physical filter radius remained 1.5 mm. Compliance is in N mm.
+
+| Pitch (mm) | Mount | Updates, 1 → 3 | Physical / binary compliance at 3 | Face components | STL (mm³) | Flags |
+|---:|---|---:|---:|---:|---:|---|
+| 1 | Layer | 211 → 213 | 1.252264 / 1.245141 | 11 | 378.89 | Components, enclosed volume |
+| 1 | Annuli | 230 → 232 | 1.428879 / 1.419821 | 1 | 377.97 | Enclosed volume |
+| 0.5 | Layer | 295 → 473 | 1.400788 / 1.356627 | 1 | 389.56 | None |
+| 0.5 | Annuli | 233 → 235 | 1.368712 / 1.327418 | 1 | 389.74 | None |
+
+In the 0.5 mm layer case, updates 295–297 gave 0.009686, 0.009890
+and 0.010085. A second two-update dip started at 359. The first qualifying
+three were 471–473. The density at 295 agreed with the archived field
+to within 10⁻⁶ per cell. At 473, compliance had fallen by 1.62% from
+1.423886. The 0.5 cutoff changed the classification of 36 cells between
+those two designs. Both coarse designs still need further assessment.
+
+## Packaged benchmarks
+
+The small cases ran on CPU. The remaining cases ran on CUDA. These are
+the grids returned by `topo.benchmark`. The first count is the
+first eligible crossing on the same trajectory. These runs use different
+grids from the [high-resolution animation](../gallery.md). The last column
+reports all screening and geometry flags. All twelve reached the new
+stopping condition, all twelve were face-connected at 0.5 and six
+passed every output check. Replaying the saved problems, densities and
+STLs reproduced the reports.
+
+| Case | First crossing | Stop | Compliance | Flags |
+|---|---:|---:|---:|---|
+| Cantilever | 64 | 66 | 990.423785 | Gray density, binary and STL volume, enclosed volume |
+| MBB | 40 | 42 | 25.857449 | Gray density, binary and STL volume, enclosed volume |
+| Arch | 567 | 569 | 0.345180 | None |
+| Canopy | 700 | 702 | 0.400424 | None |
+| Clearance | 1236 | 1238 | 4121.217295 | None |
+| Dome | 561 | 563 | 0.148381 | Enclosed volume |
+| Fork | 781 | 783 | 19.614142 | None |
+| Pedestal | 423 | 425 | 0.120411 | None |
+| Portal | 1155 | 1157 | 0.631590 | Enclosed volume |
+| Rotor | 420 | 422 | 0.824667 | Enclosed volume |
+| Spire | 494 | 496 | 3.151139 | Enclosed volume |
+| Vault | 878 | 880 | 0.167702 | None |
 
 ## Reproduction
 
@@ -119,6 +167,23 @@ expected to be 1 because the first shape exceeds the limit.
 export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 python -m scripts.verify_stopping > controls.jsonl
 python scripts/compare_top3d.py /path/to/top3d.m
+python -m scripts.verify_research_top3d /path/to/top3d.m --current
 python scripts/compare_top3d.py /path/to/top3d.m --reference-oc
 python scripts/compare_top3d.py /path/to/top3d.m --legacy-stop
+```
+
+Use the CAD and GPU extras for the full repeat. Use new output directories.
+The large cases can run independently. Compare against the archived
+bracket by adding `--convergence-steps 1` with a different output path.
+Keep the same backend for replay.
+
+```bash
+python examples/13_benchmarks.py --cases cantilever mbb --out repeat/bench
+python examples/13_benchmarks.py --gpu --out repeat/bench \
+  --cases arch canopy clearance dome fork pedestal portal rotor spire vault
+for pitch in 1 0.5; do
+  python examples/14_cad_bracket.py --gpu --pitch "$pitch" --out "repeat/$pitch/adjacent"
+  python examples/14_cad_bracket.py --gpu --pitch "$pitch" --collars --out "repeat/$pitch/collars"
+done
+python -m scripts.replay_study repeat
 ```

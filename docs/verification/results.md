@@ -1,8 +1,8 @@
 # Numerical review and measured results
 
-For the development checkout see the [stopping study](stopping.md).
-It repeats the two external Top3d checks with the one-update and
-three-update rules. The historical measurements below are unchanged.
+See the [current stopping checks](stopping.md) for the paired Top3d
+comparisons, STEP bracket and all twelve packaged benchmarks.
+See the [development study](research-results.md) for CAD load transfer, independent FEM and the difference between grid checks and closed STL volume.
 
 For PyTopo3D 0.5.0 see the [nine-case comparison and controls](output-quality.md#automatic-load-preservation)
 and the [change to load preservation](migration.md). The study reports
