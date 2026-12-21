@@ -39,7 +39,7 @@ The density array uses `rho[y, x, z]` and has shape `(4, 12, 6)`. The mesh uses 
 
 ## GPU performance
 
-On a **24 GB RTX 4090**, matrix-free CUDA delivered a **20.1× speedup** over assembled CUDA on the standard Dome grid. Both solvers converged in 563 updates.
+On a **24 GB RTX 4090**, matrix-free CUDA delivered a **20.1× speedup** over assembled CUDA on the standard Dome grid. Both solvers converged in 563 updates. The comparison includes the switch from Jacobi to multigrid preconditioning and from a sparse to an FFT filter.
 
 <picture>
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/dome-4090-mobile.png">
@@ -70,7 +70,7 @@ Try [custom loads](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/0
 
 ## Check the exported mesh
 
-The mount converged after 14,597 updates. All 13 paths cleared the exported mesh, including the six socket paths in the animation. Two cell centers lay on the STL surface and changed classification on reimport. The [check report](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/industrial/study-checks.json) records both locations.
+The mount converged after 14,597 updates. All 13 paths cleared the exported mesh, including the six socket paths in the animation. Two cell centers lay on the STL surface and changed classification on reimport. The mount therefore failed strict STL verification, and its `--solve` command returned exit code 1. The [check report](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/industrial/study-checks.json) records both locations.
 
 | Geometric check | Mount | Gripper |
 | --- | ---: | ---: |

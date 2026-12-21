@@ -12,7 +12,8 @@ three changes. CPU execution remains the default.
 The [README](../../README.md#gpu-performance) compares solvers on the
 packaged `76 × 76 × 28` Dome. Of its 161,728 cells, 118,496 lie inside
 the domain. The material budget is 10.5% of that domain. We timed one
-complete run per configuration on development revision `4e4366c`.
+complete run per configuration on revision `4e4366c`. Its solver code
+matches 0.6.0.
 
 | GPU | Assembled (s) | Matrix-free (s) | Speedup | Updates |
 | --- | ---: | ---: | ---: | ---: |
@@ -73,8 +74,9 @@ under that load stays solid.
 
 The [README table](../../README.md#gpu-scaling-across-problem-sizes)
 uses development revision `2344f02`, with both solvers selected
-explicitly. The times are medians, with the sample count given **per
-solver**. We computed each ratio before rounding.
+explicitly. These measurements predate the 0.6.0 changes to density
+roundoff handling and GPU defaults. The times are medians, with the
+sample count given **per solver**. We computed each ratio before rounding.
 
 | GPU | Elements | Runs | Updates | Assembled (s) | Matrix-free (s) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
