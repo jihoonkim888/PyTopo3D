@@ -163,7 +163,8 @@ def test_historical_study_modes_and_support_choices():
     "options,expected",
     [
         (["--stl-level", "2"], 2),
-        ([], 3),
+        ([], 0),
+        (["--smooth-stl"], 3),
         (["--no-smooth-stl"], 0),
     ],
 )

@@ -6,7 +6,7 @@ PyTopo3D publishes to [PyPI](https://pypi.org/project/pytopo3d/) automatically w
 
 Cut a release only when one of these holds; otherwise let changes accumulate on `main`:
 
-- **Milestone** — a roadmap milestone's work has landed (see the Roadmap in the README).
+- **Milestone** — a planned milestone has landed and the changelog records its scope.
 - **Urgent user-facing fix** — install-broken, a crash, data loss, or a security issue.
 
 **Merge ≠ release.** Merge PRs as soon as they are ready, but do not cut a release per PR. Batch related changes — especially fixes in the *same subsystem* — into one release. (For example, the `0.2.0` STL axis-convention fix and the `0.2.1` STL-resolution fix touched the same subsystem and ideally would have shipped together as one release.)
@@ -17,13 +17,13 @@ Cut a release only when one of these holds; otherwise let changes accumulate on 
 
 - **PATCH** (`0.2.0 → 0.2.1`) — backwards-compatible bug fixes.
 - **MINOR** (`0.1.x → 0.2.0`) — new features, **or a breaking change** (permitted in `0.x`).
-- A release number should map to a meaningful unit of change. Maintenance/correctness releases take numbers independently of the Roadmap's feature-milestone numbers; on a collision, push the roadmap milestone up rather than renaming the release.
+- A release number should map to a meaningful unit of change. Assign the next available number for the scope of the change.
 
 ## Checklist for every release
 
 - [ ] Bump `version` in `pyproject.toml` (PyPI rejects re-uploading an existing version).
 - [ ] Add a `CHANGELOG.md` section; put **breaking changes** at the top with a migration note.
-- [ ] If the release completes a Roadmap milestone, mark it **— released** in the README (heading + TOC anchor + ✅ bullets), matching the previously released milestone. The status badges are dynamic and the Zenodo badge is the *concept* DOI, so neither needs a manual bump — the roadmap marker is the only manual README edit per release.
+- [ ] Check the README, notebook install cells, migration notes and changelog against the version to publish. Verify the README links and images on main.
 - [ ] For a silently-changed behaviour, emit a one-time transition warning for one release and remove it the next (see the `0.2.0` STL axis-convention change for the pattern).
 - [ ] CI (the CPU test matrix) is green on `main`.
 - [ ] For a risky breaking change, consider shipping a release candidate (e.g. `0.3.0rc1`) first.

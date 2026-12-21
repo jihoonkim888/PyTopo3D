@@ -1,0 +1,193 @@
+"""Optional CAD checks against independent dimensions and exact pressure integrals."""
+
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import pytopo3d as topo
+
+cq = pytest.importorskip("cadquery")
+
+
+def plate():
+    return (
+        cq.Workplane("XY")
+        .box(16, 8, 4)
+        .faces(">Z")
+        .workplane()
+        .pushPoints([(-5, 0), (5, 0)])
+        .hole(4)
+        .translate((-4, 7, 2))
+    )
+
+
+@pytest.mark.parametrize("pitch", [2.0, 1.0, 0.5])
+def test_end_load_and_pressure_in_world_frame(pitch):
+    shape = cq.Workplane("XY").box(40, 10, 10).translate((11, 32, -7))
+    part = topo.from_cad(shape, pitch=pitch)
+    problem = topo.Problem(part, volume_fraction=0.4)
+    mount = part.faces(normal=(-1, 0, 0), position="min")
+    tip = part.faces("xmax")
+    assert tip.area == pytest.approx(100.0)
+    np.testing.assert_allclose(tip.centroid, (31, 32, -7), atol=1e-10)
+    assert tip.mapping[0]["max_offset"] < 1e-10
+    problem.fix(mount)
+    problem.force(tip, total=(0, 0, -100))
+    assert not problem.fixed_dofs[:, 1:, :].any()
+    assert not problem.nodal_forces[:, :-1, :].any()
+    np.testing.assert_allclose(
+        problem.resultant(about=(-9, 32, -7)), [[0, 0, -100], [0, 4000, 0]], atol=1e-10, rtol=1e-10
+    )
+    problem.pressure(tip, 3)
+    np.testing.assert_allclose(
+        problem.resultant(about=(-9, 32, -7)),
+        [[-300, 0, -100], [0, 4000, 0]],
+        atol=1e-10,
+        rtol=1e-10,
+    )
+
+
+def test_step_roundtrip_coordinates_units_and_trimmed_area(tmp_path):
+    path = tmp_path / "holes.step"
+    plate().val().exportStep(str(path))
+    part = topo.load_step(path, pitch=1.0)
+    assert part.shape == (8, 16, 4)
+    assert part.origin == pytest.approx((-12.0, 3.0, 0.0))
+    y, x, _ = np.indices(part.shape) + 0.5
+    expected = (np.hypot(x - 3, y - 4) > 2) & (np.hypot(x - 13, y - 4) > 2)
+    np.testing.assert_array_equal(part.inside, expected)
+    top = part.faces("zmax")
+    assert top.area == pytest.approx(128 - 8 * np.pi)
+    np.testing.assert_allclose(top.centroid, [-4, 7, 4])
+    assert not top.cells[~expected].any()
+    si = topo.load_step(path, pitch=0.001, unit="m")
+    np.testing.assert_array_equal(part.inside, si.inside)
+    np.testing.assert_allclose(si.bounds, part.bounds / 1000)
+    assert si.faces("zmax").area == pytest.approx(top.area / 1e6)
+    assert si.faces(radius=0.002, all=True).area == pytest.approx(32 * np.pi / 1e6)
+
+
+@pytest.mark.parametrize("pitch", [1.0, 0.5])
+def test_bore_symmetry_orientation_and_pressure(pitch):
+    part = topo.from_cad(plate(), pitch=pitch)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        part.faces(type="cylinder", radius=2)
+    left = part.faces(type="cylinder", radius=2, point=(-11, 7, 2))
+    assert left.area == pytest.approx(16 * np.pi)
+    assert left.mapping[0]["cad_area"] == pytest.approx(16 * np.pi)
+    assert left.mapping[0]["max_offset"] <= pitch / 2
+    assert not left.cells[~part.inside].any()
+    np.testing.assert_allclose(left.centroid, [-9, 7, 2], atol=1e-10)
+    # A bore's outward normal points toward its axis, not into the plate.
+    radial = left.points - [-9, 7, 2]
+    assert np.all((radial * left.normals).sum(axis=1) < 0)
+    p = topo.Problem(part, volume_fraction=0.5)
+    p.pressure(left, 2.0)
+    np.testing.assert_allclose(p.resultant(), np.zeros((2, 3)), atol=1e-10)
+    assert np.any(p.nodal_forces)
+    pair = part.faces(radius=2, all=True)
+    assert len(pair.mapping) == 2
+    assert pair.area == pytest.approx(2 * left.area)
+    np.testing.assert_allclose(pair.centroid, [-4, 7, 2], atol=1e-10)
+
+
+def test_geometric_region_and_invalid_selections(tmp_path):
+    domain = topo.from_cad(plate(), pitch=1)
+    region = cq.Workplane("XY").box(2, 4, 6).translate((-4, 7, 2))
+    mask = domain.mask(region)
+    assert mask.sum() == 2 * 4 * 4
+    assert mask[2:6, 7:9].all()
+    for selector in [
+        {"type": "sphere"},
+        {"type": "plane", "point": (-9, 7, 0)},
+        {"point": (-12, 3, 0)},
+        {"radius": -1},
+        {"normal": (0, 0, 0)},
+        {"radius": 4},
+        {"position": "max"},
+        {},
+    ]:
+        with pytest.raises(ValueError):
+            domain.faces(**selector)
+    with pytest.raises(ValueError, match="solid"):
+        topo.from_cad(plate().faces(">Z"), pitch=1)
+    with pytest.raises(ValueError, match="solid"):
+        topo.from_cad(cq.Compound.makeCompound([plate().val(), region.val()]), pitch=1)
+    with pytest.raises(FileNotFoundError):
+        topo.load_step(tmp_path / "unknown.step", pitch=1)
+    with pytest.raises(ValueError):
+        topo.from_cad(region, pitch=1.0, unit="ft")
+    # A small through bore with no void centres must not map to the outer skin.
+    fine = cq.Workplane().box(6, 4, 2).faces(">Z").workplane().hole(0.25)
+    with pytest.raises(ValueError, match="Refine"):
+        topo.from_cad(fine, pitch=1.0).faces(type="cylinder")
+
+
+def test_resolved_bracket_roundtrip(tmp_path):
+    example = runpy.run_path(str(Path(__file__).parents[1] / "examples/14_cad_bracket.py"))
+    path = tmp_path / "bracket.step"
+    example["stock"]().val().exportStep(str(path))
+    problem, mapping = example["setup"](path)
+    assert len(mapping["mounts"]) == 2
+    problem.validate()
+    control, _ = example["setup"](path, collars=True)
+    control.validate()
+    # Independent counts include the 8 x 4 tip loaded on both problems.
+    assert problem.solid_mask.sum() == 128
+    assert control.solid_mask.sum() == 192
+    assert not (control.solid_mask & ~control.domain.inside).any()
+    np.testing.assert_array_equal(control.nodal_forces, problem.nodal_forces)
+    np.testing.assert_array_equal(control.fixed_dofs, problem.fixed_dofs)
+    assert problem.budget == control.budget == pytest.approx(0.4 * 1008)
+    np.testing.assert_allclose(problem.resultant(), [[0, 0, -100], [0, 2000, 0]], atol=1e-10)
+    problem.save(tmp_path / "bracket.json")
+    loaded = topo.Problem.load(tmp_path / "bracket.json")
+    assert loaded.fingerprint() == problem.fingerprint()
+
+
+def test_build123d():
+    b = pytest.importorskip("build123d")
+    part = topo.from_cad(b.Box(6, 4, 2), pitch=0.1, unit="cm")
+    assert part.shape == (4, 6, 2)
+    np.testing.assert_allclose(part.origin, [-0.3, -0.2, -0.1])
+    assert part.faces("ymin").area == pytest.approx(0.12)
+
+
+def test_mirrored_solid_preserves_outward_orientation():
+    part = topo.from_cad(plate().mirror("YZ"), pitch=1.0)
+    side = part.faces("xmax")
+    np.testing.assert_allclose(side.centroid, [12, 7, 2])
+    assert (side.normals[:, 0] == 1.0).all()
+    wall = part.faces(type="cylinder", point=(11, 7, 2))
+    assert np.all(((wall.points - [9, 7, 2]) * wall.normals).sum(axis=1) < 0)
+
+
+def test_face_between_grid_planes_reports_moment_arm():
+    shape = cq.Workplane("XY").box(6.25, 4, 2, centered=False)
+    part = topo.from_cad(shape, pitch=1.0)
+    tip = part.faces("xmax")
+    (transfer,) = tip.mapping
+    assert transfer["cad_centroid"] == pytest.approx([6.25, 2, 1])
+    assert transfer["mapped_centroid"] == pytest.approx([6, 2, 1])
+    assert transfer["max_offset"] == pytest.approx(0.25)
+    p = topo.Problem(part, volume_fraction=0.5)
+    p.force(tip, total=(0, 0, -10))
+    np.testing.assert_allclose(p.resultant(), [[0, 0, -10], [-20, 60, 0]])
+
+
+def test_step_in_fresh_interpreter(tmp_path):
+    # CadQuery sets compatibility aliases on OCP types when imported.
+    path = tmp_path / "plate.step"
+    plate().val().exportStep(str(path))
+    script = """
+import sys
+import pytopo3d as topo
+part = topo.load_step(sys.argv[1], pitch=1.)
+assert part.faces("xmax").area == 32.
+assert len(part.faces(radius=2., all=True).mapping) == 2
+"""
+    subprocess.run([sys.executable, "-c", script, str(path)], check=True)

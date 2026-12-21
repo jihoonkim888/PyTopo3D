@@ -1,9 +1,14 @@
 # Interactive Python lessons
 
-Each notebook installs PyTopo3D 0.5.0 and runs independently. Start a fresh
-kernel for each lesson. The first five support CPU execution. The last
-requires a compatible NVIDIA GPU and CUDA 12. The GPU lesson raises an
-error if the requested backend is unavailable.
+Run each lesson in a fresh kernel. The installation cells pin the 0.6.0
+release on PyPI. To use the local source tree, run
+`python -m pip install ".[dev]"` from the repository root in the kernel
+environment and skip each notebook's installation cell.
+
+All lessons except 06 run on CPU. Lesson 06 compares the CPU result with
+both CUDA backends and fails if GPU execution is unavailable. It needs a
+CUDA 12 compatible NVIDIA GPU and `python -m pip install ".[dev,gpu]"`
+for local use.
 
 | Lesson | Source | Run in Colab |
 |---|---|---|
@@ -13,6 +18,7 @@ error if the requested backend is unavailable.
 | Reserve a clear passage | [Notebook](04_obstacles.ipynb) | [Open](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/04_obstacles.ipynb) |
 | Optimize an STL cantilever | [Notebook](05_optimize_your_stl.ipynb) | [Open](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/05_optimize_your_stl.ipynb) |
 | Compare CPU and CUDA | [Notebook](06_gpu_acceleration.ipynb) | [Open](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/06_gpu_acceleration.ipynb) |
+| Check a delivered design | [Notebook](07_check_design.ipynb) | [Open](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/07_check_design.ipynb) |
 
 Use the files pane to download the STL and NumPy output before closing a
 hosted runtime. For private geometry use a local notebook environment.

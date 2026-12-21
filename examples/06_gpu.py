@@ -1,7 +1,7 @@
 """Compare CPU and actual CUDA paths after three updates."""
 
 import numpy as np
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
 case = dict(
     nelx=12,
@@ -15,10 +15,10 @@ case = dict(
     tolx=0.0,
     return_info=True,
 )
-cpu, a = top3d(**case)
-gpu, b = top3d(**case, use_gpu=True)
-if "CuPy" not in b["solver"]:
-    raise RuntimeError("A CUDA device and compatible CuPy installation are required")
+cpu, a = topo.top3d(**case)
+gpu, b = topo.top3d(**case, use_gpu=True)
+if "matrix-free" not in b["solver"]:
+    raise RuntimeError("Expected the default matrix-free CUDA solver")
 print(a, b)
 print("Maximum absolute density difference:", np.max(np.abs(cpu - gpu)))
 np.testing.assert_allclose(cpu, gpu, atol=0.002, rtol=0)

@@ -9,6 +9,29 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 
+def add_gpu_options(parser):
+    parser.add_argument(
+        "--gpu", action="store_true",
+        help="Use CUDA with matrix-free H8 and multigrid by default (requires CuPy)",
+    )
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument(
+        "--matrix-free", action="store_true", default=None,
+        help="Select the default matrix-free CUDA solver explicitly (requires --gpu)",
+    )
+    backend.add_argument(
+        "--assembled", dest="matrix_free", action="store_false", default=None,
+        help="Select the previous assembled CUDA solver (requires --gpu)",
+    )
+
+
+def resolve_gpu_backend(parser, args):
+    if args.matrix_free is not None and not args.gpu:
+        parser.error("--matrix-free and --assembled require --gpu")
+    if args.gpu and args.matrix_free is None:
+        args.matrix_free = True
+
+
 def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     """
     Parse command-line arguments for the topology optimization.
@@ -90,12 +113,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
 
     # Performance parameters
     performance_group = parser.add_argument_group("Performance parameters")
-    performance_group.add_argument(
-        "--gpu",
-        action="store_true",
-        default=False,
-        help="Enable GPU acceleration when available (requires CuPy)",
-    )
+    add_gpu_options(performance_group)
 
     # Output parameters
     output_group = parser.add_argument_group("Output parameters")
@@ -126,7 +144,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         "--smooth-stl",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Apply smoothing to the exported STL (default: on unless preserving boundaries)",
+        help="Apply smoothing to the exported STL (default: off, may alter interfaces)",
     )
     output_group.add_argument(
         "--smooth-iterations",
@@ -219,6 +237,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     )
 
     parsed = parser.parse_args(args)
+    resolve_gpu_backend(parser, parsed)
     if parsed.convergence_steps < 1:
         parser.error("--convergence-steps must be positive")
     if (not parsed.output.endswith(".npy") or os.path.basename(parsed.output) != parsed.output
@@ -240,7 +259,10 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         if parsed.stl_level != 0.5 or parsed.smooth_stl:
             parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
     if parsed.smooth_stl is None:
-        parsed.smooth_stl = not parsed.preserve_boundaries
+        if parsed.export_stl and not parsed.preserve_boundaries:
+            from pytopo3d.utils.release_notice import warn_060_once
+            warn_060_once("export")
+        parsed.smooth_stl = False
     return parsed
 
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pytopo3d.core.optimizer import OptimizationError
+from pytopo3d.core.optimizer import OptimizationError, _resolve_backend
 from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.core.quality import assess_design, inspect_stl, verification_summary
 
@@ -41,6 +41,7 @@ def main():
     args = parse_args()
 
     try:
+        _resolve_backend(args.gpu, args.matrix_free)
         # Setup experiment, logging and results manager
         logger, results_mgr = setup_experiment(
             verbose=args.verbose,
@@ -155,7 +156,7 @@ def main():
             animation_frequency=getattr(args, "animation_frequency", 10),
             logger=logger,
             combined_obstacle_mask=combined_obstacle_mask,
-            use_gpu=args.gpu,
+            use_gpu=args.gpu, matrix_free=args.matrix_free,
             return_info=True,
             solid_mask=solid_mask,
             preserve_loads=args.preserve_loads,
@@ -265,7 +266,7 @@ def main():
         if args.assess_quality or args.verify:
             quality = assess_design(
                 xPhys, volfrac=args.volfrac, penal=history["penal"], threshold=args.stl_level,
-                **boundary, stl_path=stl_path, use_gpu=args.gpu,
+                **boundary, stl_path=stl_path, use_gpu=args.gpu, matrix_free=args.matrix_free,
             )
             metrics["quality"] = quality
             metrics["verification"] = verification_summary(

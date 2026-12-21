@@ -16,7 +16,7 @@ from unittest.mock import patch
 import numpy as np
 from scipy.io import loadmat
 
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 from tests.test_gradient_check import _build
 
 DIGEST = "60c16f15370eb0aadbabb8c438c7c8f8145a1af526839dc55b4cc370ffac947f"
@@ -87,7 +87,7 @@ def compare(source, octave, case, *, legacy_stop=False):
     ]
     final = mapped(ref["xPhys"])
     cf = ev.evaluate(final, p)[0]
-    actual, history = top3d(
+    actual, history = topo.top3d(
         nx, nz, ny, vf, p, r, 0.5, maxloop=200, tolx=0.01, save_history=True,
         history_frequency=1, preserve_loads=False, **({"convergence_steps": 1} if legacy_stop else {}),
     )

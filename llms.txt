@@ -1,10 +1,19 @@
 # PyTopo3D
 
-> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The 0.5.0 release uses a single-update stopping rule. The development checkout requires three consecutive final-stage changes within tolerance by default. Use convergence_steps=1 to recover the old rule in the checkout.
+> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The research API is available in PyTopo3D 0.6.0.
 
-Install with python -m pip install pytopo3d==0.5.0. Use the Python package from any directory. The CLI requires a repository checkout. Arrays are [y, x, z]. Force components are [Fx, Fy, Fz]. Use return_info=True to check solver, stop_reason and connectivity. Loaded cells are solid by default. Set preserve_loads=False to match the 0.4.0 design space.
+Install with python -m pip install pytopo3d==0.6.0 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.6.0" for single-solid STEP, CadQuery and build123d geometry. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
 
 ## Start
+
+- [Dome and cantilever GPU timings](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/gpu-performance.md)
+- [Large grids and CUDA memory measurements](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/matrix-free.md)
+- [Independent GPU jobs](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/15_gpu_batch.py)
+- [Mount and gripper assembly checks](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/industrial.md)
+- [Problem definition, replay and evaluation](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/research.md)
+- [Assign loads and constraints to STEP faces](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/cad.md)
+- [Benchmark dataset example](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/13_benchmarks.py)
+- [Evidence and scope](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/research-results.md)
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
 - [Python API and STL workflow](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
@@ -30,8 +39,8 @@ Install with python -m pip install pytopo3d==0.5.0. Use the Python package from 
 
 - [Equations and physical assumptions](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/scope.md)
 - [Tests and measured results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/results.md)
-- [Current stopping rule and paired Top3d controls](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
-- [Historical single-update Top3d failure in 12% of cells](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
+- [Stopping rules and paired Top3d checks](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
+- [Legacy single-update control with a 12% density discrepancy](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
 
 ## Further examples
 

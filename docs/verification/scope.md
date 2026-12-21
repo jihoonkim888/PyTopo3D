@@ -7,11 +7,21 @@ minimum-compliance problem with inspectable inputs, solver behaviour and
 outputs. Correct equations, diagnosed failures and repeatable small examples
 take priority over speed or new features.
 
+## Development API
+
+The [research API](../research.md) adds physical pitch, material data, fixed
+translations per node, face traction and pressure, callback snapshots and
+[optional CAD transfer](../cad.md). Its element stiffness uses the unit
+H8 matrix for the specified Poisson ratio multiplied by E times pitch.
+The relative void stiffness remains 1e-9. The older array defaults below
+describe the historical controls.
+
 ## Required behaviour
 
 * One static load vector, homogeneous isotropic small-strain elasticity,
-  trilinear unit cubes on a rectangular grid, SIMP and an optimality criteria
-  (OC) update. E0 = 1, Emin = 1e-9 and Poisson ratio = 0.3. Void cells keep
+  trilinear cubes on a rectangular grid, SIMP and an optimality criteria
+  (OC) update. The defaults are unit pitch, E0 = 1, Emin = 1e-9 and
+  Poisson ratio = 0.3. Void cells keep
   the numerical stiffness floor. A solved system does not prove that the
   solid material connects the load to its supports.
 * Public coordinates and force components are (x,y,z). Arrays are indexed
@@ -20,11 +30,13 @@ take priority over speed or new features.
   The Python API splits a custom element force equally among eight nodes
   and fixes all three translations of every corner of a supported element.
   The CLI uses the defaults. The common paths must agree on identical inputs.
-* Designable cells are the voxelized STL interior (or the full grid) minus
-  obstacles. Pitch sets voxelization resolution. The solver uses unit elements
-  and exports use grid coordinates. No CAD world transform is retained.
-* Count three consecutive final-stage changes within tolerance by default.
-  A stage transition starts the count at zero. See [stopping checks](stopping.md).
+* In the historical CLI and array examples, active cells are the voxelized
+  interior (or full grid) minus obstacles. Pitch sets the CLI voxelization
+  resolution. Array exports use grid coordinates. The research workflow
+  also records the physical origin, pitch and units.
+* For a free design the development solver requires three consecutive
+  final-stage updates within tolerance. [Stopping checks](stopping.md) cover
+  a temporary crossing and backward compatibility.
 * Report convergence separately from an iteration cap. Record density and
   compliance for the same iterate, including initial and returned states
   when history is enabled. Fail clearly on invalid inputs or failed solves.
@@ -72,6 +84,7 @@ engineering certification.
 
 No multiple independent load cases, unstructured meshes, nonlinear or dynamic
 analysis, stress/buckling constraints, multiphysics, multi-material designs
-or manufacturing constraints. See the [known Top3d shape difference](top3d.md). GUI, web integration, mass minimization, MMA,
-robust erosion/dilation and callbacks are future decisions. A prototype
+or manufacturing constraints. See the [paired Top3d checks](stopping.md)
+and the [original discrepancy](top3d.md). GUI, web integration, mass minimization, MMA,
+and robust erosion/dilation are future decisions. A prototype
 or roadmap entry does not imply support.

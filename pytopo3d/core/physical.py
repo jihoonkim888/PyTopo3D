@@ -57,6 +57,9 @@ class DensityMap:
 
     def __call__(self, x, beta):
         field = apply_filter(self.H, x, self.Hs, x.shape, use_gpu=self.xp is not np)
+        # Both sparse and FFT weighted averages can round just outside [0, 1].
+        # Restore the physical bounds here, before projection and SIMP.
+        self.xp.clip(field, 0.0, 1.0, out=field)
         rho, derivative = project(field, beta, self.xp)
         rho[self.excluded] = 0.0
         if self.solid is not None:

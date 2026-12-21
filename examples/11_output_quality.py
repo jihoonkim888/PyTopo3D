@@ -5,18 +5,15 @@ from pathlib import Path
 
 import numpy as np
 
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.core.preservation import resolve_solid_mask
-from pytopo3d.core.quality import assess_design, verification_summary
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d as topo
 
 
 def run(folder):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=False)
     nx, ny, nz = 12, 4, 6
-    pads = resolve_solid_mask((ny, nx, nz), preserve_supports=True)
-    rho, info = top3d(
+    pads = topo.resolve_solid_mask((ny, nx, nz), preserve_supports=True)
+    rho, info = topo.top3d(
         nx,
         ny,
         nz,
@@ -31,14 +28,14 @@ def run(folder):
     )
     np.save(folder / "density.npy", rho)
     mesh = folder / "design.stl"
-    voxel_to_stl(
+    topo.voxel_to_stl(
         rho,
         str(mesh),
         preserve_boundaries=True,
         projection_beta=info["projection_beta"],
         solid_mask=pads,
     )
-    quality = assess_design(
+    quality = topo.assess_design(
         rho,
         volfrac=0.4,
         penal=info["penal"],
@@ -48,7 +45,7 @@ def run(folder):
     report = {
         "optimization": info,
         "quality": quality,
-        "verification": verification_summary(quality, info["stop_reason"], require_stl=True),
+        "verification": topo.verification_summary(quality, info["stop_reason"], require_stl=True),
     }
     (folder / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False))
     return report

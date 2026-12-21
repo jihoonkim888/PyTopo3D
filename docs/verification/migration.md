@@ -1,11 +1,57 @@
 # Migration notes
 
-## From 0.5.0 to the development checkout
+## From 0.5.0 to 0.6.0
 
-New solves require three consecutive final-stage updates within `tolx`.
-With a tight budget you may now see `maxloop` even after a small update.
-Use `convergence_steps=1` in `top3d` or `--convergence-steps 1` in the CLI
-to reproduce the 0.5.0 rule. See [the stopping checks](stopping.md).
+- A free design now needs three consecutive final-stage updates within
+  `tolx`. Earlier results, update counts and termination at a tight budget
+  can change. Set `convergence_steps=1` in `top3d` or `OptimizationSettings`,
+  or pass `--convergence-steps 1` in the CLI, for the old behavior. For saved
+  JSON files `topo.OptimizationSettings.load(path)` assumes one update if
+  the key is missing. When unpacking an old dictionary yourself, set the
+  key explicitly.
+  A prescribed design still needs zero updates. See the
+  [stopping study](stopping.md) for the original comparison and new controls.
+
+- Use `import pytopo3d as topo`. The previous submodule imports and
+  positional `top3d` calls remain available. See the [new problem API](../research.md).
+- **STL smoothing is now off by default** in Python and the CLI. To replay
+  the old standard export set `smooth_mesh=True` in `voxel_to_stl`, or
+  use `--smooth-stl`. Boundary interpolation still requires smoothing off.
+  This changes the exported file and may change CLI verification outcomes.
+  Changing the export option alone leaves the optimized densities unchanged.
+- Use `topo.stl_to_design_space` for the old surface-touch voxelization.
+  The new `topo.load_stl` samples centres from the minimum bounding corner.
+  These methods can produce different grids, volumes and supports. Avoid
+  mixing an earlier mask or density with a new grid.
+- Grid checks now flag a change in sampled occupancy when the original
+  density is available. `topo.evaluate` also checks the closed STL volume. Keep the problem manifest with the output.
+  STL alone cannot recover its units or the problem constraints.
+
+- CPU remains the default. `use_gpu=True` and `--gpu` now select the
+  [matrix-free solver](../matrix-free.md). Add `matrix_free=False` or
+  `--assembled` to reproduce assembled CUDA. GPU requests now fail if
+  CuPy or CUDA is unavailable. Omit the request to use CPU.
+  Reanalysis has an independent backend selection. Different arithmetic
+  can change the stopping update or topology.
+- `topo.OptimizationSettings.load(path)` preserves explicit GPU selections.
+  A GPU record without `matrix_free` replays as assembled. On CPU, the
+  old `matrix_free=false` default loads as `None`. It selects no CUDA
+  solver until you request a GPU.
+  New settings use `None` for automatic selection. With
+  `settings.to_dict()`, GPU runs record the selected solver and automatic
+  CPU runs leave the CUDA choice open. To change devices and select the
+  new default, use `replace(settings, use_gpu=..., matrix_free=None)`
+  from `dataclasses`. When unpacking a legacy GPU dictionary directly,
+  set `matrix_free=False` explicitly. Use booleans for both switches.
+  Integer flags such as `use_gpu=1` are rejected.
+- Physical density filtering now bounds roundoff at 0 and 1 on all
+  backends. The research API accepts stored densities up to 1e-12
+  outside those bounds and clips a copy before mask checks and export.
+  Excluded and prescribed solid cells still require exactly 0 and 1
+  respectively after bounding.
+- On the first use of the new stopping rule or default standard STL
+  treatment, 0.6.0 emits a separate warning for each change. The 0.5.0
+  load preservation notice has retired. The load pads remain enabled.
 
 ## From 0.4.0 to 0.5.0
 
@@ -84,11 +130,12 @@ The positional signature and default density-only return are preserved.
 Use this small example to record the actual solver and stop condition.
 
 ```python
-from pytopo3d.core.optimizer import OptimizationError, top3d
+import pytopo3d as topo
+import pytopo3d.core.optimizer
 
 try:
-    rho, info = top3d(12, 8, 6, .3, 3., 3., .5, return_info=True)
-except OptimizationError as error:
+    rho, info = topo.core.optimizer.top3d(12, 8, 6, .3, 3., 3., .5, return_info=True)
+except topo.core.optimizer.OptimizationError as error:
     print(error.history["iterations"])
     raise
 
@@ -118,8 +165,9 @@ print(info["solver"], info["stop_reason"], info["compliance"])
   **total** physical volume, zero on obstacles. Do not add a division offset.
   OC raises `ValueError` when the move limit makes the volume target
   unreachable.
-* A CuPy installation without a GPU solver now fails explicitly. If CuPy is
-  absent, top3d retains its logged CPU fallback. Check the reported solver.
+* In 0.4.0, an incomplete CuPy installation raised an error and a
+  missing installation triggered a logged CPU fallback. In 0.6.0 either
+  condition raises an error for the requested GPU solver.
 
 ## CLI and geometry
 

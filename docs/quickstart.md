@@ -4,28 +4,30 @@ Use a small CPU problem first. PyTopo3D minimizes compliance under an upper
 volume bound. It returns a density field. Set the supports and loads to
 match your problem before treating the result as a design.
 
+See the [problem-based API](research.md) to save loads and compare designs.
+
 ## Install
 
-Use Python 3.10 to 3.12 for the tested CPU path. The release used here is
-[0.5.0](https://pypi.org/project/pytopo3d/0.5.0/). Check your interpreter
-if search results point to older versions.
+Use Python 3.10 to 3.12 for the tested CPU path. Install the package from
+PyPI. Confirm the version in your active interpreter.
 
 ```sh
-python -m pip install "pytopo3d==0.5.0"
+python -m pip install pytopo3d==0.6.0
 python -c "from importlib.metadata import version; print(version('pytopo3d'))"
 ```
 
 The wheel provides the Python package. Clone the repository for
-`main.py`, example files and tests. In a checkout, running Python from
+`main.py`, example files and tests. Install a checkout with
+`python -m pip install .` from its root. Running Python from
 the repository root can select the source tree over an installed wheel.
 
 ## Solve without a GUI
 
 ```python
 import numpy as np
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
 
-rho, info = top3d(
+rho, info = topo.top3d(
     nelx=12, nely=4, nelz=6,
     volfrac=0.40, penal=3.0, rmin=1.5, disp_thres=0.5,
     return_info=True,
@@ -39,8 +41,8 @@ assert rho.mean() <= 0.405
 The clamp is at x = 0. Unit forces point down at every node on the
 opposite lower edge. The four cells along that edge stay solid and count
 toward the volume limit. Use `preserve_loads=False` for the previous design
-space. A reference run with PyPardiso took 64 updates and
-returned a compliance near 990.69. Solver versions and tolerances can
+space. A reference run with PyPardiso took 66 updates and
+returned a compliance near 990.42. Solver versions and tolerances can
 change the path. Inspect `stop_reason` before comparing runs.
 
 ## Inspect the geometry
@@ -49,9 +51,7 @@ Continue in the same Python session. The mesh uses x, y, z coordinates.
 The array uses y, x, z. The exporter performs the conversion.
 
 ```python
-from pytopo3d.utils.export import voxel_to_stl
-
-mesh = voxel_to_stl(rho, level=0.5, smooth_mesh=False)
+mesh = topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 print(mesh.bounds, mesh.is_watertight)
 ```
 

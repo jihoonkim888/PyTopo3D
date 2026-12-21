@@ -8,6 +8,28 @@ lists changes affecting existing designs.
 
 ## Notes
 
+### 2026-12-21 | 0.6.0 local release candidate
+
+Use the [problem API](../docs/research.md) and [STEP adapter](../docs/cad.md)
+for new work. The [migration guide](../docs/verification/migration.md)
+covers three consecutive small updates and unsmoothed STL export.
+[Matrix-free CUDA](../docs/matrix-free.md) is now the default for GPU
+requests. CPU remains the default device. For previous GPU runs use
+`matrix_free=False` or `--gpu --assembled`. Load saved settings through
+`OptimizationSettings.load`. The [batch example](../examples/15_gpu_batch.py)
+distributes independent problems.
+
+The [README GPU benchmarks](../docs/verification/gpu-performance.md)
+compare time to convergence on the same GPU model. Keep the standard
+Dome comparison separate from the refined rendering and the
+fixed-update probes in the solver guide.
+
+The [regression results](../docs/verification/results.md#gpu-default-regression)
+cover the examples and density bounds. Both [industrial cases](../docs/industrial.md)
+ran from their initial states to convergence. The mount again passed its
+probes but failed strict STL verification at two cell centres. The gripper
+passed every check.
+
 The [README gallery](../docs/gallery.md#nine-designs-at-convergence) shows
 the refined grids with the three-update rule. Keep the 0.5.0 animation
 and reproduction instructions separate. Record the Rotor repeat that
@@ -46,7 +68,7 @@ volume screens. Use `--verify` to require convergence and output checks.
 
 ### 2026-12-17 | Projected STL interpolation
 
-The [optional exporter](../docs/python-api.md#boundary-preserving-stl-export-development)
+The [optional exporter](../docs/python-api.md#boundary-preserving-stl-export)
 uses the actual beta and original masks. See the
 [paired measurements](../docs/verification/output-quality.md#boundary-preserving-stl-comparison)
 for nine gallery cases and the separate STL pedestal. Rotor, Fork and

@@ -38,9 +38,10 @@ MEAN_TOL = 5e-3
     "nx,ny,nz,radius",
     [(12, 6, 6, 1.5), (12, 8, 6, 1.5), (12, 6, 8, 1.5), (30, 15, 10, 3.0)],
 )
-def test_cpu_gpu_density_parity(nx, ny, nz, radius):
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_cpu_gpu_density_parity(nx, ny, nz, radius, matrix_free):
     cpu_case = dict(SMALL_CASE, nelx=nx, nely=ny, nelz=nz, rmin=radius, use_gpu=False)
-    gpu_case = dict(cpu_case, use_gpu=True)
+    gpu_case = dict(cpu_case, use_gpu=True, matrix_free=matrix_free)
 
     cpu = np.asarray(top3d(**cpu_case))
     gpu = np.asarray(top3d(**gpu_case))
@@ -54,7 +55,8 @@ def test_cpu_gpu_density_parity(nx, ny, nz, radius):
     assert abs(float(cpu.mean()) - float(gpu.mean())) < MEAN_TOL
 
 
-def test_masked_first_step(monkeypatch):
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_masked_first_step(monkeypatch, matrix_free):
     """Inspect sensitivities at the actual OC boundary for both backends."""
     from pytopo3d.core import optimizer
     from tests.test_independent_fem import CASE
@@ -71,7 +73,7 @@ def test_masked_first_step(monkeypatch):
     obstacle[1, 2, 0] = True
     case = dict(CASE, obstacle_mask=obstacle, maxloop=1, save_history=True)
     cpu, hc = top3d(**case)
-    gpu, hg = top3d(**case, use_gpu=True)
+    gpu, hg = top3d(**case, use_gpu=True, matrix_free=matrix_free)
     assert [s[0] for s in snapshots] == [False, True]
     for a, b in zip(snapshots[0][1:], snapshots[1][1:]):
         np.testing.assert_allclose(a, b, rtol=1e-4, atol=1e-6)
@@ -80,7 +82,8 @@ def test_masked_first_step(monkeypatch):
                                rtol=1e-4, atol=1e-6)
 
 
-def test_cylinder_to_convergence():
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_cylinder_to_convergence(matrix_free):
     """A separate stop-by-tolerance test, independent of the fixed-budget cases."""
     from pathlib import Path
     from pytopo3d.utils.obstacles import parse_obstacle_config_file
@@ -89,8 +92,9 @@ def test_cylinder_to_convergence():
     mask = parse_obstacle_config_file(config, (8, 12, 6))
     case = dict(SMALL_CASE, nely=8, rmin=3., obstacle_mask=mask, maxloop=2000, return_info=True)
     cpu, a = top3d(**case)
-    gpu, b = top3d(**dict(case, use_gpu=True))
+    gpu, b = top3d(**dict(case, use_gpu=True, matrix_free=matrix_free))
     assert "CuPy" in b["solver"]
+    assert ("matrix-free" in b["solver"]) == matrix_free
     for rho, result in ((cpu, a), (gpu, b)):
         assert result["stop_reason"] == "converged"
         assert result["change"] <= case["tolx"]
@@ -113,7 +117,8 @@ def test_oc_extreme_gain_ratio_on_device():
 
 
 @pytest.mark.parametrize("beta", [4., 16.])
-def test_projected_solid_gradients_and_reanalysis(monkeypatch,beta):
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_projected_solid_gradients_and_reanalysis(monkeypatch,beta, matrix_free):
     from pytopo3d.core import optimizer
     from pytopo3d.core.quality import assess_design
     from tests.test_projection import CASE, masks
@@ -131,12 +136,12 @@ def test_projected_solid_gradients_and_reanalysis(monkeypatch,beta):
     case = dict(CASE, **options, projection=True, projection_beta=beta, beta_continuation=False,
                 maxloop=1, return_info=True)
     cpu, a = top3d(**case)
-    gpu, b = top3d(**case, use_gpu=True)
+    gpu, b = top3d(**case, use_gpu=True, matrix_free=matrix_free)
     assert [s[0] for s in snapshots] == [False, True]
     for x, y in zip(snapshots[0][1:], snapshots[1][1:]):
         np.testing.assert_allclose(x, y, rtol=1e-4, atol=1e-6)
     np.testing.assert_allclose(cpu, gpu, rtol=0, atol=.002)
     assert b["compliance"] == pytest.approx(a["compliance"], rel=1e-4)
-    check = assess_design(gpu, **options, volfrac=case["volfrac"], use_gpu=True)
+    check = assess_design(gpu, **options, volfrac=case["volfrac"], use_gpu=True, matrix_free=matrix_free)
     assert "CuPy" in check["solver"]
     assert check["physical"]["compliance"] == pytest.approx(b["compliance"], rel=1e-4)

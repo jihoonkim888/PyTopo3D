@@ -10,17 +10,19 @@ from importlib.metadata import version
 import numpy as np
 import psutil
 
-from pytopo3d.core.optimizer import top3d
+import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 from pytopo3d.utils.filter import build_filter
 from pytopo3d.utils.solver import get_solver
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     parser.add_argument("--large", action="store_true")
     parser.add_argument("--save", help="Optional path for the final .npy density")
     args = parser.parse_args()
+    resolve_gpu_backend(parser, args)
     shape = (30, 15, 10) if args.large else (12, 8, 6)
     data = dict(
         python=platform.python_version(),
@@ -44,7 +46,7 @@ def main():
     data.update(filter_seconds=time.perf_counter() - start, nonzeros=H.nnz)
     del H
     start = time.perf_counter()
-    rho, info = top3d(
+    rho, info = topo.top3d(
         *shape,
         0.3,
         3.0,
@@ -54,6 +56,7 @@ def main():
         preserve_loads=False,  # Match the published v0.4.0 benchmark.
         tolx=0.01,
         use_gpu=args.gpu,
+        matrix_free=args.matrix_free,
         return_info=True,
     )
     data.update(info, seconds=time.perf_counter() - start)

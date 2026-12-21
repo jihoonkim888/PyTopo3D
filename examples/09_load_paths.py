@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d as topo
+from pytopo3d.cli.parser import add_gpu_options, resolve_gpu_backend
 
 # x, y, z element counts, available volume fraction and filter radius.
 CASES = {
@@ -40,11 +40,11 @@ def patches(name):
     return fixed, force
 
 
-def run(name, out, gpu):
+def run(name, out, gpu, *, matrix_free=None):
     nx, ny, nz, volume, radius = CASES[name]
     out.mkdir(parents=True, exist_ok=False)
     fixed, force = patches(name)
-    rho, info = top3d(
+    rho, info = topo.top3d(
         nx,
         ny,
         nz,
@@ -57,6 +57,7 @@ def run(name, out, gpu):
         save_history=True,
         history_frequency=5,
         use_gpu=gpu,
+        matrix_free=matrix_free,
     )
     if gpu and "CuPy" not in info["solver"]:
         raise RuntimeError("CUDA was requested but not used")
@@ -71,7 +72,7 @@ def run(name, out, gpu):
             for k in ("density_history", "iteration_history", "compliance_history")
         },
     )
-    mesh = voxel_to_stl(rho, smooth_mesh=False)
+    mesh = topo.voxel_to_stl(rho, smooth_mesh=False)
     mesh.export(str(out / f"{name}.stl"))
     print(name, info, "Watertight:", mesh.is_watertight, "Bodies:", mesh.body_count)
     (out / "summary.json").write_text(
@@ -82,7 +83,8 @@ def run(name, out, gpu):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
-    parser.add_argument("--gpu", action="store_true")
+    add_gpu_options(parser)
     parser.add_argument("--out", type=Path, help="New directory for this run")
     args = parser.parse_args()
-    run(args.case, args.out or Path(args.case), args.gpu)
+    resolve_gpu_backend(parser, args)
+    run(args.case, args.out or Path(args.case), args.gpu, matrix_free=args.matrix_free)

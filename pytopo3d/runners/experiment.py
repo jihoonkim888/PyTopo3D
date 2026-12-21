@@ -120,6 +120,7 @@ def execute_optimization(
     penal_continuation=False,
     continuation_interval=50,
     convergence_steps: int = 3,
+    matrix_free: Optional[bool] = None,
 ) -> Tuple[np.ndarray, Optional[Dict], float]:
     """
     Run the topology optimization process.
@@ -141,7 +142,8 @@ def execute_optimization(
         animation_frequency: Frequency of saving frames for animation
         logger: Configured logger
         combined_obstacle_mask: Combined obstacle and design space mask
-        use_gpu: Whether to use GPU acceleration if available
+        use_gpu: Request CUDA acceleration (requires CuPy)
+        matrix_free: CUDA defaults to matrix-free. False selects assembled CG.
 
     Returns:
         Tuple containing density, optional history or solver info, and runtime in seconds
@@ -186,6 +188,7 @@ def execute_optimization(
         save_history=create_animation,
         history_frequency=animation_frequency,
         use_gpu=use_gpu,
+        matrix_free=matrix_free,
         return_info=return_info,
         solid_mask=solid_mask,
         preserve_loads=preserve_loads,

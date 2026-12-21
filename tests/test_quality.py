@@ -103,6 +103,7 @@ def test_actual_file_drives_stl_diagnostics(tmp_path):
     voxel_to_stl(np.ones_like(rho), str(path), smooth_mesh=False)
     q = assess_design(rho, volfrac=1.0, obstacle_mask=mask, solid_mask=solid, stl_path=path)
     assert q["stl"]["changed_cells"] == 1
+    assert "stl.changed_cells" in q["flags"]
     assert "stl.obstacle_intrusions" in q["flags"]
     assert q["stl"]["compliance"] != q["binary"]["compliance"]
     voxel_to_stl(rho, str(path), smooth_mesh=True, smooth_iterations=5)

@@ -3,15 +3,21 @@
 - **One load case.** Adding forces combines them in one right-hand side.
   Independent load cases, worst-case objectives and stress constraints
   are outside the solver. Choose a different formulation for those tasks.
+- **One GPU per solve.** The [batch example](../examples/15_gpu_batch.py)
+  runs independent cases. Each grid, multigrid hierarchy and work space
+  must fit on its own device.
 - **One objective.** The design minimizes compliance under a bound on
   material volume. It cannot minimize mass under a stiffness constraint,
   impose buckling limits or certify strength.
 - **Discretization.** The analysis uses small-strain isotropic elasticity
-  on unit hexahedra. The material uses a fixed Poisson ratio of 0.3,
-  unit solid modulus and a stiffness floor of 1e-9. The library accepts STL as a voxelized domain.
-  Direct STEP import and unstructured analysis are unsupported.
-- **Supports and attachment points.** The public mask cannot express a
-  roller or directional constraint. Fixing nodes does not preserve bolt
+  on cubic hexahedra. The defaults are unit pitch, Poisson ratio 0.3,
+  unit solid modulus and a relative stiffness floor of 1e-9. The
+  [CAD adapter](cad.md) maps selected planar and cylindrical faces of
+  one solid to a grid. It cannot resolve assemblies, contact, arbitrary
+  surface tractions or features smaller than the pitch. Unstructured
+  analysis is limited to a separate validation script.
+- **Supports and attachment points.** The cell mask fixes all translations.
+  Use `problem.fix(face, axes="z")` for a directional restraint. Fixing nodes does not preserve bolt
   bosses by default. Version 0.5.0 reserves load cells.
   Use `preserve_supports=True` or specify a `solid_mask` for mounting pads.
   Reserving a pad alone cannot guarantee a load path to a support.
@@ -20,10 +26,12 @@
 - **Reproduction.** The [published Top3d comparison](verification/top3d.md)
   found that 12% of cells in one final design differed in density by more
   than 0.05. The limit was 2% of cells. The
-  objective and both derivatives agreed at identical states. Do not assume
+  objective and both derivatives agreed at identical states. Both controls
+  passed under the [three-update rule](verification/stopping.md). Do not assume
   the same final topology across solvers, versions or update rules.
 - **Geometry.** Density thresholds and smoothing can change topology.
-  An exported STL does not recover the original CAD origin or units. TPMS
+  STL has no unit metadata. The research API retains the origin and pitch
+  in its problem file. Earlier array exports use grid coordinates. TPMS
   infill and shells do not preserve optimized volume or stiffness.
   A closed mesh alone gives no guarantee of printability or performance.
 

@@ -104,7 +104,7 @@ The largest CPU/GPU difference on the default grid was 2.10e-6 in density
 and 3.43e-9 in mean volume fraction. No cell exceeded 0.05. The largest
 grid was a GPU capacity check only. Use the environment in
 [the numerical review](results.md) and call
-`top3d(nx, ny, nz, .3, 3., 3., .5, maxloop=3, return_info=True, use_gpu=gpu)`.
+`top3d(nx, ny, nz, .3, 3., 3., .5, maxloop=3, return_info=True, use_gpu=gpu, matrix_free=False)`.
 
 A repeat after the OC edge-case fixes used the same settings. On 60 × 30 × 20
 the maximum CPU/GPU density difference was 2.32e-6, the volume fraction

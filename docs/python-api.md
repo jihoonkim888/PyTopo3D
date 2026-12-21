@@ -1,39 +1,44 @@
-# Python API for the development checkout
+# Python API for 0.6.0
 
-For the installed 0.5.0 release, see the [versioned reference](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/python-api.md).
+Install with `python -m pip install .` from the repository root. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
 
-Start with the [working cantilever](quickstart.md). The public solve
-function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
+Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
 
 ```python
-top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
+topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
       obstacle_mask=None, force_field=None, support_mask=None,
       tolx=0.01, maxloop=2000, save_history=False, history_frequency=10,
-      use_gpu=False, *, return_info=False, convergence_steps=3, solid_mask=None,
-      preserve_loads=True, preserve_supports=False,
+      use_gpu=False, *, return_info=False, matrix_free=None, convergence_steps=3, solid_mask=None,
+      preserve_loads=None, preserve_supports=False,
       projection=False, projection_beta=16.0, beta_continuation=True,
-      penal_continuation=False, continuation_interval=50)
+      penal_continuation=False, continuation_interval=50,
+      nodal_forces=None, fixed_dofs=None, young_modulus=1.,
+      poisson_ratio=.3, pitch=1., callback=None)
 ```
 
 | Argument | Meaning |
 |---|---|
-| nelx, nely, nelz | Positive element counts in x, y, z. Unit cubes with z up. |
+| nelx, nely, nelz | Positive element counts in x, y, z. Cubic elements with z up. |
 | volfrac | Positive upper limit at most 1, relative to the available cells. |
 | penal, rmin | SIMP exponent at least 1 and positive filter radius in grid units. Radius at most 1 gives identity filtering. |
 | disp_thres | Required display compatibility value in [0, 1]. This does not threshold the returned densities. |
 | obstacle_mask | Boolean array of shape (nely, nelx, nelz). True excludes a cell from the design. |
 | support_mask | Same shape and dtype. True fixes the eight corners of that cell in all three translations. None clamps the x = 0 face. |
 | force_field | Finite real array of shape (nely, nelx, nelz, 3). A cell force [Fx, Fy, Fz] is shared equally among its eight nodes. None loads each far bottom edge node in negative z. |
-| preserve_loads | True by default. Keep all nonzero force cells full, or the available cells along the default line load. |
+| nodal_forces, fixed_dofs | Optional arrays of shape (nely+1, nelx+1, nelz+1, 3). Use one representation per condition. Nodal input needs explicit material pads. |
+| pitch, young_modulus, poisson_ratio | Edge length, modulus in force per squared length and Poisson ratio. Defaults 1, 1, 0.3. |
+| callback | Optional function receiving a snapshot including a copy of physical density at each evaluated state. |
+| preserve_loads | None selects True for cell forces and False for explicit nodal forces. Keep all nonzero force cells full, or the available cells along the default line load. |
 | preserve_supports | False by default. True reserves the supplied support cells, or the available layer at x = 0 for the default clamp. |
 | solid_mask | Boolean [y,x,z] cells reserved at density one within the same volume budget. |
 | projection, projection_beta | Opt into a smooth tanh projection. Target sharpness is in [1, 16]. |
 | beta_continuation | With projection enabled, start at 1 and double up to the target. False uses fixed beta from state zero. |
 | penal_continuation | Independently ramp the SIMP power from 1 to penal in four equal increments. |
 | continuation_interval | Positive update count between stages. Both ramps share the same clock. |
-| tolx, maxloop | Tolerance on maximum design change and, with projection, physical change. The total update budget includes continuation. |
-| convergence_steps | Positive integer. Require three consecutive qualifying updates in the final stage by default. Set to 1 to recover the previous rule. |
-| use_gpu | Request CuPy. Check the reported solver. The returned density is a NumPy array on both paths. |
+| tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
+| convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
+| use_gpu | Default False (CPU). True requires CuPy and a visible CUDA device. The returned density is a NumPy array on both paths. |
+| matrix_free | Default None selects [matrix-free H8 and multigrid](matrix-free.md) on GPU. True explicitly requests this solver and requires `use_gpu=True`. False keeps assembled CUDA when GPU is requested. |
 
 ## Interpret the result
 
@@ -44,9 +49,9 @@ Both request one final objective evaluation.
 | Field | Interpretation |
 |---|---|
 | solver | Backend actually used. Require "CuPy" for a GPU comparison. |
-| stop_reason | `converged` means the [stopping condition](verification/stopping.md) held, even on the last allowed update. `maxloop` means the budget expired first. |
-| stable_steps, convergence_steps | Current and required counts. Stage transitions and changes above tolerance reset the count. |
-| fixed_design | True when reserved material exhausts the budget. The prescribed field is evaluated without free updates. |
+| stop_reason | `converged` means the stopping rule was met, including at the last allowed update. `maxloop` means the budget expired first. A completely prescribed design is evaluated at step zero. |
+| stable_steps, convergence_steps | Current and required counts. Both appear in callback states too. The counter is zero at initialization and at stage transitions. Any larger change resets it. |
+| fixed_design | True when prescribed material exhausts the budget. No free update is needed and `stable_steps` stays zero. |
 | iterations, change | Completed updates and final stopping measure. |
 | compliance | Elastic work at the returned density. Compare only like loads, supports and material models. |
 | volume_fraction | Mean physical density over available cells. A slack bound can be valid. |
@@ -58,7 +63,8 @@ Both request one final objective evaluation.
 | solid_elements, free_material_volume | Reserved cell count and remaining material used in free cells. |
 
 Set `save_history=True` to add `density_history`, `iteration_history`,
-`beta_history`, `penal_history`, `volume_history`, `change_history`, `stable_steps_history` and `compliance_history`. Each index refers to one state. State zero
+`beta_history`, `penal_history`, `volume_history`, `change_history`, `stable_steps_history`
+and `compliance_history`. Each index refers to one state. State zero
 and the final state are included, as are all stage transitions. Save less frequently with a larger
 `history_frequency` to reduce host memory use. Invalid dimensions, masks and force shapes
 raise `ValueError`. For a failed solve catch `OptimizationError`. The
@@ -89,16 +95,14 @@ Use `preserve_supports=True` if that entire footprint must remain solid.
 In a checkout with [beam.stl](../examples/beam.stl), run from the root.
 
 ```python
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.utils.import_design_space import stl_to_design_space
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d as topo
 
-inside = stl_to_design_space("examples/beam.stl", pitch=1.0)
+inside = topo.stl_to_design_space("examples/beam.stl", pitch=1.0)
 ny, nx, nz = inside.shape
-rho, info = top3d(nx, ny, nz, 0.4, 3.0, 1.5, 0.5,
+rho, info = topo.top3d(nx, ny, nz, 0.4, 3.0, 1.5, 0.5,
                   obstacle_mask=~inside, return_info=True)
 assert not rho[~inside].any()
-mesh = voxel_to_stl(rho, level=0.5, smooth_mesh=False)
+mesh = topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 ```
 
 The importer samples and fills a surface. A 16 × 4 × 8 bounding box
@@ -114,14 +118,12 @@ For a projected solution, use the beta that produced the returned field.
 An early stop can leave it below the requested final beta.
 
 ```python
-from pytopo3d.core.optimizer import top3d
-from pytopo3d.core.preservation import resolve_solid_mask
-from pytopo3d.utils.export import voxel_to_stl
+import pytopo3d as topo
 
-rho, info = top3d(12, 4, 6, 0.4, 3.0, 1.6, 0.5,
+rho, info = topo.top3d(12, 4, 6, 0.4, 3.0, 1.6, 0.5,
                   projection=True, return_info=True)
-pads = resolve_solid_mask(rho.shape)
-mesh = voxel_to_stl(rho, "part.stl", preserve_boundaries=True,
+pads = topo.resolve_solid_mask(rho.shape)
+mesh = topo.voxel_to_stl(rho, "part.stl", preserve_boundaries=True,
                     projection_beta=info["projection_beta"], solid_mask=pads)
 ```
 
@@ -142,11 +144,11 @@ exterior padding. Mesh volume can change. See the
 ## Independent output checks
 
 ```python
-from pytopo3d.core.quality import assess_design, verification_summary
+import pytopo3d as topo
 
-report = assess_design(rho, volfrac=0.4, penal=info["penal"], solid_mask=pads,
+report = topo.assess_design(rho, volfrac=0.4, penal=info["penal"], solid_mask=pads,
                        threshold=0.5, stl_path="part.stl")
-print(verification_summary(report, info["stop_reason"], require_stl=True))
+print(topo.verification_summary(report, info["stop_reason"], require_stl=True))
 print(report["binary"]["status"], report["stl"]["status"], report["flags"])
 ```
 

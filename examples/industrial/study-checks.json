@@ -1,0 +1,1445 @@
+{
+  "units": {
+    "pitch": "mm",
+    "force": "N"
+  },
+  "description": "Development studies with an experimental H8 GPU solver. Probes are separate geometric tests of as-exported STL surfaces. No assembly or manufacturing certification.",
+  "cases": {
+    "actuator_mount": {
+      "steps": 14597,
+      "pitch": 0.5,
+      "grid": [
+        232,
+        160,
+        156
+      ],
+      "force": [
+        -960.0000000000039,
+        0.0,
+        240.00000000000097
+      ],
+      "streak": 3,
+      "end_changes": [
+        0.008795154626643042,
+        0.008917333819239204,
+        0.009042142874518544
+      ],
+      "flags": [
+        "stl.changed_cells",
+        "stl.ambiguous_centres"
+      ],
+      "stl_path": true,
+      "sha256": "3c983157adf2b065f61dfed96528b490b37077489ee14981317dd61cd326e887",
+      "fingerprint": "2a2e47e19095a0da9546cc364d8312bf4b88c2376e0f6eb48ec73372a7211f20",
+      "watertight": true,
+      "components": 1,
+      "totals": {
+        "path": [
+          13,
+          13
+        ],
+        "seat": [
+          12,
+          12
+        ],
+        "socket": [
+          6,
+          6
+        ]
+      },
+      "paths": [
+        {
+          "tag": "M1",
+          "kind": "socket",
+          "axis": 2,
+          "xy": [
+            -46,
+            -26
+          ],
+          "diameter": 16,
+          "a": 10,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 9.368669803402693,
+          "margin_mm": 1.3686698034026925,
+          "pass": true
+        },
+        {
+          "tag": "M1",
+          "kind": "shank",
+          "axis": 2,
+          "xy": [
+            -46,
+            -26
+          ],
+          "diameter": 8,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 4.828301978956992,
+          "margin_mm": 0.8283019789569916,
+          "pass": true
+        },
+        {
+          "tag": "M2",
+          "kind": "socket",
+          "axis": 2,
+          "xy": [
+            -46,
+            26
+          ],
+          "diameter": 16,
+          "a": 10,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 9.369148046779294,
+          "margin_mm": 1.3691480467792942,
+          "pass": true
+        },
+        {
+          "tag": "M2",
+          "kind": "shank",
+          "axis": 2,
+          "xy": [
+            -46,
+            26
+          ],
+          "diameter": 8,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 4.828301978956992,
+          "margin_mm": 0.8283019789569916,
+          "pass": true
+        },
+        {
+          "tag": "M3",
+          "kind": "socket",
+          "axis": 2,
+          "xy": [
+            6,
+            -26
+          ],
+          "diameter": 16,
+          "a": 10,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 9.416728422027749,
+          "margin_mm": 1.4167284220277487,
+          "pass": true
+        },
+        {
+          "tag": "M3",
+          "kind": "shank",
+          "axis": 2,
+          "xy": [
+            6,
+            -26
+          ],
+          "diameter": 8,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 4.828301978956992,
+          "margin_mm": 0.8283019789569916,
+          "pass": true
+        },
+        {
+          "tag": "M4",
+          "kind": "socket",
+          "axis": 2,
+          "xy": [
+            6,
+            26
+          ],
+          "diameter": 16,
+          "a": 10,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 9.416658787037063,
+          "margin_mm": 1.416658787037063,
+          "pass": true
+        },
+        {
+          "tag": "M4",
+          "kind": "shank",
+          "axis": 2,
+          "xy": [
+            6,
+            26
+          ],
+          "diameter": 8,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 4.828301978956992,
+          "margin_mm": 0.8283019789569916,
+          "pass": true
+        },
+        {
+          "tag": "H",
+          "kind": "pin",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "diameter": 14,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 8.792752697534487,
+          "margin_mm": 1.7927526975344872,
+          "pass": true
+        },
+        {
+          "tag": "F",
+          "kind": "pin socket",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": -26,
+          "ray": null,
+          "min_radius": 15.471590844666816,
+          "margin_mm": 3.4715908446668156,
+          "pass": true
+        },
+        {
+          "tag": "R",
+          "kind": "pin socket",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "diameter": 24,
+          "a": 26,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.471591189210718,
+          "margin_mm": 3.4715911892107183,
+          "pass": true
+        },
+        {
+          "tag": "E",
+          "kind": "eye insertion from above",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "diameter": 32,
+          "a": -12,
+          "b": 12,
+          "ray": 1,
+          "min_radius": 18.79749462160466,
+          "margin_mm": 2.7974946216046597,
+          "pass": true
+        },
+        {
+          "tag": "R18",
+          "kind": "rod sweep",
+          "angle_deg": [
+            -18,
+            18
+          ],
+          "diameter": 16.0,
+          "support_plane_slack": 2.9704561745187963,
+          "pass": true
+        }
+      ],
+      "seats": [
+        {
+          "tag": "M1 base",
+          "axis": 2,
+          "xy": [
+            -46,
+            -26
+          ],
+          "plane": 0,
+          "band": [
+            6.5,
+            10
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M1 top",
+          "axis": 2,
+          "xy": [
+            -46,
+            -26
+          ],
+          "plane": 10,
+          "band": [
+            6.3,
+            8
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M2 base",
+          "axis": 2,
+          "xy": [
+            -46,
+            26
+          ],
+          "plane": 0,
+          "band": [
+            6.5,
+            10
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M2 top",
+          "axis": 2,
+          "xy": [
+            -46,
+            26
+          ],
+          "plane": 10,
+          "band": [
+            6.3,
+            8
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M3 base",
+          "axis": 2,
+          "xy": [
+            6,
+            -26
+          ],
+          "plane": 0,
+          "band": [
+            6.5,
+            10
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M3 top",
+          "axis": 2,
+          "xy": [
+            6,
+            -26
+          ],
+          "plane": 10,
+          "band": [
+            6.3,
+            8
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M4 base",
+          "axis": 2,
+          "xy": [
+            6,
+            26
+          ],
+          "plane": 0,
+          "band": [
+            6.5,
+            10
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "M4 top",
+          "axis": 2,
+          "xy": [
+            6,
+            26
+          ],
+          "plane": 10,
+          "band": [
+            6.3,
+            8
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "pin -1",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "plane": -26,
+          "band": [
+            10.5,
+            13
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "eye -1",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "plane": -14,
+          "band": [
+            10.5,
+            13
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "pin 1",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "plane": 26,
+          "band": [
+            10.5,
+            13
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "eye 1",
+          "axis": 1,
+          "xy": [
+            32,
+            56
+          ],
+          "plane": 14,
+          "band": [
+            10.5,
+            13
+          ],
+          "coverage": 1.0,
+          "pass": true
+        }
+      ],
+      "coincident_centres_mm": [
+        [
+          19.75,
+          -31.25,
+          37.25
+        ],
+        [
+          19.75,
+          31.25,
+          37.25
+        ]
+      ]
+    },
+    "vacuum_gripper": {
+      "steps": 8295,
+      "pitch": 4.0,
+      "grid": [
+        288,
+        157,
+        78
+      ],
+      "force": [
+        105.00000000000409,
+        167.99999999999602,
+        -664.9999999999987
+      ],
+      "streak": 3,
+      "end_changes": [
+        0.00806636379368203,
+        0.008224970677549792,
+        0.008386391026651896
+      ],
+      "flags": [],
+      "stl_path": true,
+      "sha256": "248314ffdb9b562f8ceda04c933ab5d33b7f645535400a7688491a8b7034f1ad",
+      "fingerprint": "1bf937ba1f9528d372019096b0f2b418c7f7d0bf29e3a2236fef3d1b067da2ae",
+      "watertight": true,
+      "components": 1,
+      "totals": {
+        "path": [
+          35,
+          35
+        ],
+        "seat": [
+          26,
+          26
+        ],
+        "socket": [
+          13,
+          13
+        ]
+      },
+      "paths": [
+        {
+          "tag": "P1",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            -504.0,
+            -216.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 46.0010608215332,
+          "margin_mm": 6.001060821533201,
+          "pass": true
+        },
+        {
+          "tag": "P1",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            -504.0,
+            -216.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P1",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            -504.0,
+            -216.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "P2",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            -192.0,
+            -240.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 44.627173349418484,
+          "margin_mm": 4.627173349418484,
+          "pass": true
+        },
+        {
+          "tag": "P2",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            -192.0,
+            -240.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P2",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            -192.0,
+            -240.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "P3",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            192.0,
+            -240.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 46.00103503417969,
+          "margin_mm": 6.0010350341796865,
+          "pass": true
+        },
+        {
+          "tag": "P3",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            192.0,
+            -240.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P3",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            192.0,
+            -240.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "P4",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            504.0,
+            -216.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 46.00108410644531,
+          "margin_mm": 6.001084106445312,
+          "pass": true
+        },
+        {
+          "tag": "P4",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            504.0,
+            -216.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P4",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            504.0,
+            -216.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "P5",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            -432.0,
+            204.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 46.00104452514648,
+          "margin_mm": 6.001044525146483,
+          "pass": true
+        },
+        {
+          "tag": "P5",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            -432.0,
+            204.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P5",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            -432.0,
+            204.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "P6",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            0.0,
+            252.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 45.5089610322606,
+          "margin_mm": 5.508961032260601,
+          "pass": true
+        },
+        {
+          "tag": "P6",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            0.0,
+            252.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P6",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            0.0,
+            252.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "P7",
+          "kind": "pad socket",
+          "axis": 2,
+          "xy": [
+            432.0,
+            204.0
+          ],
+          "diameter": 80,
+          "a": 60,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 44.610757144551066,
+          "margin_mm": 4.610757144551066,
+          "pass": true
+        },
+        {
+          "tag": "P7",
+          "kind": "pad stem",
+          "axis": 2,
+          "xy": [
+            432.0,
+            204.0
+          ],
+          "diameter": 40,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 21.840329667841555,
+          "margin_mm": 1.840329667841555,
+          "pass": true
+        },
+        {
+          "tag": "P7",
+          "kind": "pad base",
+          "axis": 2,
+          "xy": [
+            432.0,
+            204.0
+          ],
+          "diameter": 108,
+          "a": -10000.0,
+          "b": 0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "F1",
+          "kind": "flange socket",
+          "axis": 2,
+          "xy": [
+            104.4,
+            -24.0
+          ],
+          "diameter": 56,
+          "a": -10000.0,
+          "b": 252,
+          "ray": null,
+          "min_radius": 32.30866647186335,
+          "margin_mm": 4.308666471863347,
+          "pass": true
+        },
+        {
+          "tag": "F1",
+          "kind": "flange shank",
+          "axis": 2,
+          "xy": [
+            104.4,
+            -24.0
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.0,
+          "margin_mm": 3.0,
+          "pass": true
+        },
+        {
+          "tag": "F2",
+          "kind": "flange socket",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            66.4130521550954
+          ],
+          "diameter": 56,
+          "a": -10000.0,
+          "b": 252,
+          "ray": null,
+          "min_radius": 31.978982165334497,
+          "margin_mm": 3.9789821653344966,
+          "pass": true
+        },
+        {
+          "tag": "F2",
+          "kind": "flange shank",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            66.4130521550954
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.697740201378247,
+          "margin_mm": 3.697740201378247,
+          "pass": true
+        },
+        {
+          "tag": "F3",
+          "kind": "flange socket",
+          "axis": 2,
+          "xy": [
+            -52.19999999999998,
+            66.4130521550954
+          ],
+          "diameter": 56,
+          "a": -10000.0,
+          "b": 252,
+          "ray": null,
+          "min_radius": 32.35015273852571,
+          "margin_mm": 4.350152738525708,
+          "pass": true
+        },
+        {
+          "tag": "F3",
+          "kind": "flange shank",
+          "axis": 2,
+          "xy": [
+            -52.19999999999998,
+            66.4130521550954
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.69774020137826,
+          "margin_mm": 3.6977402013782594,
+          "pass": true
+        },
+        {
+          "tag": "F4",
+          "kind": "flange socket",
+          "axis": 2,
+          "xy": [
+            -104.4,
+            -23.999999999999986
+          ],
+          "diameter": 56,
+          "a": -10000.0,
+          "b": 252,
+          "ray": null,
+          "min_radius": 30.708745314784554,
+          "margin_mm": 2.7087453147845544,
+          "pass": true
+        },
+        {
+          "tag": "F4",
+          "kind": "flange shank",
+          "axis": 2,
+          "xy": [
+            -104.4,
+            -23.999999999999986
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.000000000000014,
+          "margin_mm": 3.000000000000014,
+          "pass": true
+        },
+        {
+          "tag": "F5",
+          "kind": "flange socket",
+          "axis": 2,
+          "xy": [
+            -52.20000000000005,
+            -114.41305215509537
+          ],
+          "diameter": 56,
+          "a": -10000.0,
+          "b": 252,
+          "ray": null,
+          "min_radius": 31.01436764174912,
+          "margin_mm": 3.0143676417491214,
+          "pass": true
+        },
+        {
+          "tag": "F5",
+          "kind": "flange shank",
+          "axis": 2,
+          "xy": [
+            -52.20000000000005,
+            -114.41305215509537
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.2827357410065,
+          "margin_mm": 3.2827357410064995,
+          "pass": true
+        },
+        {
+          "tag": "F6",
+          "kind": "flange socket",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            -114.4130521550954
+          ],
+          "diameter": 56,
+          "a": -10000.0,
+          "b": 252,
+          "ray": null,
+          "min_radius": 32.24385240538177,
+          "margin_mm": 4.243852405381773,
+          "pass": true
+        },
+        {
+          "tag": "F6",
+          "kind": "flange shank",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            -114.4130521550954
+          ],
+          "diameter": 24,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 15.282735741006494,
+          "margin_mm": 3.282735741006494,
+          "pass": true
+        },
+        {
+          "tag": "C",
+          "kind": "adapter",
+          "axis": 2,
+          "xy": [
+            0,
+            -24
+          ],
+          "diameter": 276,
+          "a": 312,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": null,
+          "margin_mm": null,
+          "pass": true
+        },
+        {
+          "tag": "C",
+          "kind": "central line bundle",
+          "axis": 2,
+          "xy": [
+            0,
+            -24
+          ],
+          "diameter": 86,
+          "a": -10000.0,
+          "b": 10000.0,
+          "ray": null,
+          "min_radius": 49.0,
+          "margin_mm": 6.0,
+          "pass": true
+        }
+      ],
+      "seats": [
+        {
+          "tag": "P1 top",
+          "axis": 2,
+          "xy": [
+            -504.0,
+            -216.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P1 bottom",
+          "axis": 2,
+          "xy": [
+            -504.0,
+            -216.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P2 top",
+          "axis": 2,
+          "xy": [
+            -192.0,
+            -240.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P2 bottom",
+          "axis": 2,
+          "xy": [
+            -192.0,
+            -240.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P3 top",
+          "axis": 2,
+          "xy": [
+            192.0,
+            -240.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P3 bottom",
+          "axis": 2,
+          "xy": [
+            192.0,
+            -240.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P4 top",
+          "axis": 2,
+          "xy": [
+            504.0,
+            -216.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P4 bottom",
+          "axis": 2,
+          "xy": [
+            504.0,
+            -216.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P5 top",
+          "axis": 2,
+          "xy": [
+            -432.0,
+            204.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P5 bottom",
+          "axis": 2,
+          "xy": [
+            -432.0,
+            204.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P6 top",
+          "axis": 2,
+          "xy": [
+            0.0,
+            252.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P6 bottom",
+          "axis": 2,
+          "xy": [
+            0.0,
+            252.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P7 top",
+          "axis": 2,
+          "xy": [
+            432.0,
+            204.0
+          ],
+          "plane": 60,
+          "band": [
+            28,
+            37
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "P7 bottom",
+          "axis": 2,
+          "xy": [
+            432.0,
+            204.0
+          ],
+          "plane": 0,
+          "band": [
+            28,
+            52
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F1 bottom",
+          "axis": 2,
+          "xy": [
+            104.4,
+            -24.0
+          ],
+          "plane": 252,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F1 top",
+          "axis": 2,
+          "xy": [
+            104.4,
+            -24.0
+          ],
+          "plane": 312,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F2 bottom",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            66.4130521550954
+          ],
+          "plane": 252,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F2 top",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            66.4130521550954
+          ],
+          "plane": 312,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F3 bottom",
+          "axis": 2,
+          "xy": [
+            -52.19999999999998,
+            66.4130521550954
+          ],
+          "plane": 252,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F3 top",
+          "axis": 2,
+          "xy": [
+            -52.19999999999998,
+            66.4130521550954
+          ],
+          "plane": 312,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F4 bottom",
+          "axis": 2,
+          "xy": [
+            -104.4,
+            -23.999999999999986
+          ],
+          "plane": 252,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F4 top",
+          "axis": 2,
+          "xy": [
+            -104.4,
+            -23.999999999999986
+          ],
+          "plane": 312,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F5 bottom",
+          "axis": 2,
+          "xy": [
+            -52.20000000000005,
+            -114.41305215509537
+          ],
+          "plane": 252,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F5 top",
+          "axis": 2,
+          "xy": [
+            -52.20000000000005,
+            -114.41305215509537
+          ],
+          "plane": 312,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F6 bottom",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            -114.4130521550954
+          ],
+          "plane": 252,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        },
+        {
+          "tag": "F6 top",
+          "axis": 2,
+          "xy": [
+            52.20000000000002,
+            -114.4130521550954
+          ],
+          "plane": 312,
+          "band": [
+            21,
+            27
+          ],
+          "coverage": 1.0,
+          "pass": true
+        }
+      ]
+    }
+  }
+}

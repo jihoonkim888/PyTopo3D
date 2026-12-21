@@ -1,5 +1,8 @@
 # Output quality study (0.5.0)
 
+Use the versioned checkout to reproduce this study. For the development
+solver see the [new stopping rule](stopping.md).
+
 ## Protocol fixed before implementation
 
 Keep v0.4.0 densities, input arrays, original iterations, default OC and
@@ -35,11 +38,11 @@ dependencies. Choose a new output directory for each run.
 ```sh
 PYTHONPATH=. python examples/11_output_quality.py
 PYTHONPATH=. python scripts/verify_output.py cantilever C check-c
-PYTHONPATH=. python scripts/verify_output.py spire C spire-c --gpu
-PYTHONPATH=. python scripts/verify_output.py spire E spire-e --gpu
+PYTHONPATH=. python scripts/verify_output.py spire C spire-c --gpu --assembled
+PYTHONPATH=. python scripts/verify_output.py spire E spire-e --gpu --assembled
 ```
 
-The last two runs are large. See the [case list](../../examples/quality/cases.json)
+The last two runs are large. See the [case list](../../pytopo3d/data/cases.json)
 for grid sizes and the [runner](../../scripts/verify_output.py) for the exact
 arguments. Each case uses a compressed NumPy archive with the original
 boolean masks and, for custom loading, the full element force field in
@@ -97,10 +100,8 @@ remaining volume fraction. When beta increases, the solver rescales the
 free design down by uniform bisection if the new field would exceed the
 budget. This stage reset is separate from the OC move. A slack upper bound
 is allowed. Each state uses the power and beta recorded for that state.
-Only the last stage can converge. The archived runs required one small
-update after the transition. The development checkout requires three
-in succession. Use `--convergence-steps 1` with `scripts/verify_output.py`
-to repeat the archived stopping rule. A cap can return an intermediate power. Compare work
+Only the last stage can converge and it needs at least one update after
+the transition. A cap can return an intermediate power. Compare work
 only at the same power. Reaching the change tolerance establishes neither
 stationarity nor reliable binary geometry.
 
@@ -164,7 +165,7 @@ optimized geometry. Empty cells still contribute to the denominator,
 as in the default filter. Changing that treatment would change the
 boundary model and comparisons.
 
-The CLI assesses the actual saved mesh. Its default is five smoothing
+The 0.5.0 CLI assesses the actual saved mesh. Its default was five smoothing
 iterations. Use `--no-smooth-stl` for the unsmoothed comparison here.
 
 ## Control checks
@@ -296,7 +297,7 @@ For a new run, the following command writes both `raw.stl` and
 in `assessed_stl`. Omit the flag to assess the original export.
 
 ```sh
-PYTHONPATH=. python scripts/verify_output.py cantilever C check-edges --preserve-boundaries --convergence-steps 1
+PYTHONPATH=. python scripts/verify_output.py cantilever C check-edges --preserve-boundaries
 ```
 
 The small cantilever converges but still exceeds its cell volume target
@@ -376,12 +377,12 @@ than C. This is a new design problem for those cases. A through E disable
 automatic reservations to retain their original definitions.
 
 To reproduce the CuPy runs from the checkout, use a new output root
-and the [original inputs](../../examples/quality/cases.json).
+and the [original inputs](../../pytopo3d/data/cases.json).
 
 ```sh
 for case in vault rotor bow spire channel portal canopy fork dome
 do
-  PYTHONPATH=. python scripts/verify_output.py "$case" F "study-f/$case" --gpu --preserve-boundaries
+  PYTHONPATH=. python scripts/verify_output.py "$case" F "study-f/$case" --gpu --assembled --preserve-boundaries
 done
 ```
 

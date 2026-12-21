@@ -27,11 +27,12 @@ filter radius, load resultants, support regions and volume limits stayed
 fixed. Loaded cells remain solid. Portal and Spire also retain their
 support pads.
 
-The high-resolution study used a separate matrix-free GPU solver with
+The high-resolution study used an earlier matrix-free GPU solver with
 multigrid preconditioning and an FFT density filter. The
 [0.5.0 reproduction commands](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/verification/output-quality.md#automatic-load-preservation)
 run the original grids with the original single-update rule. Use
-`convergence_steps=3` in the development checkout to apply the new rule.
+`convergence_steps=3` in 0.6.0 to apply the new rule. The [matrix-free option](matrix-free.md)
+uses the full grid. Packaged benchmark inputs retain the original grids.
 
 ### Reading the animation
 
@@ -84,7 +85,7 @@ Use the v0.4.0 checkout and package for this table. Version 0.5.0
 [reserves load cells](verification/migration.md) by default.
 For the new nine-case study see [load preservation](verification/output-quality.md#automatic-load-preservation).
 Choose one command below. The larger
-runs can be expensive. Add `--gpu` to examples 08 to 10 for the CUDA path
+runs can be expensive. Add `--gpu --assembled` to examples 08 to 10 for the original CUDA path
 used above. These scripts check that the solver actually used CuPy.
 For the SciPy result use the [CPU test environment](../CONTRIBUTING.md)
 without PyPardiso and set `PYTHONPATH=.` when running example 05.
@@ -167,7 +168,7 @@ illustrate the load direction. The solver applies a force at each of the
 15 edge nodes. The volume limit is 22% of the available cells.
 
 To save the full history with the GPU backend, run
-`python examples/10_channel.py --gpu` from a checkout. The recorded solve
+`python examples/10_channel.py --gpu --assembled` from a checkout. The recorded solve
 converged at update 431. The animation samples 28 states including the
 initial and final states. Frame timing is illustrative. Each compliance
 value comes from the corresponding saved state.
