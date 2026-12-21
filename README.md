@@ -2,7 +2,7 @@
 
 **3D topology optimization in Python** for research and teaching. Start with a box, an STL mesh or a STEP solid. Set loads, supports and regions to keep empty. PyTopo3D uses SIMP to minimize compliance within a material budget. Solve on a CPU or NVIDIA GPU and export a NumPy array or STL mesh.
 
-[Run in Colab](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/01_hello_topology.ipynb) | [Python API](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/python-api.md) | [Examples](#examples-and-notebooks) | [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) | [Paper](https://arxiv.org/abs/2504.05604)
+[Run in Colab](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/01_hello_topology.ipynb) | [Python API](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/python-api.md) | [Examples](#examples-and-notebooks) | [GPU performance](#gpu-performance) | [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) | [Paper](https://arxiv.org/abs/2504.05604)
 
 ![Nine structures evolve under different loads and supports. Each counter stops at convergence.](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/topology_gallery_converged.gif)
 
@@ -36,6 +36,19 @@ if info["stop_reason"] == "converged":
 ```
 
 The density array uses `rho[y, x, z]` and has shape `(4, 12, 6)`. The mesh uses x, y, z coordinates in grid units. [Inspect the result](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/quickstart.md#inspect-the-geometry) or [compare CPU and CUDA](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/06_gpu.py).
+
+## GPU performance
+
+On a **24 GB RTX 4090**, matrix-free CUDA delivered a **20.1× speedup** over assembled CUDA on the standard Dome grid. Both solvers converged in 563 updates.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/dome-4090-mobile.png">
+  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/dome-4090-desktop.png" alt="RTX 4090 time to convergence. On the 76 × 76 × 28 Dome grid, assembled CUDA took 620.5 seconds and matrix-free CUDA took 30.8 seconds. The separate 228 × 228 × 84 Dome shown here took 789.6 seconds with matrix-free CUDA.">
+</picture>
+
+The refined Dome shown here has **4,366,656 grid cells**. Matrix-free CUDA converged in **13 min 10 s** on the RTX 4090. The highest observed GPU memory use was 4.97 GiB.
+
+On a **6 GB RTX 3050**, matrix-free CUDA cut the standard Dome solve from 59 min 56 s to **1 min 48 s** (**33.4×** speedup). We timed each configuration once. [Dome benchmark details](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/gpu-performance.md#dome)
 
 ## Leave room for moving parts
 
@@ -76,6 +89,18 @@ Use [`topo.Problem`](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/res
 - Run `python -m pip install ".[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). Add `matrix_free=False` to use assembled CUDA. Distribute [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py), one GPU per solve.
 
 For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim888/PyTopo3D/blob/main/llms.txt) links to supported tasks and runnable examples. Record the solver and stop reason. A `maxloop` stop means the run used its update budget without meeting the convergence rule.
+
+### GPU scaling across problem sizes
+
+We refined the grid on the same cantilever while keeping its dimensions, load and material budget fixed. The table shows the speedup of matrix-free CUDA over assembled CUDA on each GPU model.
+
+| Elements | RTX 4090 | A100 80 GB | RTX PRO 6000 |
+| ---: | ---: | ---: | ---: |
+| 10,240 | 3.37× | 3.35× | 2.95× |
+| 34,560 | 7.02× | 6.26× | 6.06× |
+| 81,920 | 14.14× | 9.39× | 10.61× |
+
+We divided the median assembled time by the median matrix-free time, using one or three runs per solver. In all 17 pairs, both solvers took the same number of updates and identified the same solid cells at a density threshold of 0.5. [Cantilever timings and inputs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/gpu-performance.md#cantilever)
 
 ## Examples and notebooks
 

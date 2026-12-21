@@ -60,7 +60,8 @@ temporary arrays and any other GPU users. Signed 32-bit kernel offsets
 limit admissible grid sizes. A grid inside that limit can exhaust device
 memory. Retaining density histories also consumes host memory.
 
-For comparisons through convergence, see the [twelve benchmarks and four
+For comparisons through convergence, see the [Dome and cantilever
+timings](verification/gpu-performance.md), the [twelve benchmarks and four
 STEP inputs](verification/stopping.md#matrix-free-repeat) and the
 [example regressions](verification/results.md#gpu-default-regression).
 

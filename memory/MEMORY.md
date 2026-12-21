@@ -19,6 +19,11 @@ requests. CPU remains the default device. For previous GPU runs use
 `OptimizationSettings.load`. The [batch example](../examples/15_gpu_batch.py)
 distributes independent problems.
 
+The [README GPU benchmarks](../docs/verification/gpu-performance.md)
+compare time to convergence on the same GPU model. Keep the standard
+Dome comparison separate from the refined rendering and the
+fixed-update probes in the solver guide.
+
 The [regression results](../docs/verification/results.md#gpu-default-regression)
 cover the examples and density bounds. Both [industrial cases](../docs/industrial.md)
 ran from their initial states to convergence. The mount again passed its
