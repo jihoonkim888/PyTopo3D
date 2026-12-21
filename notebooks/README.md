@@ -1,7 +1,7 @@
 # Interactive Python lessons
 
 Run each lesson in a fresh kernel. The installation cells pin the 0.6.0
-release on PyPI. To use this source tree before publication, run
+release on PyPI. To use the local source tree, run
 `python -m pip install ".[dev]"` from the repository root in the kernel
 environment and skip each notebook's installation cell.
 

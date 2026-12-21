@@ -12,13 +12,13 @@
 
 Clamp the left face of a beam, load the opposite lower edge and use up to 40% of the volume. The loaded cells stay solid within this budget. Run the example in a fresh directory to save `beam.stl`.
 
-Install this 0.6.0 checkout from the repository root.
+Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 
 ```sh
-python -m pip install .
+python -m pip install pytopo3d==0.6.0
 ```
 
-Once 0.6.0 is on [PyPI](https://pypi.org/project/pytopo3d/), use `python -m pip install pytopo3d==0.6.0` for the same Python API. The CLI and example scripts require a checkout.
+For the CLI and example scripts, clone the repository and run `python -m pip install .` from its root.
 
 ```python
 import pytopo3d as topo

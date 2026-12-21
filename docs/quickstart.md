@@ -8,16 +8,17 @@ See the [problem-based API](research.md) to save loads and compare designs.
 
 ## Install
 
-Use Python 3.10 to 3.12 for the tested CPU path. Install this 0.6.0
-checkout from its root. Confirm the version in your active interpreter.
+Use Python 3.10 to 3.12 for the tested CPU path. Install the package from
+PyPI. Confirm the version in your active interpreter.
 
 ```sh
-python -m pip install .
+python -m pip install pytopo3d==0.6.0
 python -c "from importlib.metadata import version; print(version('pytopo3d'))"
 ```
 
 The wheel provides the Python package. Clone the repository for
-`main.py`, example files and tests. In a checkout, running Python from
+`main.py`, example files and tests. Install a checkout with
+`python -m pip install .` from its root. Running Python from
 the repository root can select the source tree over an installed wheel.
 
 ## Solve without a GUI
