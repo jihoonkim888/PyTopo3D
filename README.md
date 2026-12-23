@@ -1,11 +1,11 @@
-<p>
+<h1 id="pytopo3d">
 <picture>
-  <source media="(min-width: 601px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop-dark.svg">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop-dark.svg">
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-mobile.svg">
   <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop.svg" width="100%" alt="PyTopo3D. Every shape is an answer.">
 </picture>
-</p>
+</h1>
 
 **3D topology optimization in Python** for research and teaching. Start with a box, an STL mesh or a STEP solid. Set loads, supports and regions to keep empty. PyTopo3D uses SIMP to minimize compliance within a material budget. Solve on a CPU or NVIDIA GPU and export a NumPy array or STL mesh.
 
@@ -13,10 +13,14 @@
 
 <p>
 <picture>
-  <source media="(min-width: 601px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-desktop-dark.gif">
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-mobile-dark.gif">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-mobile.gif">
-  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-desktop.gif" width="100%" alt="Nine structures evolve under different loads and supports. Each counter stops at convergence.">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-desktop-dark.gif">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-mobile-dark.gif">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-desktop-dark.png">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-mobile-dark.png">
+  <source media="(max-width: 600px) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-mobile.gif">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-mobile.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-desktop.png">
+  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gallery-desktop.gif" width="100%" alt="Nine structures evolve under different loads and supports. Each counter stops at convergence, then gives way to the number of loads and supports.">
 </picture>
 </p>
 
@@ -57,7 +61,7 @@ On a **24 GB RTX 4090**, matrix-free CUDA delivered a **20.1× speedup** over as
 
 <p>
 <picture>
-  <source media="(min-width: 601px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gpu-desktop-dark.png">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gpu-desktop-dark.png">
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gpu-mobile-dark.png">
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gpu-mobile.png">
   <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gpu-desktop.png" width="100%" alt="RTX 4090 time to convergence. On the 76 × 76 × 28 Dome grid, assembled CUDA took 620.5 seconds and matrix-free CUDA took 30.8 seconds. On the 228 × 228 × 84 grid, matrix-free CUDA took 789.6 seconds. Contour lines mark every fourth layer of cells, so the finer grid shows finer lines.">
@@ -74,10 +78,14 @@ The actuator rod must pivot through ±18° and a socket must reach each bolt. We
 
 <p>
 <picture>
-  <source media="(min-width: 601px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-desktop-dark.gif">
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-mobile-dark.gif">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-mobile.gif">
-  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-desktop.gif" width="100%" alt="An actuator mount with one pin load, four fixed seats and space reserved for sockets and a rod. The solver starts from a 116 × 80 × 78 mm block and converges after 14,597 updates, while a side view shows the mean density across the width. Six sockets then reach their seats and the rod turns through ±18°.">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-desktop-dark.gif">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-mobile-dark.gif">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-desktop-dark.png">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-mobile-dark.png">
+  <source media="(max-width: 600px) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-mobile.gif">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-mobile.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-desktop.png">
+  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/mount-desktop.gif" width="100%" alt="An actuator mount with one pin load, four fixed seats and space reserved for sockets and a rod. The solver starts from evenly spread material in a design space measuring 116 × 80 × 78 mm and converges after 14,597 updates, while a side view shows the average density across the width. Six sockets then reach their seats and the rod turns through ±18°.">
 </picture>
 </p>
 
@@ -89,9 +97,13 @@ Fixing a support constrains its motion. To retain the mounting pads, mark them a
 
 <p>
 <picture>
-  <source media="(min-width: 601px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-desktop-dark.gif">
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-mobile-dark.gif">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-mobile.gif">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-desktop-dark.gif">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-mobile-dark.gif">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-desktop-dark.png">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-mobile-dark.png">
+  <source media="(max-width: 600px) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-mobile.gif">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-mobile.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-desktop.png">
   <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/gripper-desktop.gif" width="100%" alt="A vacuum gripper with seven loaded pads, a fixed flange and 13 socket paths kept open. The part takes shape between them and converges after 8,295 updates.">
 </picture>
 </p>
