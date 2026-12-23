@@ -2,7 +2,7 @@
 
 ## Nine designs at convergence
 
-In the [README animation](../assets/topology_gallery_converged.gif),
+In the [README animation](../assets/gallery-desktop.gif),
 the numbers count optimization updates. Each run stops after **three
 consecutive updates** at the final projection stage with a maximum
 change of at most 0.01 in both the design variables and the physical
@@ -36,11 +36,28 @@ uses the full grid. Packaged benchmark inputs retain the original grids.
 
 ### Reading the animation
 
-The 7.5-second loop samples 413 states across the nine cases. Early
-frames show projected density. Later frames show the 0.5 isosurface.
-For display, surface smoothing moves each vertex by at most 0.55 of a
-refined cell width. The counters advance independently on a compressed
-timeline. Analysis uses the original densities.
+The README animation repeats the nine runs with version 0.6.0. Each run
+stopped at the update count in the table. In the final densities, every
+cell lies on the same side of the 0.5 cutoff as in the original run.
+
+The eight-second loop opens with the converged designs. It then shows the
+loads, supports and design space, which fills from the ground up before
+the first update. The counters run independently on a compressed timeline.
+The first 16 updates take about four fifths of it. Contour lines mark
+equal steps in height, and shading appears once a design has converged.
+
+The drawings interpolate between 285 saved states across the nine cases.
+The even starting density lies below 0.5, so the surface cutoff starts at
+half that density and rises to 0.5. Until update 160 the cutoff also stays
+low enough to show at least the final amount of material. The first 19
+updates, or 15 for Dome, are averaged with their neighbors. The surfaces
+are smoothed. These steps affect the display only. Analysis uses the
+original densities.
+
+The [earlier animation](../assets/topology_gallery_converged.gif) shows
+the original runs. Its 7.5-second loop samples 413 states. Early frames
+show projected density. Later frames show the 0.5 isosurface. Smoothing
+moves each vertex by at most 0.55 of a refined cell width.
 
 ### Sensitivity and geometry checks
 
@@ -51,9 +68,10 @@ at the 0.5 cutoff. The other seven runs shown took two more updates.
 
 Rotor illustrates sensitivity to floating-point differences. At update
 1,837, two runs gave maximum changes of 0.009999988 and 0.009999985.
-The animation shows the first of these. In another run the change was
-0.010000025 and the count reset. That run reached its 2,000-update
-limit without converging. The comparison uses unrounded values.
+The earlier animation shows the first of these. In another run the
+change was 0.010000025 and the count reset. That run reached its
+2,000-update limit without converging. The comparison uses unrounded
+values.
 
 At density cutoffs of 0.4, 0.5 and 0.6, each final design shown formed one
 face-connected component linking loads to supports. In Portal, Clearance,
