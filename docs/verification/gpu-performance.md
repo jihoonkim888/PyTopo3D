@@ -26,10 +26,11 @@ was below 1.1 × 10⁻⁷. Continuous densities differed slightly. We
 discarded an interrupted RTX 3050 assembled timing at update 252
 and measured a complete solve from the initial design.
 
-**The image shows a separate run.** Refining each axis by three gave
-228 × 228 × 84 cells (4,366,656 total, 3,199,392 inside). Matrix-free
-CUDA on the RTX 4090 took 789.64 s for 1,584 updates. We measured
-neither assembled CUDA nor the RTX 3050 on this refined grid.
+**The refined Dome in the image comes from a separate run.** Refining
+each axis by three gave 228 × 228 × 84 cells (4,366,656 total,
+3,199,392 inside). Matrix-free CUDA on the RTX 4090 took 789.64 s for
+1,584 updates. We measured neither assembled CUDA nor the RTX 3050 on
+this refined grid.
 The largest observed device memory use was 4.97 GiB. This includes
 the CUDA context and cached allocations. Sampling at callbacks and
 return can miss transient peaks. [Surface smoothing](../gallery.md#reading-the-animation)
@@ -44,7 +45,7 @@ units stays constant.
 import pytopo3d as topo
 problem, settings = topo.benchmark("dome")
 
-# Optional refinement for the image
+# Optional refinement for the refined input
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
