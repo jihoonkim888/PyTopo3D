@@ -6,6 +6,7 @@ include pyproject.toml
 include setup.py
 
 recursive-include examples *
+prune assets
 
 recursive-exclude __pycache__ *
 recursive-exclude .git *
