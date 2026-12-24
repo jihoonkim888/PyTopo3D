@@ -8,43 +8,35 @@ across the package with different severity levels.
 import logging
 import os
 import sys
-from copy import copy
 from typing import Any, Dict, Optional, Union
 
+FORMAT = "[%(asctime)s] %(levelname)-8s - %(message)s"
 
-def _in_cell(stream):
-    """Whether a stream is one of a notebook, which shows stdout and stderr in the same cell."""
+
+def _in_cell(handler, form):
+    """Whether a handler prints to the cell of a notebook in this format."""
     kernel = sys.modules.get("ipykernel.iostream")
-    return isinstance(stream, getattr(kernel, "OutStream", ()))
+    cell = isinstance(getattr(handler, "stream", None), getattr(kernel, "OutStream", ()))
+    return cell and type(handler.formatter) is logging.Formatter and handler.formatter._fmt == form
 
 
-def _shows(handler, record):
-    """Whether a handler is sure to show the whole message of a record in the cell."""
-    takes = record.levelno >= handler.level and not handler.filters
-    if not takes or not _in_cell(getattr(handler, "stream", None)):
+def _once(logger, handler):
+    """A filter that drops a line if the handler of logging.basicConfig() prints it in the same
+    cell of a notebook, as in Google Colab. Both print if somebody changed one of the handlers,
+    and outside notebooks, where stdout and stderr may go to different places."""
+
+    def passes(record):
+        top = logger
+        while top.propagate and top.parent:
+            top = top.parent
+        others = [h for h in top.handlers if record.levelno >= h.level and not h.filters]
+        twice = any(_in_cell(h, logging.BASIC_FORMAT) for h in others)
+        if not (twice and _in_cell(handler, FORMAT) and handler.filters == [passes]):
+            return True
+        handler.flush()  # what was printed before the line stays before it
         return False
-    try:
-        return record.getMessage() in handler.format(copy(record))  # a format may change the record
-    except Exception:  # then the handler cannot show it either
-        return False
 
-
-class _Console(logging.StreamHandler):
-    """Prints the lines of a logger. In a notebook it leaves out those that a logger above it shows
-    in the same cell, as the root logger does in Google Colab and after logging.basicConfig().
-    Elsewhere both print, because stdout and stderr may go to different places."""
-
-    def __init__(self, logger):
-        super().__init__(sys.stdout)
-        self.logger = logger
-
-    def emit(self, record):
-        logger = self.logger
-        while _in_cell(self.stream) and logger.propagate and logger.parent:
-            logger = logger.parent
-            if any(_shows(handler, record) for handler in logger.handlers):
-                return
-        super().emit(record)
+    return passes
 
 
 def setup_logger(
@@ -85,7 +77,7 @@ def setup_logger(
 
     # Default format includes timestamp, level, and message
     if log_format is None:
-        log_format = "[%(asctime)s] %(levelname)-8s - %(message)s"
+        log_format = FORMAT
 
     formatter = logging.Formatter(log_format)
 
@@ -102,8 +94,9 @@ def setup_logger(
 
     # Add console handler if requested
     if log_to_console:
-        console_handler = _Console(logger)
+        console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setFormatter(formatter)
+        console_handler.addFilter(_once(logger, console_handler))
         logger.addHandler(console_handler)
 
     return logger

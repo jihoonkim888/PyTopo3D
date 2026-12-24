@@ -1,5 +1,6 @@
 """Who prints the lines of a solve. None gets lost, and a notebook shows each of them once."""
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -11,8 +12,12 @@ NOTEBOOK = """
 import sys, types
 class OutStream:  # stands for the one of Jupyter and Colab. stdout and stderr share a cell
     cell = open("cell", "w")
-    def write(self, text): self.cell.write(text)
-    def flush(self): self.cell.flush()
+    text = ""
+    def write(self, text): self.text += text
+    def flush(self):
+        self.cell.write(self.text)
+        self.cell.flush()
+        self.text = ""
 sys.modules["ipykernel.iostream"] = types.SimpleNamespace(OutStream=OutStream)
 sys.stdout, sys.stderr = OutStream(), OutStream()
 """
@@ -70,6 +75,46 @@ logging.basicConfig(format={form!r})
 setup_logger("mine").info("a line of some length")
 """
     assert cell(code, tmp_path).count("INFO     - a line of some length") == 1
+
+
+def test_a_notebook_keeps_the_order(tmp_path):
+    code = """
+import logging
+from pytopo3d.utils.logger import setup_logger
+logging.basicConfig()
+log = setup_logger("mine")
+for n in range(3):
+    print("before", n)
+    log.info("line %d", n)
+"""
+    assert re.findall(r"before \d|line \d", cell(code, tmp_path)) == [
+        f"{s} {n}" for n in range(3) for s in ("before", "line")
+    ]
+
+
+def test_a_notebook_keeps_what_the_user_changed(tmp_path):
+    code = """
+import logging
+from pytopo3d.utils.logger import setup_logger
+class Count(logging.Formatter):
+    lines = 0
+    def format(self, record):
+        self.lines += 1
+        return f"{self.lines}. {record.getMessage()}"
+logging.basicConfig()
+setup_logger("mine", log_format="%(message)s %(value).3f").info("own format", extra={"value": 0.5})
+log = setup_logger("other")
+assert [type(handler) for handler in log.handlers] == [logging.StreamHandler]
+log.handlers[0].addFilter(lambda record: setattr(record, "msg", "own filter") or True)
+log.info("a line")
+logging.getLogger().handlers[0].setFormatter(Count())
+log = setup_logger("last")
+log.info("one")
+log.info("two")
+"""
+    lines = cell(code, tmp_path).splitlines()
+    assert "own format 0.500" in lines and "INFO     - own filter" in " ".join(lines)
+    assert [line for line in lines if line[0] in "12"] == ["1. one", "2. two"]
 
 
 def test_elsewhere_both_outputs_have_every_line(tmp_path):

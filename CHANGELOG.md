@@ -42,8 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Show every line of a solve once in Google Colab and in other notebooks
-  whose root logger prints it too.
+- Show every line of a solve once in Google Colab, and in other notebooks
+  after `logging.basicConfig()`.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`
   asked for PyPardiso on ARM and CuPy on macOS, which have no builds there.
 
