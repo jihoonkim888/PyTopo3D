@@ -72,7 +72,7 @@ pytest          # from the repo root
 - `test_stl_orientation.py` — STL axis-convention round-trip
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
-CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging.
+CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone.
 
 ## Conventions and invariants you must respect
 
