@@ -11,19 +11,24 @@ import sys
 from typing import Any, Dict, Optional, Union
 
 
-def _prints(handler, record):
-    """Whether a handler is sure to print the message of a record to the console."""
-    stream, form = getattr(handler, "stream", None), handler.formatter
-    # Not sys.stderr, which may be redirected. Jupyter and Colab have streams of their own.
-    terminal = stream is not None and stream in (sys.__stdout__, sys.__stderr__)
-    console = terminal or type(stream).__module__ == "ipykernel.iostream"
+def _in_cell(stream):
+    """Whether a stream is one of a notebook, which shows stdout and stderr in the same cell."""
+    kernel = sys.modules.get("ipykernel.iostream")
+    return isinstance(stream, getattr(kernel, "OutStream", ()))
+
+
+def _shows(handler, record):
+    """Whether a handler is sure to show the message of a record in the cell."""
+    form = handler.formatter
     whole = form is None or (type(form) is logging.Formatter and "message" in form._fmt)
-    return console and whole and not handler.filters and record.levelno >= handler.level
+    sure = whole and not handler.filters and record.levelno >= handler.level
+    return sure and _in_cell(getattr(handler, "stream", None))
 
 
 class _Console(logging.StreamHandler):
-    """Prints the lines of a logger, except those that a logger above it prints to the console as
-    well. The root logger does in Google Colab and after logging.basicConfig()."""
+    """Prints the lines of a logger. In a notebook it leaves out those that a logger above it shows
+    in the same cell, as the root logger does in Google Colab and after logging.basicConfig().
+    Elsewhere both print, because stdout and stderr may go to different places."""
 
     def __init__(self, logger):
         super().__init__(sys.stdout)
@@ -31,9 +36,9 @@ class _Console(logging.StreamHandler):
 
     def emit(self, record):
         logger = self.logger
-        while logger.propagate and logger.parent:
+        while _in_cell(self.stream) and logger.propagate and logger.parent:
             logger = logger.parent
-            if any(_prints(handler, record) for handler in logger.handlers):
+            if any(_shows(handler, record) for handler in logger.handlers):
                 return
         super().emit(record)
 

@@ -1,4 +1,4 @@
-"""The lines of a solve appear once on the console, whoever prints them."""
+"""Who prints the lines of a solve. None gets lost, and a notebook shows each of them once."""
 
 import subprocess
 import sys
@@ -7,8 +7,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOK = """
+import sys, types
+class OutStream:  # stands for the one of Jupyter and Colab. stdout and stderr share a cell
+    cell = open("cell", "w")
+    def write(self, text): self.cell.write(text)
+    def flush(self): self.cell.flush()
+sys.modules["ipykernel.iostream"] = types.SimpleNamespace(OutStream=OutStream)
+sys.stdout, sys.stderr = OutStream(), OutStream()
+"""
 SOLVE = """
-import io, logging
+import io, logging, sys
 {before}
 import pytopo3d as topo
 {after}
@@ -18,11 +27,16 @@ topo.optimize(problem, topo.OptimizationSettings(maxloop=2))
 LINES = ("Linear solver:", "State 0:", "State 1:", "State 2:", "Stopped at update 2")
 
 
-def console(code, folder):
+def run(code, folder):
     options = dict(cwd=folder, env={"PYTHONPATH": str(ROOT)}, capture_output=True, text=True, timeout=120)
     done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], **options)
     assert done.returncode == 0, done.stderr
-    return done.stdout + done.stderr
+    return done.stdout, done.stderr
+
+
+def cell(code, folder):
+    run(NOTEBOOK + code, folder)
+    return (folder / "cell").read_text()
 
 
 @pytest.mark.parametrize(
@@ -33,29 +47,40 @@ def console(code, folder):
         ("", "logging.basicConfig()"),
         ("logging.basicConfig(filename='other.log')", ""),
         ("logging.basicConfig(stream=io.StringIO())", ""),
-        ("logging.basicConfig(stream=open('stdout', 'w'))", ""),
-        ("import sys; sys.stderr = io.StringIO(); logging.basicConfig()", ""),
+        ("logging.basicConfig(stream=sys.__stderr__)", ""),
+        ("sys.stderr = io.StringIO(); logging.basicConfig()", ""),
         ("logging.basicConfig(format='%(levelname)s')", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].setLevel('ERROR')", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].addFilter(logging.Filter('other'))", ""),
         ("logging.basicConfig()", "logging.getLogger('pytopo3d').propagate = False"),
     ],
-    ids=["alone", "root", "later", "file", "memory", "named file", "redirected", "no text", "errors", "filter", "cut off"],
+    ids=["alone", "root", "later", "file", "memory", "server", "redirected", "no text", "errors", "filter", "cut off"],
 )
-def test_every_line_appears_once(before, after, tmp_path):
-    shown = console(SOLVE.format(before=before, after=after), tmp_path)
+def test_a_notebook_shows_every_line_once(before, after, tmp_path):
+    shown = cell(SOLVE.format(before=before, after=after), tmp_path)
     assert {line: shown.count(line) for line in LINES} == dict.fromkeys(LINES, 1)
+
+
+def test_elsewhere_both_outputs_have_every_line(tmp_path):
+    """So none is lost when one of them goes to a file or nowhere."""
+    for shown in run(SOLVE.format(before="logging.basicConfig()", after=""), tmp_path):
+        assert {line: shown.count(line) for line in LINES} == dict.fromkeys(LINES, 1)
 
 
 def test_loggers_of_any_name_print(tmp_path):
     code = """
-import logging
+import io, logging
+from contextlib import redirect_stdout
 from pytopo3d.utils.logger import setup_logger
 logging.basicConfig()
 setup_logger("mine").info("root prints it")
 logging.getLogger("apart").propagate = False
 setup_logger("apart.solve").info("root never gets it")
+with redirect_stdout(io.StringIO()) as kept:
+    setup_logger("kept").info("kept as well")
+assert "kept as well" in kept.getvalue()
 setup_logger("root").info("root itself")
 """
-    shown = console(code, tmp_path)
-    assert [shown.count(line) for line in ("root prints it", "root never gets it", "root itself")] == [1, 1, 1]
+    shown = cell(code, tmp_path)
+    lines = ("root prints it", "root never gets it", "kept as well", "root itself")
+    assert [shown.count(line) for line in lines] == [1, 1, 1, 1]
