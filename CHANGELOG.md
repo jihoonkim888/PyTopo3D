@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-24
+
 ### Fixed
 
 - Install on Apple silicon Macs and ARM Linux. PyPardiso depends on Intel
   MKL, which has no ARM wheels, so `pip install` failed there. It is now
   required on x86-64 only. On ARM the CPU solver uses SciPy, which takes
   longer per update.
+
+### Changed
+
+- Leave the README images out of the source distribution, which shrinks
+  from about 23 MB to 0.3 MB. The wheel never contained them.
 
 ## [0.6.0] - 2026-12-21
 

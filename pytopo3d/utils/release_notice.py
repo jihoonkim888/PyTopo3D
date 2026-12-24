@@ -1,4 +1,4 @@
-"""Transition notices for 0.6.0. Retire in the following release."""
+"""Transition notices for 0.6.0. Retire in 0.7.0."""
 
 import warnings
 
