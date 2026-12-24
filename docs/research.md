@@ -211,11 +211,12 @@ at fixed beta and 1.6% above it with the stages. A run that stops during
 next to a finished one.
 
 **What ten updates reach.** At fixed beta 16 we refined altered copies of
-converged designs, three 36 × 12 × 18 cantilevers and the packaged Rotor
-and Pedestal. Thresholded, noisy and blurred copies ended 0.2% to 3.6%
-above the original compliance. Copies with a two-cell gap ended 2.9% to
-10.0% above it. Coarser grids can do much worse. The blurred 16 × 4 × 10
-cantilever was still 34% above after ten updates.
+converged designs for three cantilevers and ten packaged problems. Ten
+updates from `filtered_density` itself ended 0.2% to 1.3% above the
+original compliance. Thresholded and noisy copies ended 0.2% to 3.2%
+above it, blurred copies 1.0% to 19.6% and copies with a two-cell gap
+0.8% to 31.0%. A short refinement alone does not show how good a design
+can get, so compare it with a full run.
 
 **The start changes the answer.** We lowered the volume limit of 18 small
 cantilevers by an eighth to a third and started from the heavier result,

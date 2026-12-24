@@ -69,10 +69,13 @@ def test_broken_start_is_solved_and_reconnected(matrix_free):
 
 @both_solvers
 def test_even_start_ignores_the_new_argument(matrix_free):
+    # Identical runs with assembled CUDA differ by up to 2.5e-7 after these updates,
+    # also before this option existed. State zero does not vary.
     case = dict(GRID, volfrac=0.4, rmin=1.5, maxloop=3, use_gpu=True, matrix_free=matrix_free)
-    a, info, _, notes = solve(**case)
-    b = solve(**case, initial_guess=None)[0]
-    np.testing.assert_allclose(a, b, rtol=0, atol=1e-9)
+    a, info, first, notes = solve(**case)
+    b, _, second, _ = solve(**case, initial_guess=None)
+    np.testing.assert_array_equal(first[0]["density"], second[0]["density"])
+    np.testing.assert_allclose(a, b, rtol=0, atol=1e-5)
     assert_solver(info, matrix_free)
     assert info["initial_guess"] is None and not notes
 

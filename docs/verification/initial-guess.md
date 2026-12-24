@@ -1,9 +1,9 @@
 # Starting from another design
 
-This record covers `initial_guess`, which is newer than 0.6.0. All
-measurements ran on the CPU with PyPardiso unless noted. The
-[GPU tests](../../tests/gpu/README.md) have not run on a device yet.
-See the [guide](../research.md#start-from-another-design) for usage.
+This record covers `initial_guess`, which is newer than 0.6.0. The
+packaged problems ran on an RTX 4090 with the default matrix-free solver
+and CuPy 14.2.0. Everything else ran on the CPU with PyPardiso unless
+noted. See the [guide](../research.md#start-from-another-design) for usage.
 
 ## Contract
 
@@ -21,32 +21,59 @@ See the [guide](../research.md#start-from-another-design) for usage.
 * `Result.filtered_density` recovers the field before the projection of
   the returned state to 1e-9.
 
+## CUDA
+
+The complete [GPU suite](../../tests/gpu/README.md) passed on the RTX
+4090, 53 tests with nine for this option.
+
+* State zero matched the CPU to 1e-9 with both solvers.
+* Without a guess the runs matched revision `e4bb06c` as closely as
+  repeated runs of that revision match each other. Over 16 repeats of
+  three problems, densities varied by up to 9.7e-6 with assembled CUDA
+  and 3.0e-9 with the matrix-free solver. State zero never varied.
+* Fourteen of the refinements below also ran on the CPU. After ten
+  updates both gave the same percentages to two decimals.
+* A broken guess can leave a part that only the void stiffness holds.
+  With gaps of 4, 8 and 16 cells in Clearance, the matrix-free solver
+  finished state zero in less than a second, and ten updates restored
+  the load path. With assembled CUDA and a gap of 4 cells, state zero
+  took 31 s and the next state 5 s. Keep the default solver for such
+  designs.
+
 ## Ten updates from altered designs
 
 We solved each problem from the even start until it converged, altered
 the design and refined it for ten updates at a fixed beta of 16. The
-table gives the compliance against the unaltered design.
+table gives the updates of the full run, then the compliance of each
+refined design against the unaltered one.
 
-| Start | Edge, −z | Center, −z | Center, −y | Rotor | Pedestal | Fork | Clearance |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `filtered_density` | +0.8% | +0.8% | +1.0% | +0.8% | +0.2% | +0.8% | +0.6% |
-| `density` | +1.9% | +2.0% | +2.6% | +1.6% | — | — | — |
-| Thresholded | +1.9% | +1.8% | +2.8% | +2.0% | +0.2% | +2.2% | — |
-| Noisy | +2.1% | +1.7% | +3.2% | +1.6% | +0.3% | — | — |
-| Blurred | +2.1% | +2.5% | +3.6% | +1.8% | +1.1% | — | — |
-| Gap of two cells | +3.0% | +10.0% | +5.0% | +2.9% | +3.0% | — | — |
+| Problem | Grid | Full run | `filtered_density` | `density` | Thresholded | Noisy | Blurred | Gap |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Edge load, −z | 36 × 12 × 18 | 164 | +0.8% | +1.9% | +1.9% | +2.1% | +2.1% | +3.0% |
+| Center load, −z | 36 × 12 × 18 | 301 | +0.8% | +2.0% | +1.8% | +1.7% | +2.5% | +10.0% |
+| Center load, −y | 36 × 12 × 18 | 463 | +1.0% | +2.6% | +2.8% | +3.2% | +3.6% | +5.0% |
+| Arch | 108 × 24 × 42 | 569 | +0.4% | +0.6% | +0.7% | +0.5% | +1.0% | +0.8% |
+| Canopy | 64 × 64 × 40 | 702 | +0.6% | +0.7% | +0.8% | +0.6% | +1.1% | +2.8% |
+| Clearance | 64 × 28 × 36 | 1237 | +0.6% | +1.1% | +1.1% | +1.0% | +3.1% | +1.6% |
+| Dome | 76 × 76 × 28 | 563 | +1.0% | +1.8% | +1.9% | +1.4% | +11.9% | +31.0% |
+| Fork | 68 × 52 × 18 | 783 | +0.8% | +1.5% | +2.2% | +1.4% | +3.1% | +3.9% |
+| Pedestal | 51 × 31 × 38 | 425 | +0.2% | +0.2% | +0.2% | +0.3% | +1.1% | +3.0% |
+| Portal | 68 × 20 × 52 | 1157 | +0.9% | +1.9% | +2.0% | +1.9% | +6.5% | +2.7% |
+| Rotor | 72 × 72 × 12 | 422 | +0.8% | +1.6% | +2.0% | +1.6% | +1.8% | +2.9% |
+| Spire | 44 × 44 × 68 | 496 | +1.3% | +3.2% | +3.2% | +2.6% | +19.6% | +3.8% |
+| Vault | 64 × 64 × 32 | 880 | +0.6% | +1.1% | +1.1% | +0.8% | +1.3% | +1.1% |
 
-The first three columns are 36 × 12 × 18 cantilevers with a volume limit
-of 0.2 and a filter radius of 3.3. The load acts on the bottom edge or
-on four cells at the center of the free end, in the direction shown.
-They converged after 164, 301 and 463 updates. The other columns are
-packaged problems at their original size, with the final designs of the
-[stopping study](stopping.md). A dash means that we did not run the case.
+The first three rows are cantilevers with a volume limit of 0.2 and a
+filter radius of 3.3. Their load acts on the bottom edge or on four cells
+at the center of the free end, in the direction shown. The others are
+packaged problems. All 60 refined designs of these connected the loads to
+the supports at a density of 0.5.
 
 Thresholded copies keep the densest cells up to the original volume.
 Noisy copies blur these cells by 0.7 cells and add normal noise with a
 deviation of 0.15. Blurred copies use 1.5 cells. The gap removes two
-layers across the span.
+layers of cells across x at the middle of the grid. Spire recovered least
+from the blur and Dome from the gap.
 
 A coarse grid can behave differently. On a 16 × 4 × 10 cantilever with a
 volume limit of 0.3 and a radius of 1.8, a copy blurred by one cell was
