@@ -36,3 +36,22 @@ def test_gpu_extra_declared():
     extras = data["project"]["optional-dependencies"]
     assert "gpu" in extras, "the [gpu] extra regressed (issue #6)"
     assert any("cupy" in dep for dep in extras["gpu"]), "gpu extra must require cupy"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib requires Python 3.11+")
+@pytest.mark.parametrize(
+    "machine, required",
+    [("x86_64", True), ("AMD64", True), ("arm64", False), ("aarch64", False)],
+)
+def test_pardiso_is_required_only_on_x86(machine, required):
+    """MKL has no ARM wheels, so requiring pypardiso there breaks `pip install` on Apple
+    silicon. Losing it on x86-64 would silently leave users with the slower solver."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    data = tomllib.loads(PYPROJECT.read_text())
+    deps = [Requirement(dep) for dep in data["project"]["dependencies"]]
+    env = {"platform_machine": machine}
+    names = {dep.name for dep in deps if dep.marker is None or dep.marker.evaluate(env)}
+    assert ("pypardiso" in names) is required
