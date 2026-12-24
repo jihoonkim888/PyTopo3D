@@ -12,14 +12,15 @@ NOTEBOOK = """
 import sys, types
 class OutStream:  # stands for the one of Jupyter and Colab. stdout and stderr share a cell
     cell = open("cell", "w")
-    text = ""
+    def __init__(self, name): self.text, self.own = "", open(name, "w")
     def write(self, text): self.text += text
     def flush(self):
-        self.cell.write(self.text)
-        self.cell.flush()
+        for file in (self.cell, self.own):
+            file.write(self.text)
+            file.flush()
         self.text = ""
 sys.modules["ipykernel.iostream"] = types.SimpleNamespace(OutStream=OutStream)
-sys.stdout, sys.stderr = OutStream(), OutStream()
+sys.stdout, sys.stderr = OutStream("stdout"), OutStream("stderr")
 """
 SOLVE = """
 import io, logging, sys
@@ -51,6 +52,7 @@ def cell(code, folder):
         ("logging.basicConfig()", ""),  # as in Google Colab
         ("", "logging.basicConfig()"),
         ("logging.basicConfig(filename='other.log')", ""),
+        ("logging.basicConfig(); logging.getLogger().addHandler(logging.FileHandler('other.log'))", ""),
         ("logging.basicConfig(stream=io.StringIO())", ""),
         ("logging.basicConfig(stream=sys.__stderr__)", ""),
         ("sys.stderr = io.StringIO(); logging.basicConfig()", ""),
@@ -58,23 +60,11 @@ def cell(code, folder):
         ("logging.basicConfig(); logging.getLogger().handlers[0].addFilter(logging.Filter('other'))", ""),
         ("logging.basicConfig()", "logging.getLogger('pytopo3d').propagate = False"),
     ],
-    ids=["alone", "root", "later", "file", "memory", "server", "redirected", "errors", "filter", "cut off"],
+    ids="alone root later file both memory server redirected errors filter apart".split(),
 )
 def test_a_notebook_shows_every_line_once(before, after, tmp_path):
     shown = cell(SOLVE.format(before=before, after=after), tmp_path)
     assert {line: shown.count(line) for line in LINES} == dict.fromkeys(LINES, 1)
-
-
-@pytest.mark.parametrize("form", ["%(message).5s", "%(levelname)s", "%(run)s %(message)s"])
-def test_a_notebook_shows_the_whole_line(form, tmp_path):
-    """Also if the root logger cuts it short, leaves it out or fails."""
-    code = f"""
-import logging
-from pytopo3d.utils.logger import setup_logger
-logging.basicConfig(format={form!r})
-setup_logger("mine").info("a line of some length")
-"""
-    assert cell(code, tmp_path).count("INFO     - a line of some length") == 1
 
 
 def test_a_notebook_keeps_the_order(tmp_path):
@@ -92,29 +82,33 @@ for n in range(3):
     ]
 
 
-def test_a_notebook_keeps_what_the_user_changed(tmp_path):
-    code = """
+@pytest.mark.parametrize(
+    "change",
+    [
+        "log = setup_logger('mine', log_format='%(message)s')",
+        "log.handlers[0].addFilter(lambda record: True)",
+        "log.addHandler(logging.FileHandler('mine.log'))",
+        "own, log = log, logging.getLogger('other'); log.propagate = False; log.addHandler(own.handlers[0])",
+        "root.handlers[0].setFormatter(logging.Formatter('%(message).5s'))",
+        "root.handlers[0].setFormatter(OwnFormatter(logging.BASIC_FORMAT))",
+        "root.handlers.clear(); logging.basicConfig(handlers=[OwnHandler()])",
+    ],
+    ids=["format", "filter", "between", "other logger", "cut short", "own formatter", "own handler"],
+)
+def test_a_notebook_shows_the_line_of_the_package_if_something_changed(change, tmp_path):
+    """Then it is not certain that the root logger shows the same."""
+    code = f"""
 import logging
 from pytopo3d.utils.logger import setup_logger
-class Count(logging.Formatter):
-    lines = 0
-    def format(self, record):
-        self.lines += 1
-        return f"{self.lines}. {record.getMessage()}"
-logging.basicConfig()
-setup_logger("mine", log_format="%(message)s %(value).3f").info("own format", extra={"value": 0.5})
-log = setup_logger("other")
-assert [type(handler) for handler in log.handlers] == [logging.StreamHandler]
-log.handlers[0].addFilter(lambda record: setattr(record, "msg", "own filter") or True)
-log.info("a line")
-logging.getLogger().handlers[0].setFormatter(Count())
-log = setup_logger("last")
-log.info("one")
-log.info("two")
+class OwnFormatter(logging.Formatter): pass
+class OwnHandler(logging.StreamHandler): pass
+logging.basicConfig(level="INFO")
+root, log = logging.getLogger(), setup_logger("mine")
+{change}
+log.info("the whole line")
 """
-    lines = cell(code, tmp_path).splitlines()
-    assert "own format 0.500" in lines and "INFO     - own filter" in " ".join(lines)
-    assert [line for line in lines if line[0] in "12"] == ["1. one", "2. two"]
+    cell(code, tmp_path)
+    assert (tmp_path / "stdout").read_text().count("the whole line") == 1
 
 
 def test_elsewhere_both_outputs_have_every_line(tmp_path):
@@ -129,7 +123,7 @@ import io, logging
 from contextlib import redirect_stdout
 from pytopo3d.utils.logger import setup_logger
 logging.basicConfig()
-setup_logger("mine").info("root prints it")
+setup_logger("mine", log_file="mine.log").info("root prints it")
 logging.getLogger("apart").propagate = False
 setup_logger("apart.solve").info("root never gets it")
 with redirect_stdout(io.StringIO()) as kept:

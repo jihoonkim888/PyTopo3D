@@ -14,24 +14,33 @@ FORMAT = "[%(asctime)s] %(levelname)-8s - %(message)s"
 
 
 def _in_cell(handler, form):
-    """Whether a handler prints to the cell of a notebook in this format."""
+    """Whether this is a plain handler that prints to the cell of a notebook in this format."""
+    if type(handler) is not logging.StreamHandler or type(handler.formatter) is not logging.Formatter:
+        return False
     kernel = sys.modules.get("ipykernel.iostream")
-    cell = isinstance(getattr(handler, "stream", None), getattr(kernel, "OutStream", ()))
-    return cell and type(handler.formatter) is logging.Formatter and handler.formatter._fmt == form
+    return handler.formatter._fmt == form and isinstance(handler.stream, getattr(kernel, "OutStream", ()))
 
 
-def _once(logger, handler):
-    """A filter that drops a line if the handler of logging.basicConfig() prints it in the same
-    cell of a notebook, as in Google Colab. Both print if somebody changed one of the handlers,
-    and outside notebooks, where stdout and stderr may go to different places."""
+def _next(handler, record):
+    """The handler that gets a record right after this one."""
+    logger, all_of_them = logging.getLogger(record.name), []
+    while logger:
+        all_of_them += logger.handlers
+        logger = logger.parent if logger.propagate else None
+    after = all_of_them[all_of_them.index(handler) + 1 :] if handler in all_of_them else []
+    return after[0] if after else None
+
+
+def _once(handler):
+    """A filter that drops a line if the handler of logging.basicConfig() comes next and prints it
+    in the same cell of a notebook, as in Google Colab. Both print if somebody changed one of the
+    two, and outside notebooks, where stdout and stderr may go to different places."""
 
     def passes(record):
-        top = logger
-        while top.propagate and top.parent:
-            top = top.parent
-        others = [h for h in top.handlers if record.levelno >= h.level and not h.filters]
-        twice = any(_in_cell(h, logging.BASIC_FORMAT) for h in others)
-        if not (twice and _in_cell(handler, FORMAT) and handler.filters == [passes]):
+        other = _next(handler, record)
+        if not _in_cell(other, logging.BASIC_FORMAT) or other.filters or record.levelno < other.level:
+            return True
+        if not _in_cell(handler, FORMAT) or handler.filters != [passes]:
             return True
         handler.flush()  # what was printed before the line stays before it
         return False
@@ -96,7 +105,7 @@ def setup_logger(
     if log_to_console:
         console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setFormatter(formatter)
-        console_handler.addFilter(_once(logger, console_handler))
+        console_handler.addFilter(_once(console_handler))
         logger.addHandler(console_handler)
 
     return logger
