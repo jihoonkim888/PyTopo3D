@@ -4,7 +4,6 @@ from numbers import Real
 from pathlib import Path
 
 import numpy as np
-import trimesh
 
 
 def _scan(triangles, shape, shift):
@@ -76,6 +75,8 @@ def sample_stl(path, shape, *, threshold=0.5, stl_origin=None, pitch=1.0):
     xyz = (nx, ny, nz)
     if not 0 < threshold < 1:
         raise ValueError("STL threshold must be in (0, 1)")
+    import trimesh  # slow to import
+
     mesh = trimesh.load_mesh(path, file_type="stl", process=stl_origin is None)
     padding = max(0.0, 0.5 - threshold)
     rounding = 0.0 if stl_origin is None else _to_grid(mesh, stl_origin, pitch, xyz, padding)

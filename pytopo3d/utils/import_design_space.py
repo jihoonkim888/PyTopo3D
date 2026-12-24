@@ -5,10 +5,15 @@ for topology optimization.
 This module enables the use of STL geometry to define the design space.
 """
 
+from __future__ import annotations
+
 import os
+from typing import TYPE_CHECKING
 
 import numpy as np
-import trimesh
+
+if TYPE_CHECKING:
+    import trimesh  # slow to import, so the functions that need it do it themselves
 
 
 def import_stl(stl_file: str) -> trimesh.Trimesh:
@@ -25,6 +30,8 @@ def import_stl(stl_file: str) -> trimesh.Trimesh:
     trimesh.Trimesh
         Loaded mesh from the STL file.
     """
+    import trimesh
+
     if not os.path.exists(stl_file):
         raise FileNotFoundError(f"STL file not found: {stl_file}")
 
@@ -54,6 +61,8 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     np.ndarray
         Boolean array where True values represent the interior of the mesh.
     """
+    import trimesh
+
     if not np.isfinite(pitch) or pitch <= 0:
         raise ValueError("pitch must be finite and positive")
     # Get and print the mesh extents

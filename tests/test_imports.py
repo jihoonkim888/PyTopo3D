@@ -9,6 +9,9 @@ against that whole class of regression.
 
 import importlib
 import pkgutil
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -25,3 +28,13 @@ def _all_submodules():
 @pytest.mark.parametrize("module_name", _all_submodules())
 def test_module_imports_on_cpu(module_name):
     importlib.import_module(module_name)
+
+
+def test_import_leaves_slow_libraries_alone():
+    """Each takes up to a second to load, and more in a hosted notebook. The functions that need
+    one import it themselves."""
+    slow = ["matplotlib.pyplot", "trimesh", "networkx", "scipy.signal", "scipy.stats", "pandas"]
+    code = f"import sys, pytopo3d; print([name for name in {slow} if name in sys.modules])"
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=120)
+    assert done.stdout.strip() == "[]", done.stdout + done.stderr

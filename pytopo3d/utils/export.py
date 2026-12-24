@@ -1,16 +1,19 @@
+from __future__ import annotations
+
 import logging
 import time
 from numbers import Integral, Real
-from typing import Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
 
-import matplotlib.pyplot as plt
 import numpy as np
-import trimesh
 from scipy import ndimage
 from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
 from .release_notice import warn_060_once
+
+if TYPE_CHECKING:
+    import trimesh  # slow to import, so the functions that need it do it themselves
 
 
 def _free_cells(rho, obstacle_mask, solid_mask, padding):
@@ -102,6 +105,8 @@ def voxel_to_stl(
     Union[str, trimesh.Trimesh]
         The path to the saved STL file if output_file is provided, otherwise the generated trimesh.Trimesh object.
     """
+    import trimesh
+
     if isinstance(padding, bool) or not isinstance(padding, Integral) or padding < 0:
         raise ValueError("padding must be a nonnegative integer")
     if upscale_factor is not None and (
@@ -269,6 +274,8 @@ def voxel_to_stl_tpms(
     Returns:
         Union[str, trimesh.Trimesh]: The path to the saved STL file if output_stl_path is provided, otherwise the generated trimesh.Trimesh object.
     """
+    import trimesh
+
     logging.info("Starting mat2stl conversion with shell from density mask...")
     t_start = time.time()
 
@@ -327,6 +334,8 @@ def voxel_to_stl_tpms(
 
     # Plot the κ–ρ mapping function once if requested
     if plot_mapping:
+        import matplotlib.pyplot as plt
+
         plt.figure(figsize=(6, 4))
         x = np.linspace(0, 1, 500)
         s_plot = (
