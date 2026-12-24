@@ -32,7 +32,8 @@ dependencies = [
     "tqdm",
     "trimesh",
     "psutil",
-    "pypardiso",
+    # Intel MKL has no ARM wheels. The CPU solver falls back to SciPy there.
+    "pypardiso; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
 ]
 requires-python = ">=3.10"
 
