@@ -39,6 +39,7 @@ Install with python -m pip install pytopo3d==0.6.0 and use import pytopo3d as to
 
 - [Equations and physical assumptions](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/scope.md)
 - [Tests and measured results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/results.md)
+- [Measured effect of starting from another design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/initial-guess.md)
 - [Stopping rules and paired Top3d checks](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
 - [Legacy single-update control with a 12% density discrepancy](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
 

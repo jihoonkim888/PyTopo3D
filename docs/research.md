@@ -212,15 +212,16 @@ next to a finished one.
 
 **What ten updates reach.** At fixed beta 16 we refined altered copies of
 converged designs, three 36 × 12 × 18 cantilevers and the packaged Rotor
-and Pedestal. Thresholded, noisy and blurred copies ended 0.2% to 2.6%
+and Pedestal. Thresholded, noisy and blurred copies ended 0.2% to 3.6%
 above the original compliance. Copies with a two-cell gap ended 2.9% to
-8.4% above it. Coarser grids can do much worse. The blurred 16 × 4 × 10
+10.0% above it. Coarser grids can do much worse. The blurred 16 × 4 × 10
 cantilever was still 34% above after ten updates.
 
 **The start changes the answer.** We lowered the volume limit of 18 small
 cantilevers by an eighth to a third and started from the heavier result,
 with projection to beta 16. The table compares the converged compliance
 with a run from the even start. Some of these runs needed more updates.
+See the [measurements](verification/initial-guess.md) for every case.
 
 | Start | Stages | Compliance against the even start |
 |---|---|---|

@@ -34,7 +34,7 @@
   stopping count begin again. A different start can end at a different
   design. After a load moved by two cells, starting from the earlier
   result ended 2.6% above the even start. Reusing a result at a lower
-  volume limit ended [10.6% below to 9.2% above](research.md#start-from-another-design)
+  volume limit ended [10.6% below to 9.2% above](verification/initial-guess.md#a-lower-volume-limit)
   it. Compare with an even start before drawing conclusions.
 - **Geometry.** Density thresholds and smoothing can change topology.
   STL has no unit metadata. The research API retains the origin and pitch
