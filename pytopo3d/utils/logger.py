@@ -8,6 +8,7 @@ across the package with different severity levels.
 import logging
 import os
 import sys
+from copy import copy
 from typing import Any, Dict, Optional, Union
 
 
@@ -18,11 +19,14 @@ def _in_cell(stream):
 
 
 def _shows(handler, record):
-    """Whether a handler is sure to show the message of a record in the cell."""
-    form = handler.formatter
-    whole = form is None or (type(form) is logging.Formatter and "message" in form._fmt)
-    sure = whole and not handler.filters and record.levelno >= handler.level
-    return sure and _in_cell(getattr(handler, "stream", None))
+    """Whether a handler is sure to show the whole message of a record in the cell."""
+    takes = record.levelno >= handler.level and not handler.filters
+    if not takes or not _in_cell(getattr(handler, "stream", None)):
+        return False
+    try:
+        return record.getMessage() in handler.format(copy(record))  # a format may change the record
+    except Exception:  # then the handler cannot show it either
+        return False
 
 
 class _Console(logging.StreamHandler):

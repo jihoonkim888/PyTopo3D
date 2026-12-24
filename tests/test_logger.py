@@ -49,16 +49,27 @@ def cell(code, folder):
         ("logging.basicConfig(stream=io.StringIO())", ""),
         ("logging.basicConfig(stream=sys.__stderr__)", ""),
         ("sys.stderr = io.StringIO(); logging.basicConfig()", ""),
-        ("logging.basicConfig(format='%(levelname)s')", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].setLevel('ERROR')", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].addFilter(logging.Filter('other'))", ""),
         ("logging.basicConfig()", "logging.getLogger('pytopo3d').propagate = False"),
     ],
-    ids=["alone", "root", "later", "file", "memory", "server", "redirected", "no text", "errors", "filter", "cut off"],
+    ids=["alone", "root", "later", "file", "memory", "server", "redirected", "errors", "filter", "cut off"],
 )
 def test_a_notebook_shows_every_line_once(before, after, tmp_path):
     shown = cell(SOLVE.format(before=before, after=after), tmp_path)
     assert {line: shown.count(line) for line in LINES} == dict.fromkeys(LINES, 1)
+
+
+@pytest.mark.parametrize("form", ["%(message).5s", "%(levelname)s", "%(run)s %(message)s"])
+def test_a_notebook_shows_the_whole_line(form, tmp_path):
+    """Also if the root logger cuts it short, leaves it out or fails."""
+    code = f"""
+import logging
+from pytopo3d.utils.logger import setup_logger
+logging.basicConfig(format={form!r})
+setup_logger("mine").info("a line of some length")
+"""
+    assert cell(code, tmp_path).count("INFO     - a line of some length") == 1
 
 
 def test_elsewhere_both_outputs_have_every_line(tmp_path):
