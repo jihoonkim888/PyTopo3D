@@ -208,6 +208,38 @@ def wavy(*shape):
     return np.clip(0.5 + np.sin(x) * np.cos(y) + np.sin(y + 0.3) * np.cos(z), 0, 1)
 
 
+def test_thinning_keeps_every_place_of_a_line():
+    thin = np.array([[1.501, 2.5], [1.501, 10], [1.499, 10], [1.499, 0], [1.501, 0], [1.501, 2.5]])
+    assert np.ptp(thin[outline.bends(thin, 0.006)], axis=0).tolist() == pytest.approx([0.002, 10], abs=0.003)
+    bent = np.array([[0, 0, 0], [128, 0.025, 0], [256, 0, 0]], np.float32)
+    assert outline.bends(bent, 0.02).tolist() == [0, 1, 2] and outline.bends(bent, 0.03).tolist() == [0, 2]
+
+
+def test_cut_edges_go_around_the_triangles_on_the_box():
+    """Also where a contour of the samples could turn either way, as it often can in noise."""
+    size = (81, 5, 4)  # with one sample to a cell
+    s = surface.shape(np.random.default_rng(3).random(size), (-55, 28), lit=False)
+    p = s.vertices[s.faces]
+    for axis, end in outline.SIDES:
+        i, j = outline.others(axis)
+        on = p[(p[..., axis] == end * size[axis]).all(1)]
+        u, v = on[:, 1] - on[:, 0], on[:, 2] - on[:, 0]
+        triangles = np.abs(u[:, i] * v[:, j] - u[:, j] * v[:, i]).sum() / 2
+        curves = [line[:, [i, j]] for line, normal in s.edges if normal[axis] == 2 * end - 1]
+        enclosed = sum(np.sum(c[:-1, 0] * c[1:, 1] - c[1:, 0] * c[:-1, 1]) / 2 for c in curves)
+        assert triangles > 3 and abs(enclosed) == pytest.approx(triangles, rel=0.01)
+
+
+def test_a_shape_inside_blocks_has_no_triangles():
+    rho = np.zeros((384, 1, 1))
+    rho[6] = 1
+    held = np.zeros(rho.shape, bool)
+    held[:12] = True
+    held[6] = False  # it blends with its neighbours on the coarser grid of the page
+    s = surface.shape(rho, (-55, 28), held=(held, held.copy()), longest=96, lit=False)
+    assert not len(s.faces)
+
+
 @pytest.mark.parametrize("cells", [(12, 9, 7), (41, 9, 7), (90, 9, 7)])
 def test_cut_edges_run_where_the_density_passes_the_level(cells):
     """They come from the triangles on the faces of the box. Contours of the faces agree."""
@@ -217,9 +249,10 @@ def test_cut_edges_run_where_the_density_passes_the_level(cells):
 
     def dense(line):
         l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
-        t = np.linspace(0, l[-1], max(2, int(l[-1] / 0.05)))
+        t = np.linspace(0, l[-1], max(2, int(l[-1] / 0.004)))
         return np.stack([np.interp(t, l, line[:, i]) for i in range(line.shape[1])], 1)
 
+    assert all(normal.any() for _, normal in s.edges)  # there is no block to go around
     for axis, end in outline.SIDES:
         own = [line for line, normal in s.edges if normal[axis] == 2 * end - 1]
         o = outline.others(axis)
@@ -230,15 +263,15 @@ def test_cut_edges_run_where_the_density_passes_the_level(cells):
         found = [np.stack([np.interp(c[:, k], range(len(places[i])), places[i]) for k, i in enumerate(o)], 1) for c in found]
         a, b = (np.concatenate([dense(line) for line in lines]) for lines in ([line[:, o] for line in own], found))
         assert len(own) == len(found)
-        assert max(cKDTree(a).query(b)[0].max(), cKDTree(b).query(a)[0].max()) < 0.04
+        assert max(cKDTree(a).query(b)[0].max(), cKDTree(b).query(a)[0].max()) < 0.01  # thinned to 0.006
 
 
 @pytest.mark.parametrize("level", [0.5, 0.1])
 def test_light_is_the_sum_over_all_rays(level):
     """The drawing leaves out rays that cannot matter. This adds up every one of them."""
-    rho, view = wavy(12, 9, 7), (-55, 28)
+    rho, view = wavy(9, 7, 5), (-55, 28)
     s = surface.shape(rho, view, level=level)
-    v, n = s.vertices[::23], s.normals[::23]
+    v, n = s.vertices, s.normals
     padded = np.pad(rho.astype(np.float32), 2)
     far, steep = 0.6 * max(padded.shape), max(4, 0.5 / level)
 
@@ -262,7 +295,7 @@ def test_light_is_the_sum_over_all_rays(level):
     shares = [w * (0.45 + 0.275 * (way[2] + 1)) * arrives(way, 14) for w, way in zip(facing.T, sky)]
     ambient = np.sum(shares, 0) / facing.sum(1)
     light = (0.85 * key + 0.1 * np.clip(n @ second, 0, 1) + 0.34 * ambient) * np.clip(ambient / 0.72, 0, 1) ** 0.35
-    np.testing.assert_allclose(s.light[::23], light, atol=2e-3)
+    np.testing.assert_allclose(s.light, light, atol=2e-3)
     assert np.median(surface.tone(s.light)) > 0.3  # not black, also at a low level
 
 

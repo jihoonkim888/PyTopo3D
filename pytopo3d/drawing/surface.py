@@ -90,7 +90,7 @@ def surface(field, level, places, covered=None, held=None):
     """Where the sampled density passes the level, as (vertices, normals, faces, edges).
 
     covered cells lie inside a block and the surface ends there. edges are curves with a
-    direction. Those with the direction of a face of the box run where it cuts the shape and
+    direction. Those with the direction of a face of the box run around the triangles on it and
     end at held cells, which are drawn as blocks in front. Those with none run around blocks.
     """
     count = np.array(field.shape) - 1
@@ -109,7 +109,7 @@ def surface(field, level, places, covered=None, held=None):
         faces = faces[:, ::-1]
     for axis, end in SIDES:
         flat = (at[:, axis] == end * count[axis])[faces].all(1)
-        for path in _borders(faces[flat]) if flat.any() else ():
+        for path in _borders(faces[flat]):
             curve = points[path]
             curve = curve[bends(curve, 0.006)]
             normal = np.eye(3)[axis] * (2 * end - 1)
@@ -149,6 +149,8 @@ def _slope(field, places, at):
 
 def _borders(faces):
     """Chains of sides that belong to one triangle only."""
+    if not len(faces):
+        return []
     sides = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
     low, high = sides.min(1), sides.max(1)
     _, first, count = np.unique(low * (high.max() + 1) + high, return_index=True, return_counts=True)
@@ -268,13 +270,14 @@ def _shine(vertices, normals, rho, size, view, level):
     i = np.arange(rays) + 0.5
     z, around = 1 - 2 * i / rays, np.pi * (1 + 5**0.5) * i
     sky = np.stack([np.sqrt(1 - z * z) * np.cos(around), np.sqrt(1 - z * z) * np.sin(around), z], 1)
-    facing, front = np.clip(normals @ sky.T, 0, 1), np.clip(normals @ lamp, 0, 1)
+    facing = np.clip(normals @ sky.T, 0, 1).astype(np.float32)
+    front = np.clip(normals @ lamp, 0, 1)
 
     def part(k):
         if k < 5:
             return reaches(lamps[k], front)
         w = facing[:, k - 5]
-        return w * (0.45 + 0.55 * (sky[k - 5, 2] + 1) / 2) * reaches(sky[k - 5], w, 14)
+        return w * reaches(sky[k - 5], w, 14) * float(0.45 + 0.55 * (sky[k - 5, 2] + 1) / 2)
 
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
         parts = list(pool.map(part, range(5 + rays)))

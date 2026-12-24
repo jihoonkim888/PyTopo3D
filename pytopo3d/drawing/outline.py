@@ -477,7 +477,7 @@ def linked(sides):
 
 
 def bends(points, slack):
-    """The points of a chain that no straight line between others passes within the slack."""
+    """The points of a chain that no straight piece between others passes within the slack."""
     keep, parts = np.zeros(len(points), bool), [(0, len(points) - 1)]
     keep[[0, -1]] = True
     while parts:
@@ -485,7 +485,8 @@ def bends(points, slack):
         if b - a < 2:
             continue
         way, off = points[b] - points[a], points[a + 1 : b] - points[a]
-        away = (off * off).sum(1) - (off @ way) ** 2 / max(way @ way, 1e-24)
+        t = np.clip(off @ way / max(way @ way, 1e-24), 0, 1)  # the nearest place on the piece
+        away = ((off - t[:, None] * way) ** 2).sum(1)
         i = int(away.argmax())
         if away[i] > slack * slack:
             keep[a + 1 + i] = True
