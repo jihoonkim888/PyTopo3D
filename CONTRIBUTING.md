@@ -26,7 +26,8 @@ python examples/01_cantilever.py
 An editable install normally uses PyPardiso. To reproduce the SciPy run
 in a fresh environment, follow the dependency step of [CPU CI](.github/workflows/ci.yml)
 and run the suite from the checkout before installing the package. For
-CUDA changes follow the [GPU test instructions](tests/gpu/README.md).
+CUDA changes follow the [GPU test instructions](tests/gpu/README.md). For
+changes to drawings follow the [browser test instructions](tests/browser/README.md).
 Document any skipped checks and verify the reported backend.
 
 For the same-host 0.4.0 comparison, run these commands from a SciPy-only

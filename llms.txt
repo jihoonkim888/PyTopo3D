@@ -4,7 +4,7 @@
 
 Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.6.1" for single-solid STEP, CadQuery and build123d geometry. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
 
-With a repository checkout, optimize and top3d also accept initial_guess, a [y, x, z] density array to start near. The 0.6.1 package does not have it. For a projected result pass result.filtered_density. The start can change the final design.
+With a repository checkout, optimize and top3d also accept initial_guess, a [y, x, z] density array to start near. The 0.6.1 package does not have it. For a projected result pass result.filtered_density. The start can change the final design. topo.draw needs a checkout too. topo.draw(problem) shows loads, supports and passages before a solve, topo.draw(problem, result) adds the design, and .save writes PNG, HTML or GIF. The drawn surface is not the exported STL.
 
 ## Start
 
@@ -18,6 +18,7 @@ With a repository checkout, optimize and top3d also accept initial_guess, a [y, 
 - [Evidence and scope](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/research-results.md)
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
+- [Draw a problem and its design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/drawing.md)
 - [Python API and STL workflow](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Supported problems](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/capabilities.md)
 - [Limits including multiple load cases and stress constraints](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/limitations.md)

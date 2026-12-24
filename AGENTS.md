@@ -29,10 +29,11 @@ Flat layout — the package and its packaging files both live at the repo root:
   - `cli/` — argument parsing (`parser.py`)
   - `preprocessing/` — geometry / design-space loading
   - `runners/` — experiment setup / orchestration (`experiment.py`, the path `main.py` actually uses)
+  - `drawing/` — `topo.draw`: conditions as marks (`conditions.py`), outlines and surfaces (`outline.py`, `surface.py`), files (`picture.py`), the notebook and HTML (`page.py`, `view.js`). `picture.py` and `view.js` draw the same picture, so a change of a width or a rule belongs in both.
   - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `release_notice`, results manager, logger
-  - `visualization/` — 3D display and animation generation
+  - `visualization/` — replaced by `drawing/`, to be removed in the release after 0.7.0
 - `main.py` — the **only working, maintained entry point** (`python main.py ...`)
-- `tests/` — pytest suite (CPU); `tests/gpu/` holds the manual GPU parity tests
+- `tests/` — pytest suite (CPU); `tests/gpu/` holds the manual GPU parity tests and `tests/browser/` the manual tests of the notebook viewer
 - `examples/`, `scripts/`, `assets/` — sample configs, run scripts, images
 - `pyproject.toml` — **all** package metadata (PEP 621); `setup.py` is a shim only; `MANIFEST.in`, `environment.yml` for conda
 
@@ -70,6 +71,8 @@ pytest          # from the repo root
 - `test_regression.py` — tolerant golden-master comparison against `tests/data/golden_small_case.npz` (structural: fails if >2% of voxels move materially, not strict elementwise)
 - `test_packaging.py` — package discovery finds `pytopo3d` (regression for issue #6)
 - `test_stl_orientation.py` — STL axis-convention round-trip
+- `test_drawing_conditions.py`, `test_drawing.py` — marks that `topo.draw` reads from a problem, and its shapes and files. No test compares pixels with a stored picture.
+- `tests/browser/` — the viewer in Chromium and JupyterLab. **Not part of CI** — run it after a change to `drawing/` (see `tests/browser/README.md`).
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
 CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone.

@@ -8,7 +8,7 @@ This code performs 3D structural topology optimization using the SIMP (Solid Iso
 - Precomputed assembly mapping for fast matrix assembly
 - Support for obstacle regions where no material can be placed
 - Flexible obstacle configuration via JSON files
-- Advanced visualization capabilities including animation generation
+- [Pictures](drawing.md) of the conditions and the design, and an animation of the run
 
 ## Installation
 
@@ -60,7 +60,7 @@ The main optimization parameters are:
 - `volfrac`: Upper bound on designable volume (0 < volfrac <= 1) (default: 0.3)
 - `penal`: SIMP exponent (at least 1) (default: 3.0)
 - `rmin`: Positive density filter radius in elements (default: 3.0)
-- `disp_thres`: Display threshold for 3D visualization (elements with density > disp_thres are shown) (default: 0.5)
+- `disp_thres`: Density at which the saved pictures cut the design (default: 0.5). The solver does not use it.
 - `tolx`: Maximum change per qualifying update (default: 0.01)
 - `--convergence-steps` (default 3) counts consecutive qualifying updates in
   the final continuation stage. Set it to 1 for legacy runs. See the
@@ -289,9 +289,26 @@ python main.py --nelx 12 --nely 4 --nelz 6 --volfrac 0.4 --rmin 1.6 \
     --projection --export-stl --preserve-boundaries --assess-quality
 ```
 
-### Animation Generation
+### Pictures and animation
 
-PyTopo3D can generate animations of the optimization process.
+Every run saves its pictures in the `visualizations` folder of its results.
+They use the same marks as [`topo.draw`](drawing.md).
+
+| File | Content |
+|---|---|
+| `boundary_conditions_and_obstacles.png` | Loads, supports and regions to leave empty, saved before the solve |
+| `optimized_design_with_boundary_conditions.png` | The design on these conditions |
+| `optimized_design.html` | The same design as a page that turns in a browser, without a network |
+| `optimization_animation.gif` | The run, with `--create-animation` |
+| `design_space_mask.png` | The space read from `--design-space-stl` |
+
+After 0.6.1 the PNG files and the GIF look different from earlier versions
+and the HTML page is new. File names and options stayed the same. A picture
+that fails is reported in the log and the run goes on. If it is the animation
+you asked for, the results are saved and the exit code is 1.
+
+Each frame of the animation shows one saved state as lines. The last frame
+shows the design and stays for at least two seconds.
 
 ```bash
 python main.py --nelx 32 --nely 16 --nelz 16 \
@@ -304,7 +321,7 @@ python main.py --nelx 32 --nely 16 --nelz 16 \
 Options:
 - `--create-animation`: Flag to enable animation generation
 - `--animation-frequency`: Store every N iterations for the animation (default: 10)
-- `--animation-frames`: Target number of frames in the final animation (default: 50)
+- `--animation-frames`: Largest number of frames. A longer history is thinned out. (default: 50)
 - `--animation-fps`: Frames per second in the generated animation (default: 5)
 
 ### GPU Acceleration

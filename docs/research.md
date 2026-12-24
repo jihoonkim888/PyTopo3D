@@ -35,6 +35,9 @@ print(problem.resultant(about=root.centroid))
 problem.save("beam.json")
 ```
 
+Call [`topo.draw(problem)`](drawing.md) to see the loads, supports and
+reserved regions before you solve. It is newer than the 0.6.1 package.
+
 This applies −100 N in z with moment +2400 N mm about y. The load is
 distributed by area across the outer nodes. The older cell convention
 places it half a pitch inward. See the [analytical checks](verification/independent-fem.md#analytical-load-transfer).
@@ -78,6 +81,8 @@ result.export_stl("beam.stl")
 checks = topo.evaluate(replay, result, stl_path="beam.stl")
 print(checks["grid_verification"], checks["verification"], checks["flags"])
 ```
+
+`result.draw()` shows the design on these conditions.
 
 Save the JSON and its neighbouring NPZ together under their original
 names. Their fingerprint covers the material, grid, masks and resolved
