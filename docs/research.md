@@ -142,6 +142,94 @@ Grid work cannot establish actual contact area or continuum performance.
 [Independent FEM](verification/independent-fem.md) demonstrates this distinction.
 The [limitations](limitations.md) also apply to an empty flag list.
 
+## Start from another design
+
+`initial_guess` starts the optimizer near a density array instead of an
+even layout. Use it to refine a prediction or a sketch, or to go on from
+a result after the loads or the volume limit change. A problem you solve
+once needs no guess. The 0.6.1 package on PyPI does not have this option,
+so install it from this checkout.
+
+**Choose the array.** Pass a design from another method as it is, in
+`[y, x, z]` order. For an earlier result pass `result.filtered_density`,
+not `result.density`. With projection, every array is read as the density
+before the projection, and `filtered_density` undoes the projection of
+the returned state. Without projection the two are equal.
+
+```python
+from dataclasses import replace
+
+guess = (result.density >= .5).astype(float)  # or np.load("prediction.npy")
+guess[:, 5:7] = 0                             # this stand-in is broken in two
+short = replace(settings, maxloop=10, beta_continuation=False, penal_continuation=False)
+refined = topo.optimize(replay, short, initial_guess=guess)
+print(refined.info["iterations"], refined.info["initial_guess"])
+
+checked = np.where(replay.solid_mask, 1, guess)  # evaluation needs full reserved cells
+reports = topo.compare(replay, {"guess": checked, "refined": refined, "full run": result})
+for name, report in reports.items():
+    print(name, report["physical"]["compliance"], report["binary"]["load_path"])
+```
+
+The guess is a layout to start near. State zero can differ from it,
+because before the first update the solver
+
+1. ignores the values in excluded and prescribed cells,
+2. takes 20 fitting steps toward design variables whose filtered density
+   is close to the array,
+3. replaces 5% of each variable by the volume fraction available to the
+   free cells, since updates multiply the variables and cannot refill an
+   exact zero,
+4. scales the variables down if the design exceeds the volume limit. It
+   never adds material to reach the limit.
+
+`info["initial_guess"]` records [what changed](python-api.md#interpret-the-result).
+Warnings compare the material in free cells. One appears if it was more
+than 2% over the remaining budget before scaling. Another appears if
+state zero keeps less than half of the material given, or of the
+remaining budget if that is smaller. You are also warned if prescribed
+material leaves nothing to design or `maxloop` allows no update in the
+final stage. [Example 16](../examples/16_initial_guess.py) evaluates the
+guess, state zero, the refined design and a full run separately.
+
+To repeat a start later, save the array you passed.
+
+```python
+np.save("start.npy", result.filtered_density)
+lighter = topo.Problem.load("beam.json")
+lighter.volume_fraction = .3
+final = replace(settings, beta_continuation=False, penal_continuation=False)
+following = topo.optimize(lighter, final, initial_guess=np.load("start.npy"))
+```
+
+**Choose the stages.** Turn both continuation switches off to refine a
+finished design. Keep them on for a rough or blurred layout. At a fixed
+beta of 16, thin members and values well below 0.5 fade or disappear. A
+blurred copy of a 16 × 4 × 10 cantilever converged 20% above the original
+at fixed beta and 1.6% above it with the stages. A run that stops during
+`penal_continuation` has a different exponent, so `compare` rejects it
+next to a finished one.
+
+**What ten updates reach.** At fixed beta 16 we refined altered copies of
+converged designs for three cantilevers and ten packaged problems. Ten
+updates from `filtered_density` itself ended 0.2% to 1.3% above the
+original compliance. Thresholded and noisy copies ended 0.2% to 3.2%
+above it, blurred copies 1.0% to 19.6% and copies with a two-cell gap
+0.8% to 31.0%. A short refinement alone does not show how good a design
+can get, so compare it with a full run.
+
+**The start changes the answer.** We lowered the volume limit of 18 small
+cantilevers by an eighth to a third and started from the heavier result,
+with projection to beta 16. The table compares the converged compliance
+with a run from the even start. Some of these runs needed more updates.
+See the [measurements](verification/initial-guess.md) for every case.
+
+| Start | Stages | Compliance against the even start |
+|---|---|---|
+| `filtered_density` | Final only | −10.6% to +9.2% |
+| `filtered_density` | All | −5.5% to +2.0% |
+| `density` | Final only | −9.2% to +61.1% |
+
 ## Benchmarks and batch runs
 
 ```python

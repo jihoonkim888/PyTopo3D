@@ -4,6 +4,8 @@
 
 Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.6.1" for single-solid STEP, CadQuery and build123d geometry. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
 
+With a repository checkout, optimize and top3d also accept initial_guess, a [y, x, z] density array to start near. The 0.6.1 package does not have it. For a projected result pass result.filtered_density. The start can change the final design.
+
 ## Start
 
 - [Dome and cantilever GPU timings](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/gpu-performance.md)
@@ -39,6 +41,7 @@ Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as to
 
 - [Equations and physical assumptions](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/scope.md)
 - [Tests and measured results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/results.md)
+- [Measured effect of starting from another design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/initial-guess.md)
 - [Stopping rules and paired Top3d checks](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
 - [Legacy single-update control with a 12% density discrepancy](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
 
@@ -46,4 +49,5 @@ Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as to
 
 - [Multiple simultaneous force patches in one load case](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/09_load_paths.py)
 - [Cylindrical clearance with saved history](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/10_channel.py)
+- [Refine another design or reuse a result with initial_guess](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/16_initial_guess.py)
 - [Measured example results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/gallery.md)

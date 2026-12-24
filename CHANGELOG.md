@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Start `optimize` or `top3d` near another density array with
+  `initial_guess`, to refine a prediction or go on from a result after
+  the problem changes. `info["initial_guess"]` records how state zero
+  differs from the array. The start can change the final design. Runs
+  without it are unchanged. See
+  [starting from another design](docs/research.md#start-from-another-design).
+- Read the density before the projection of a result from
+  `Result.filtered_density`.
+
 ## [0.6.1] - 2026-12-24
 
 ### Fixed

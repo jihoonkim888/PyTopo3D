@@ -4,6 +4,7 @@ For 0.6.0 see the [Dome and cantilever timings](gpu-performance.md),
 [GPU solver checks](../matrix-free.md) and [mount and gripper records](../industrial.md#recorded-results).
 See the [current stopping checks](stopping.md) for the paired Top3d
 comparisons, STEP bracket and all twelve packaged benchmarks.
+For the unreleased `initial_guess` option see [starting from another design](initial-guess.md).
 See the [development study](research-results.md) for CAD load transfer, independent FEM and the difference between grid checks and closed STL volume.
 
 ## Local 0.6.0 checks

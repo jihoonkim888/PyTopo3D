@@ -54,6 +54,24 @@ def test_bracket_input(tmp_path):
     np.testing.assert_allclose(force.sum(axis=(0, 1, 2)), [0, 0, -1])
 
 
+def test_initial_guess_example(capsys):
+    example = runpy.run_path(str(EXAMPLES / "16_initial_guess.py"))
+    with pytest.warns(UserWarning, match="volume budget allows"):
+        refined, refinement, budget = example["run"]()
+    assert refined.info["iterations"] <= 10
+    # The prediction and state zero are broken in two. Refinement reconnects them.
+    connected = {name: report["binary"]["load_path"] for name, report in refinement.items()}
+    assert connected == {
+        "prediction": False, "first state": False, "refined": True, "full run": True
+    }
+    work = {name: report["physical"]["compliance"] for name, report in refinement.items()}
+    assert work["prediction"] != work["first state"]
+    assert work["refined"] < 1.1 * work["full run"]
+    assert all(report["binary"]["load_path"] for report in budget.values())
+    printed = capsys.readouterr().out
+    assert all(name in printed for name in (*refinement, *budget))
+
+
 def test_notebook_sources():
     notebooks = sorted((ROOT / "notebooks").glob("*.ipynb"))
     assert len(notebooks) >= 6
