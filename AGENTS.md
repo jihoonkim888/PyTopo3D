@@ -2,7 +2,10 @@
 
 Guidance for AI coding agents (and human contributors) working in this repository. This is the single source of truth; `CLAUDE.md` just imports it.
 
-Read [memory/MEMORY.md](memory/MEMORY.md) for the current verification record and document index.
+Before changing the numerics, read the [problem definition](docs/verification/scope.md)
+and the [verification gates](docs/verification/plan.md). The [review record](docs/verification/results.md)
+lists the measurements and their limits. The [migration guide](docs/verification/migration.md)
+covers changes that affect existing designs.
 
 Use `import pytopo3d as topo` for examples. For the problem API, read [research workflows](docs/research.md) and [STEP conditions](docs/cad.md).
 For a user problem, start with [capabilities](docs/capabilities.md),
@@ -89,7 +92,7 @@ if HAS_CUPY and (... cp / cusp references ...):
 Breaking it (a stray `or`, a missing guard in a CPU branch) crashes CPU-only runs with `NameError` — this was issue #7. Keep the idiom in any new GPU code.
 
 ### 3. Determinism / golden master
-`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The CPU **solver**, though, is not fixed by default: `utils/solver.py` uses `pypardiso.spsolve` whenever `pypardiso` is importable and falls back to scipy `spsolve` otherwise. `pypardiso` is currently a hard dependency in `pyproject.toml`, so a normal install runs PyPardiso. CI deliberately installs deps **without** `pypardiso`, so the golden tests run on scipy `spsolve` and match the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
+`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The CPU **solver**, though, is not fixed by default: `utils/solver.py` uses `pypardiso.spsolve` whenever `pypardiso` is importable and falls back to scipy `spsolve` otherwise. `pyproject.toml` requires `pypardiso` on x86-64 only because MKL has no ARM wheels, so a normal install runs PyPardiso on x86-64 and scipy on ARM. CI deliberately installs deps **without** `pypardiso`, so the golden tests run on scipy `spsolve` and match the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
 
 ### 4. Packaging
 All metadata lives in `pyproject.toml`; `setup.py` is a no-metadata shim (do not duplicate fields into it — setuptools errors on duplicates). Package discovery is explicit (`[tool.setuptools.packages.find] include = ["pytopo3d*"]`) because of the flat layout; without it the build ships an **empty** package (issue #6).
@@ -97,6 +100,8 @@ All metadata lives in `pyproject.toml`; `setup.py` is a no-metadata shim (do not
 ## Public-repo hygiene
 
 Everything committed here is public. Keep machine- and environment-specific details out of committed files: no personal usernames, no absolute home paths, no internal cluster/host names, no SSH key names, no hardware inventories. The `tests/gpu/` scaffolding and any CI config must stay **generic** — use env-var placeholders like `$REPO` and `$HOME/.cache/...`. GPU *type* names alone (e.g. `gpu:a100:1`) are fine.
+
+Do not commit working notes or agent memory files. Measurements belong in `docs/verification/` and user-visible changes in `CHANGELOG.md`.
 
 ## Releases
 

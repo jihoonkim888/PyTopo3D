@@ -12,7 +12,7 @@ This code performs 3D structural topology optimization using the SIMP (Solid Iso
 
 ## Installation
 
-These examples use the 0.6.0 checkout. Start with the [quickstart](quickstart.md).
+These examples use the 0.6.1 checkout. Start with the [quickstart](quickstart.md).
 
 **Install from the repository root**
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytopo3d"
-version = "0.6.0"
+version = "0.6.1"
 description = "3D SIMP Topology Optimization Framework for Python"
 readme = "README.md"
 authors = [
@@ -32,7 +32,8 @@ dependencies = [
     "tqdm",
     "trimesh",
     "psutil",
-    "pypardiso",
+    # Intel MKL has no ARM wheels. The CPU solver falls back to SciPy there.
+    "pypardiso; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
 ]
 requires-python = ">=3.10"
 

@@ -3,7 +3,7 @@
   <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop-dark.svg">
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-mobile.svg">
-  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop.svg" width="100%" alt="PyTopo3D. Every shape is an answer.">
+  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop.svg" width="100%" alt="PyTopo3D. Given the loads, find a shape.">
 </picture>
 </h1>
 
@@ -33,8 +33,10 @@ Clamp the left face of a beam, load the opposite lower edge and use up to 40% of
 Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 
 ```sh
-python -m pip install pytopo3d==0.6.0
+python -m pip install pytopo3d==0.6.1
 ```
+
+On ARM machines, including Apple silicon Macs, the CPU solver is SciPy instead of PyPardiso and is much slower. Start with a grid of a few thousand cells.
 
 For the CLI and example scripts, clone the repository and run `python -m pip install .` from its root.
 

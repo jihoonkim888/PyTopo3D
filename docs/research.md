@@ -1,6 +1,6 @@
 # Define, solve and check a problem
 
-Install this 0.6.0 checkout with `python -m pip install .` from the
+Install this 0.6.1 checkout with `python -m pip install .` from the
 repository root. The [migration guide](verification/migration.md) covers
 stopping and STL defaults. See the [quickstart](quickstart.md) for the
 array API.
@@ -147,8 +147,8 @@ The [limitations](limitations.md) also apply to an empty flag list.
 `initial_guess` starts the optimizer near a density array instead of an
 even layout. Use it to refine a prediction or a sketch, or to go on from
 a result after the loads or the volume limit change. A problem you solve
-once needs no guess. The option is newer than the 0.6.0 package, so
-install it from this checkout.
+once needs no guess. The 0.6.1 package on PyPI does not have this option,
+so install it from this checkout.
 
 **Choose the array.** Pass a design from another method as it is, in
 `[y, x, z]` order. For an earlier result pass `result.filtered_density`,

@@ -1,4 +1,4 @@
-# Python API for 0.6.0
+# Python API for 0.6.1
 
 Install with `python -m pip install .` from the repository root. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
 
@@ -28,7 +28,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | nodal_forces, fixed_dofs | Optional arrays of shape (nely+1, nelx+1, nelz+1, 3). Use one representation per condition. Nodal input needs explicit material pads. |
 | pitch, young_modulus, poisson_ratio | Edge length, modulus in force per squared length and Poisson ratio. Defaults 1, 1, 0.3. |
 | callback | Optional function receiving a snapshot including a copy of physical density at each evaluated state. |
-| initial_guess | Density array [y, x, z] in [0, 1] to start near. None starts from an even layout. With projection it is read as the density before the projection. Newer than 0.6.0. See [starting from another design](research.md#start-from-another-design). |
+| initial_guess | Density array [y, x, z] in [0, 1] to start near. None starts from an even layout. With projection it is read as the density before the projection. Newer than 0.6.1. See [starting from another design](research.md#start-from-another-design). |
 | preserve_loads | None selects True for cell forces and False for explicit nodal forces. Keep all nonzero force cells full, or the available cells along the default line load. |
 | preserve_supports | False by default. True reserves the supplied support cells, or the available layer at x = 0 for the default clamp. |
 | solid_mask | Boolean [y,x,z] cells reserved at density one within the same volume budget. |

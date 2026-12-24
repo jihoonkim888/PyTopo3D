@@ -1,6 +1,6 @@
 # Starting from another design
 
-This record covers `initial_guess`, which is newer than 0.6.0. The
+This record covers `initial_guess`, which is newer than 0.6.1. The
 packaged problems ran on an RTX 4090 with the default matrix-free solver
 and CuPy 14.2.0. Everything else ran on the CPU with PyPardiso unless
 noted. See the [guide](../research.md#start-from-another-design) for usage.
