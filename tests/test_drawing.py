@@ -2,10 +2,12 @@
 
 import base64
 import gzip
+import importlib
 import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -512,3 +514,71 @@ def test_design_space(tmp_path):
     save_space(inside, tmp_path / "space.png")
     with Image.open(tmp_path / "space.png") as image:
         assert image.size == (1676, 880)
+
+
+# Command line ------------------------------------------------------------------------
+
+
+def run(folder, *args):
+    command = [sys.executable, str(ROOT / "main.py"), "--experiment-name", "drawn", *args]
+    return subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=120)
+
+
+def test_command_line_pictures(tmp_path):
+    (tmp_path / "duct.json").write_text(
+        json.dumps({"obstacles": [{"type": "cube", "center": [0.5, 0.5, 0.5], "size": [0.2, 1, 0.3]}]})
+    )
+    size = "--nelx 12 --nely 4 --nelz 6 --rmin 1.5 --volfrac 0.4 --maxloop 6".split()
+    done = run(tmp_path, *size, "--obstacle-config", "duct.json", "--create-animation", "--animation-frequency", "2")
+    assert done.returncode == 0, done.stderr[-1500:]
+    folder = tmp_path / "results/drawn/visualizations"
+    names = {
+        "boundary_conditions_and_obstacles.png",
+        "optimized_design_with_boundary_conditions.png",
+        "optimized_design.html",
+        "optimization_animation.gif",
+    }
+    assert {path.name for path in folder.iterdir()} == names
+    page = (folder / "optimized_design.html").read_text(encoding="utf-8")
+    assert "1 load + 1 support + 1 passage" in page and "stopped after 6 updates" in page
+
+
+def test_command_line_animates_a_run_without_updates(tmp_path):
+    done = run(tmp_path, *"--nelx 4 --nely 2 --nelz 1 --rmin 1.5 --volfrac 0.25 --create-animation".split())
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert (tmp_path / "results/drawn/visualizations/optimization_animation.gif").exists()
+
+
+def test_command_line_draws_the_space_of_an_stl(tmp_path):
+    stl = str(ROOT / "examples/beam.stl")
+    done = run(tmp_path, "--design-space-stl", stl, "--rmin", "1.5", "--volfrac", "0.4", "--maxloop", "2")
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert (tmp_path / "results/drawn/visualizations/design_space_mask.png").stat().st_size > 5000
+
+
+def test_a_failed_picture_does_not_stop_a_run(tmp_path, monkeypatch, caplog):
+    import logging
+
+    from pytopo3d.runners import experiment
+    from pytopo3d.utils.results_manager import ResultsManager
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("no paper")
+
+    monkeypatch.setattr(experiment, "Drawing", fail)
+    results = ResultsManager(str(tmp_path), "drawn")
+    with caplog.at_level(logging.ERROR):
+        made = experiment.visualize_initial_setup(lesson(1), results, logging.getLogger("test"))
+    assert made is None and "no paper" in caplog.text
+    from pytopo3d.preprocessing import geometry
+
+    monkeypatch.setattr(geometry, "save_space", fail)
+    options = dict(pitch=1.0, results_mgr=results, logger=logging.getLogger("test"))
+    space, *_ = geometry.load_geometry_data(1, 1, 1, str(ROOT / "examples/beam.stl"), **options)
+    assert space.any()
+
+
+def test_previous_module_points_to_the_new_one():
+    sys.modules.pop("pytopo3d.visualization", None)
+    with pytest.warns(DeprecationWarning, match="topo.draw"):
+        importlib.import_module("pytopo3d.visualization")

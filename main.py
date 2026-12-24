@@ -19,18 +19,14 @@ from pytopo3d.core.quality import assess_design, inspect_stl, verification_summa
 from pytopo3d.cli.parser import create_config_dict, parse_args
 from pytopo3d.preprocessing.geometry import load_geometry_data
 from pytopo3d.runners.experiment import (
+    describe_problem,
     execute_optimization,
     export_result_to_stl,
     setup_experiment,
-)
-from pytopo3d.utils.assembly import build_force_vector, build_supports
-from pytopo3d.utils.boundary import create_bc_visualization_arrays
-from pytopo3d.utils.metrics import collect_metrics
-from pytopo3d.visualization.visualizer import (
-    create_optimization_animation,
     visualize_final_result,
     visualize_initial_setup,
 )
+from pytopo3d.utils.metrics import collect_metrics
 
 
 def main():
@@ -101,41 +97,23 @@ def main():
                 continue
         results_mgr.save_config(config)
 
-        # Determine number of DOFs
-        ndof = 3 * (args.nelx + 1) * (args.nely + 1) * (args.nelz + 1)
-
         # --- Build Boundary Conditions ---
         # TODO: Allow passing force_field and support_mask from args or config file
         force_field = None  # Use default for now
         support_mask = None  # Use default for now
 
-        logger.info("Building force vector (using default settings)")
-        F = build_force_vector(
-            args.nelx, args.nely, args.nelz, ndof, force_field=force_field
+        # Draw what is given before solving
+        problem = describe_problem(
+            design_space_mask,
+            obstacle_mask,
+            args.volfrac,
+            force_field=force_field,
+            support_mask=support_mask,
+            solid_mask=solid_mask,
+            preserve_loads=args.preserve_loads,
+            preserve_supports=args.preserve_supports,
         )
-        logger.info("Building support constraints (using default settings)")
-        freedofs0, fixeddof0 = build_supports(
-            args.nelx, args.nely, args.nelz, ndof, support_mask=support_mask
-        )
-
-        # Create visualization arrays from actual BCs
-        loads_array, constraints_array = create_bc_visualization_arrays(
-            args.nelx, args.nely, args.nelz, ndof, F, fixeddof0
-        )
-        logger.info("Generated boundary condition visualization arrays")
-
-        # Create and save initial visualization
-        visualize_initial_setup(
-            nelx=args.nelx,
-            nely=args.nely,
-            nelz=args.nelz,
-            loads_array=loads_array,
-            constraints_array=constraints_array,
-            experiment_name=args.experiment_name,
-            logger=logger,
-            results_mgr=results_mgr,
-            combined_obstacle_mask=combined_obstacle_mask,
-        )
+        visualize_initial_setup(problem=problem, results_mgr=results_mgr, logger=logger)
 
         # Run the optimization - Passing force_field and support_mask
         xPhys, history, run_time = execute_optimization(
@@ -182,39 +160,17 @@ def main():
         result_path = results_mgr.save_result(xPhys, args.output)
         logger.debug(f"Optimization result saved to {result_path}")
 
-        # Create visualization of the final result
-        visualize_final_result(
-            nelx=args.nelx,
-            nely=args.nely,
-            nelz=args.nelz,
-            experiment_name=args.experiment_name,
-            disp_thres=args.disp_thres,
-            logger=logger,
-            results_mgr=results_mgr,
+        # Draw the design, and the run if its states were kept
+        animation = dict(fps=args.animation_fps, frames=args.animation_frames)
+        gif_path = visualize_final_result(
+            problem=problem,
             xPhys=xPhys,
-            combined_obstacle_mask=combined_obstacle_mask,
-            loads_array=loads_array,
-            constraints_array=constraints_array,
+            history=history,
+            disp_thres=args.disp_thres,
+            results_mgr=results_mgr,
+            logger=logger,
+            animation=animation if args.create_animation else None,
         )
-
-        # Create animation if history was captured
-        gif_path = None
-        if args.create_animation:
-            gif_path = create_optimization_animation(
-                nelx=args.nelx,
-                nely=args.nely,
-                nelz=args.nelz,
-                experiment_name=args.experiment_name,
-                disp_thres=args.disp_thres,
-                animation_frames=getattr(args, "animation_frames", 50),
-                animation_fps=getattr(args, "animation_fps", 5),
-                logger=logger,
-                results_mgr=results_mgr,
-                history=history,
-                combined_obstacle_mask=combined_obstacle_mask,
-                loads_array=loads_array,
-                constraints_array=constraints_array,
-            )
 
         # Export result as STL if requested
         stl_exported = export_result_to_stl(
