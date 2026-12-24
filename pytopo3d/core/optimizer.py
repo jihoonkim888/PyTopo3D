@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import sys
+import warnings
 from numbers import Integral, Real
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
@@ -12,7 +15,7 @@ import scipy.sparse as sp
 
 from pytopo3d.core.connectivity import _connectivity, _interfaces, restrains_rigid_motion
 from pytopo3d.core.evaluator import ComplianceEvaluator
-from pytopo3d.core.physical import DensityMap, initial_value, stages
+from pytopo3d.core.physical import DensityMap, _physical_density, initial_value, stages
 from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
 from pytopo3d.utils.filter import HAS_CUPY, build_filter
@@ -244,6 +247,7 @@ def top3d(
     poisson_ratio: float = 0.3,
     pitch: float = 1.0,
     callback: Optional[Callable[[dict], None]] = None,
+    initial_guess: Optional[np.ndarray] = None,
 ) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """Solve a single load case, returning physical density indexed [y, x, z].
 
@@ -268,6 +272,10 @@ def top3d(
     rmin is still measured in cells. callback receives a snapshot dict at every
     state including the initial and returned states. Callback exceptions
     propagate without conversion to a numerical OptimizationError.
+    initial_guess is a density array [y, x, z] in [0, 1] to start near instead
+    of the even layout. With projection it is read as the density before the
+    projection. The filter, masks and volume budget can change it before state
+    zero, as recorded in info["initial_guess"]. The start can change the result.
     """
     for name, value in dict(
         nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency,
@@ -318,6 +326,20 @@ def top3d(
             f"solid_mask exceeds the volume budget ({count} cells required, {target:g} available). "
             "Check automatic load and support preservation and prescribed solids."
         )
+    guess = None
+    if initial_guess is not None:
+        if np.shape(initial_guess) != shape:
+            raise ValueError(f"initial_guess must be a density array [y, x, z] of shape {shape}")
+        layout = np.array(_physical_density(initial_guess), dtype=float)
+        # The two counts are those evaluate() reports for the same array.
+        record = dict(
+            sha256=hashlib.sha256(np.asarray(initial_guess).tobytes()).hexdigest(),
+            input_volume_fraction=float(layout[~obstacle_mask].mean()),
+            obstacle_intrusions=int(np.count_nonzero(layout[obstacle_mask])),
+            missing_solid_cells=int(np.count_nonzero(layout[solid_mask] != 1)),
+        )
+        layout[obstacle_mask | solid_mask] = 0.0
+        guess = layout, record
     if not count:
         solid_mask = None
     ev, solver_name = _evaluator(
@@ -356,6 +378,7 @@ def top3d(
         return_info,
         callback=callback,
         convergence_steps=int(convergence_steps),
+        guess=guess,
     )
     density = result[0] if return_info or save_history else result
     contact = _connectivity(density >= 0.5, interfaces)
@@ -377,6 +400,42 @@ def top3d(
     return result
 
 
+def _warn(message):
+    """Attribute a warning to the first caller outside the package."""
+    level, frame = 1, sys._getframe()
+    while frame and frame.f_globals.get("__name__", "").startswith("pytopo3d."):
+        level, frame = level + 1, frame.f_back
+    warnings.warn(message, stacklevel=level)
+
+
+def _start(physical, layout, record, beta, fraction, target, count, size):
+    """Return a first design near a layout of the free cells and what had to change."""
+    # OC scales each variable, so an exact zero could never fill again. Mix in 5%
+    # of the volume fraction available to the free cells.
+    x = 0.95 * physical.unfilter(layout) + 0.05 * fraction
+    x[physical.excluded] = 0.0
+    first = physical.feasible(x, beta, target)
+    rho = physical(first, beta)[0]
+    # Compare free cells only. Prescribed material would hide the change in a total.
+    free = ~physical.excluded
+    budget, given = target - count, float(layout.sum())
+    before, kept = float(physical(x, beta)[0][free].sum()), float(rho[free].sum())
+    if not kept > 0:
+        raise ValueError("The volume budget leaves too little free material for initial_guess")
+    scale = float(first.max() / x.max())
+    if before > 1.02 * budget:
+        _warn(
+            f"Before scaling, the start from initial_guess held {before / budget - 1:.1%} more free "
+            f"material than the volume budget allows. Its design variables were multiplied by {scale:.3g}."
+        )
+    elif kept < 0.5 * min(given, budget):
+        _warn(
+            f"The first state keeps {kept / given:.1%} of the free material in initial_guess. "
+            "The filter and projection thin out narrow members and values below 0.5."
+        )
+    return first, dict(record, volume_fraction=float(rho.sum()) / size, scale=scale)
+
+
 def _iterate(
     ev,
     solver_name,
@@ -392,6 +451,7 @@ def _iterate(
     callback=None,
     *,
     convergence_steps=3,
+    guess=None,
 ):
     """Run OC with a compliance evaluator, including the MBB verification fixture."""
     shape = ev.shape
@@ -408,6 +468,15 @@ def _iterate(
     )
     x = xp.full(shape, float(initial_value(fraction, beta)))
     x[mask] = 0.0
+    start = None
+    if guess is not None and fixed_design:
+        _warn("Prescribed material uses the whole volume budget. initial_guess has no effect.")
+    elif guess is not None and maxloop <= schedule[-1][0]:
+        _warn(
+            f"maxloop={maxloop} allows no update at the final projection and penalty, which start "
+            f"at update {schedule[-1][0]}. To refine a finished design, turn off "
+            "beta_continuation and penal_continuation."
+        )
     history = {}
     if save_history:
         history.update(
@@ -426,6 +495,8 @@ def _iterate(
     change = 0.0 if fixed_design else float("inf")
     calling_user = False
     try:
+        if guess is not None and not fixed_design:
+            x, start = _start(physical, *guess, beta, fraction, target, count, design_nele)
         rho, derivative = physical(x, beta)
         for step in range(maxloop + 1):
             final_stage = stage == len(schedule) - 1
@@ -523,6 +594,7 @@ def _iterate(
             final_stage=final_stage,
             solid_elements=count,
             free_material_volume=volume * design_nele - count,
+            initial_guess=start,
         )
         return result, history
     return result

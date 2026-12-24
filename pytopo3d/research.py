@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 
 from .core.optimizer import _resolve_backend, top3d
-from .core.quality import _physical_density, assess_design, verification_summary
+from .core.physical import _physical_density, unproject
+from .core.quality import assess_design, verification_summary
 from .problem import Problem
 from .utils.export import voxel_to_stl
 
@@ -85,8 +86,22 @@ class Result:
             self.info["projection_beta"],
         )
 
+    @property
+    def filtered_density(self):
+        """Density after the filter and before the projection, as a new array.
+
+        Use it as the initial_guess of another run. Without projection it equals density.
+        """
+        _check_unchanged(self)
+        return unproject(self.density, self.info["projection_beta"])
+
     def export_stl(self, path, **kwargs):
         return export_stl(self.problem, self, path, **kwargs)
+
+
+def _check_unchanged(result):
+    if result._signature() != result._stamp:
+        raise ValueError("Result changed. Pass the edited array as an external design")
 
 
 class EvaluationReport(dict):
@@ -107,8 +122,14 @@ def _physics(problem):
     return dict(**_boundary(problem), **asdict(problem.material), volfrac=problem.volume_fraction)
 
 
-def optimize(problem, settings=None, *, callback=None):
-    """Solve once. The result records the exact problem and actual final SIMP power."""
+def optimize(problem, settings=None, *, initial_guess=None, callback=None):
+    """Solve once. The result records the exact problem and actual final SIMP power.
+
+    initial_guess is a density array [y, x, z] to start near, such as a prediction
+    or the filtered_density of an earlier Result. See top3d for how it is used.
+    """
+    if isinstance(initial_guess, Result):
+        raise TypeError("Pass result.filtered_density as initial_guess")
     settings = OptimizationSettings() if settings is None else settings
     problem.validate()
     ident = problem.fingerprint()
@@ -121,6 +142,7 @@ def optimize(problem, settings=None, *, callback=None):
         preserve_supports=False,
         return_info=True,
         callback=callback,
+        initial_guess=initial_guess,
     )
     if problem.fingerprint() != ident:
         raise ValueError("Problem changed during optimization")
@@ -131,8 +153,7 @@ def _field(problem, design):
     if isinstance(design, Result):
         if problem.fingerprint() != design.problem_id:
             raise ValueError("Result was produced for a different problem")
-        if design._signature() != design._stamp:
-            raise ValueError("Result changed. Pass the edited array as an external design")
+        _check_unchanged(design)
         design = design.density
     return _physical_density(design, shape=problem.domain.shape)
 
