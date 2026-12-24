@@ -6,14 +6,23 @@ from pathlib import Path
 
 import pytest
 
+ROOT = Path(__file__).resolve().parents[1]
 SOLVE = """
-import logging
+import io, logging
 {before}
 import pytopo3d as topo
 {after}
 problem = topo.Problem.from_cells(topo.Box(4, 2, 2), volume_fraction=0.4)
 topo.optimize(problem, topo.OptimizationSettings(maxloop=2))
 """
+LINES = ("Linear solver:", "State 0:", "State 1:", "State 2:", "Stopped at update 2")
+
+
+def console(code, folder):
+    options = dict(cwd=folder, env={"PYTHONPATH": str(ROOT)}, capture_output=True, text=True, timeout=120)
+    done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], **options)
+    assert done.returncode == 0, done.stderr
+    return done.stdout + done.stderr
 
 
 @pytest.mark.parametrize(
@@ -23,14 +32,27 @@ topo.optimize(problem, topo.OptimizationSettings(maxloop=2))
         ("logging.basicConfig()", ""),  # as in Google Colab
         ("", "logging.basicConfig()"),
         ("logging.basicConfig(filename='other.log')", ""),
+        ("logging.basicConfig(stream=io.StringIO())", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].setLevel('ERROR')", ""),
+        ("logging.basicConfig(); logging.getLogger().handlers[0].addFilter(logging.Filter('other'))", ""),
         ("logging.basicConfig()", "logging.getLogger('pytopo3d').propagate = False"),
     ],
-    ids=["alone", "root before", "root after", "root file", "root errors only", "no propagation"],
+    ids=["alone", "root", "root later", "file", "memory", "errors", "filter", "no propagation"],
 )
 def test_every_line_appears_once(before, after, tmp_path):
-    code = SOLVE.format(before=before, after=after)
-    options = dict(cwd=tmp_path, env={"PYTHONPATH": str(Path(__file__).resolve().parents[1])}, timeout=120)
-    done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True, **options)
-    assert done.returncode == 0, done.stderr
-    assert (done.stdout + done.stderr).count("State 1:") == 1
+    shown = console(SOLVE.format(before=before, after=after), tmp_path)
+    assert {line: shown.count(line) for line in LINES} == dict.fromkeys(LINES, 1)
+
+
+def test_loggers_of_any_name_print(tmp_path):
+    code = """
+import logging
+from pytopo3d.utils.logger import setup_logger
+logging.basicConfig()
+setup_logger("mine").info("root prints it")
+logging.getLogger("apart").propagate = False
+setup_logger("apart.solve").info("root never gets it")
+setup_logger("root").info("root itself")
+"""
+    shown = console(code, tmp_path)
+    assert [shown.count(line) for line in ("root prints it", "root never gets it", "root itself")] == [1, 1, 1]

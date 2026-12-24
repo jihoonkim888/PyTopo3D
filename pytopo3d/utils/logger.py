@@ -12,21 +12,24 @@ from typing import Any, Dict, Optional, Union
 
 
 class _Console(logging.StreamHandler):
-    """Prints the lines of a logger, except those that the root logger prints as well. It does
-    in Google Colab and after logging.basicConfig()."""
+    """Prints the lines of a logger, except those that a logger above it prints to the console as
+    well. The root logger does in Google Colab and after logging.basicConfig()."""
 
     def __init__(self, logger):
         super().__init__(sys.stdout)
         self.logger = logger
 
     def emit(self, record):
-        consoles = (
-            handler
-            for handler in logging.getLogger().handlers
-            if isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler)
-        )
-        if not (self.logger.propagate and any(record.levelno >= handler.level for handler in consoles)):
-            super().emit(record)
+        logger = self.logger
+        while logger.propagate and logger.parent:
+            logger = logger.parent
+            for handler in logger.handlers:
+                name = getattr(getattr(handler, "stream", None), "name", None)
+                console = name in ("<stdout>", "<stderr>", "stdout", "stderr")  # the last two in Jupyter
+                # With a filter it may leave the line out. Then it is better to have it twice.
+                if console and record.levelno >= handler.level and not handler.filters:
+                    return
+        super().emit(record)
 
 
 def setup_logger(
