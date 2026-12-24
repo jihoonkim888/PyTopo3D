@@ -81,6 +81,9 @@ jobs:
           result = topo.optimize(problem, settings)
           assert result.info["stop_reason"] == "converged"
           assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
+          # The viewer script and the fonts are data files of the package.
+          for name in ("design.png", "design.html"):
+              assert result.draw().save(name).stat().st_size > 20_000
           rho, info = topo.top3d(4, 3, 2, .45, 3., 1.6, .5, maxloop=3, tolx=0., return_info=True)
           assert rho.shape == (3, 4, 2)
           assert info["stop_reason"] == "maxloop"
@@ -125,6 +128,8 @@ jobs:
           assert result.info["solver"].startswith("SciPy")
           assert result.info["stop_reason"] == "converged"
           assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
+          for name in ("design.png", "design.html"):
+              assert result.draw().save(name).stat().st_size > 20_000
           PY
 
   research-checks:

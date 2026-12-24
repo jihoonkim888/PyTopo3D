@@ -12,6 +12,9 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 from pytopo3d.core.optimizer import top3d
+from pytopo3d.drawing import Drawing
+from pytopo3d.geometry import Grid
+from pytopo3d.problem import Problem
 from pytopo3d.utils.export import voxel_to_stl
 from pytopo3d.utils.logger import setup_logger
 from pytopo3d.utils.results_manager import ResultsManager
@@ -281,3 +284,94 @@ def export_result_to_stl(
         if logger:
             logger.error(f"Error exporting STL file: {e}")
         return False
+
+
+def describe_problem(
+    design_space_mask: np.ndarray,
+    obstacle_mask: np.ndarray,
+    volfrac: float,
+    force_field: Optional[np.ndarray] = None,
+    support_mask: Optional[np.ndarray] = None,
+    solid_mask: Optional[np.ndarray] = None,
+    preserve_loads: bool = True,
+    preserve_supports: bool = False,
+) -> Problem:
+    """
+    Resolve the conditions of a run as a Problem, for its pictures.
+
+    Obstacles stay apart from the design space, so that they show as regions to leave empty.
+    """
+    solved = Problem.from_cells(
+        Grid(design_space_mask & ~obstacle_mask),
+        volume_fraction=volfrac,
+        force_field=force_field,
+        support_mask=support_mask,
+        solid_mask=solid_mask,
+        preserve_loads=preserve_loads,
+        preserve_supports=preserve_supports,
+    )
+    problem = Problem(Grid(design_space_mask), volume_fraction=volfrac)
+    problem.excluded[:] = obstacle_mask & design_space_mask
+    problem.solid_mask[:] = solved.solid_mask
+    problem.fixed_dofs[:] = solved.fixed_dofs
+    problem.nodal_forces[:] = solved.nodal_forces
+    return problem
+
+
+def _save_drawing(drawing, name, results_mgr, logger, **options) -> Optional[str]:
+    """Write one picture. A picture that fails is reported and does not stop the run."""
+    path = os.path.join(results_mgr.experiment_dir, "visualizations", name)
+    try:
+        drawing().save(path, **options)
+    except Exception as e:
+        logger.error(f"Error drawing {name}: {e}")
+        logger.debug("Drawing error details", exc_info=True)
+        return None
+    logger.info(f"Picture saved to {path}")
+    return path
+
+
+def visualize_initial_setup(
+    problem: Problem, results_mgr: ResultsManager, logger: logging.Logger
+) -> Optional[str]:
+    """Save a picture of the loads, supports and regions to leave empty."""
+    name = "boundary_conditions_and_obstacles.png"
+    return _save_drawing(lambda: Drawing(problem), name, results_mgr, logger)
+
+
+def visualize_final_result(
+    problem: Problem,
+    xPhys: np.ndarray,
+    history: Dict,
+    disp_thres: float,
+    results_mgr: ResultsManager,
+    logger: logging.Logger,
+    animation: Optional[Dict] = None,
+) -> Optional[str]:
+    """
+    Save the design on its conditions as a picture and as a page that turns.
+
+    Args:
+        problem: Conditions of the run
+        xPhys: Final physical density
+        history: Solver info, with the saved states if there are any
+        disp_thres: Density at which the surface is drawn
+        results_mgr: Results manager instance
+        logger: Configured logger
+        animation: Frames per second and number of frames of a GIF, or None for no GIF
+
+    Returns:
+        Path of the GIF, or None without one
+    """
+    made = []
+
+    def drawing():
+        if not made:
+            made.append(Drawing(problem, xPhys, info=history, level=disp_thres))
+        return made[0]
+
+    for name in ("optimized_design_with_boundary_conditions.png", "optimized_design.html"):
+        _save_drawing(drawing, name, results_mgr, logger)
+    if animation is None:
+        return None
+    return _save_drawing(drawing, "optimization_animation.gif", results_mgr, logger, **animation)

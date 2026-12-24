@@ -17,6 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [starting from another design](docs/research.md#start-from-another-design).
 - Read the density before the projection of a result from
   `Result.filtered_density`.
+- Draw loads, supports, passages and the design in one picture with
+  `topo.draw(problem, result)` or `result.draw()`. In a notebook the
+  drawing turns under the pointer and replays a saved history. `save`
+  writes PNG, HTML or GIF. Use `topo.draw(problem)` to check the
+  conditions before a solve. See [drawing](docs/drawing.md).
+- The CLI also saves `optimized_design.html`, a page that turns the
+  design without a network.
+
+### Changed
+
+- The CLI draws its PNG files and the GIF in the new way. File names and
+  options stay the same. Each GIF frame shows one saved state.
+- The package now carries two small cuts of the Old Standard font under
+  the SIL Open Font License, so its licence reads `MIT AND OFL-1.1`. The
+  code stays under MIT and your pictures under neither.
+
+### Deprecated
+
+- `pytopo3d.visualization` warns on import and will be removed in the
+  release after 0.7.0. Use `topo.draw`.
 
 ### Fixed
 

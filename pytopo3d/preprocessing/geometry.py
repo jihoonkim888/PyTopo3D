@@ -11,11 +11,11 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from pytopo3d.drawing import save_space
 from pytopo3d.utils.boundary import create_boundary_arrays
 from pytopo3d.utils.import_design_space import stl_to_design_space
 from pytopo3d.utils.obstacles import parse_obstacle_config_file
 from pytopo3d.utils.results_manager import ResultsManager
-from pytopo3d.visualization.runner import create_visualization
 
 
 def load_geometry_data(
@@ -166,7 +166,7 @@ def visualize_design_space_mask(
     design_space_mask, experiment_name, results_mgr, logger
 ) -> str:
     """
-    Create and save visualization of the design space mask.
+    Save a picture of the design space read from an STL.
 
     Args:
         design_space_mask: Boolean array representing the design space
@@ -175,29 +175,17 @@ def visualize_design_space_mask(
         logger: Logger instance
 
     Returns:
-        Path to the saved visualization
+        Path to the saved picture, or None if it failed. A run goes on without it.
     """
+    viz_path = os.path.join(results_mgr.experiment_dir, "visualizations", "design_space_mask.png")
+    try:
+        save_space(design_space_mask, viz_path)
+    except Exception as e:
+        if logger:
+            logger.error(f"Error drawing the design space: {e}")
+        return None
     if logger:
-        logger.info("Creating visualization of design space mask from STL")
-
-    # Convert boolean mask to float for visualization
-    design_space_array = design_space_mask.astype(float)
-
-    # Create visualization of just the design space
-    viz_path = create_visualization(
-        arrays=[design_space_array],
-        thresholds=[0.5],
-        colors=["green"],
-        labels=["Design Space"],
-        alphas=[0.7],
-        experiment_name=experiment_name,
-        results_mgr=results_mgr,
-        filename="design_space_mask",
-        title="Design Space Mask from STL",
-    )
-
-    if logger:
-        logger.info(f"Design space visualization saved to {viz_path}")
+        logger.info(f"Design space picture saved to {viz_path}")
     return viz_path
 
 

@@ -1,0 +1,584 @@
+"""The shapes and files that topo.draw makes. No test compares pixels with a stored picture."""
+
+import base64
+import gzip
+import importlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import trimesh
+from PIL import Image
+
+import pytopo3d as topo
+from pytopo3d.core.physical import project
+from pytopo3d.drawing import Drawing, outline, save_space, surface
+from pytopo3d.drawing.conditions import read
+from pytopo3d.drawing.picture import Picture
+
+ROOT = Path(__file__).resolve().parents[1]
+SHAPE = (4, 12, 6)
+
+
+def beam(nx=12, ny=4, nz=6, **options):
+    return topo.Problem.from_cells(topo.Box(nx, ny, nz), volume_fraction=0.4, **options)
+
+
+def lesson(number):
+    """Problems of the first, third and fourth notebook."""
+    if number == 1:
+        return beam()
+    if number == 3:
+        fixed, force = np.zeros(SHAPE, bool), np.zeros(SHAPE + (3,))
+        fixed[:, 0, 0] = fixed[:, 0, -1] = True
+        force[:, -1, 0, 2] = -0.25
+        return beam(support_mask=fixed, force_field=force)
+    void = np.zeros(SHAPE, bool)
+    void[:, 5:7, 2:4] = True
+    return topo.Problem.from_cells(topo.Grid(~void), volume_fraction=0.4)
+
+
+@pytest.fixture(scope="module")
+def solved():
+    """A short run of lesson 4 with every state kept."""
+    settings = topo.OptimizationSettings(save_history=True, history_frequency=1, maxloop=12, convergence_steps=1)
+    return topo.optimize(lesson(4), settings)
+
+
+# Outlines ----------------------------------------------------------------------------
+
+
+def test_steps_become_the_line_they_stand_for():
+    x, y = np.indices((60, 40)) + 0.5
+    (path,) = outline.loops((y < 8 + x / 7) & (y > 3))
+    even = outline.smooth(path)
+    middle = even[(even[:, 0] > 10) & (even[:, 0] < 50) & (even[:, 1] > 4)]
+    assert np.abs(middle[:, 1] - 8 - middle[:, 0] / 7).max() < 0.2  # the steps are up to 0.5 off
+    assert np.abs(np.diff(middle[:, 1], 2)).max() < 0.02
+    (path,) = outline.loops(np.hypot(x - 30, y - 20) < 15)
+    away = np.linalg.norm(outline.smooth(path) - [30, 20], axis=1)
+    assert np.ptp(away) < 1e-9 and abs(away.mean() - 15) < 0.1
+    square = outline.loops((np.abs(x - 30) < 9) & (np.abs(y - 20) < 4))[0]
+    assert outline.smooth(square) is square
+
+
+def regions():
+    x, y, z = np.indices((30, 20, 24)) + 0.5
+    foot = z < 6
+    yield "plain", foot | ((x < 12) & (z < 20))
+    yield "pulled", np.hypot(x - 14, z - 11) < 9
+    lug = (y > 6) & (y < 14) & (z < 23 - 0.6 * np.abs(x - 15)) & (z < 21)
+    yield "taut", foot | lug
+
+
+@pytest.mark.parametrize("kind, cells", list(regions()), ids=lambda a: a if isinstance(a, str) else "")
+def test_region_is_closed_and_near_its_cells(kind, cells):
+    region = outline.Region(cells)
+    assert region.plain == (kind == "plain") and bool(region.curves) == (kind == "pulled")
+    mesh = trimesh.Trimesh(region.vertices, region.faces)
+    mesh.merge_vertices(merge_norm=True)
+    # Every triangle faces outwards. Large flat faces of a plain region share sides in part.
+    assert mesh.volume == pytest.approx(cells.sum(), rel=0.03)
+    assert mesh.is_watertight or kind == "plain"
+    # No corner is far from the cell faces it stands for.
+    skin = np.concatenate([np.argwhere(m) + 0.5 for m in outline.exposed(cells).values()])
+    near = np.linalg.norm(region.vertices[::7, None] - skin[None], axis=2).min(1)
+    assert near.max() < 1.6
+
+
+def test_bars_of_one_cell_keep_their_width():
+    bent = np.zeros((14, 14, 14), bool)
+    bent[2:12, 3, 3] = bent[11, 3:12, 3] = bent[11, 11, 3:12] = True
+    far = np.zeros((9, 9, 9), bool)
+    far[0, 0, 0] = far[8, 8, 8] = far[1, 7, 4] = True  # single cells
+    for cells in (bent, far):
+        region = outline.Region(cells)
+        assert not region.plain and not region.curves
+        assert trimesh.Trimesh(region.vertices, region.faces).volume == pytest.approx(cells.sum(), rel=0.08)
+
+
+def test_a_plate_with_many_holes_is_filled_between_them():
+    x, y, _ = np.indices((62, 62, 2)) % 4
+    cells = (x < 2) | (y < 2)
+    region = outline.Region(cells)  # 225 holes
+    mesh = trimesh.Trimesh(region.vertices, region.faces)
+    assert region.curves and mesh.volume == pytest.approx(cells.sum()) and region.inner.sum() == 225 * 16
+
+
+def test_sharp_edges_of_any_region():
+    lines = outline.Region(dict(regions())["taut"]).creases
+    straight = {tuple(map(tuple, line.tolist())) for line in lines if len(line) == 2}
+    assert ((0, 0, 6), (30, 0, 6)) in straight  # the rim of the foot
+    assert ((0, 6, 6), (30, 6, 6)) in straight  # where the lug stands on it
+    assert sorted(len(line) > 2 for line in lines)[-3:] == [False, True, True]  # the two faces of the lug
+    x, y, _ = np.indices((40, 30, 10)) + 0.5
+    fork = outline.Region((x < 20) | (np.abs(y - 15) > 0.5 * (x - 20)))
+    ends = np.array([[0, 0], [40, 0], [40, 30], [0, 30]])
+
+    def found(lines):
+        at = np.array([line[0][:2] for line in lines])
+        return (np.linalg.norm(ends[:, None] - at, axis=2).min(1) < 1).tolist()
+
+    assert len(fork.sides()) == 4 and all(found(fork.sides()))
+    assert found(fork.sides(surface.camera(-55, 28)[2])) == [True, True, True, False]  # the last is behind
+
+
+def test_slope_on_a_foot_is_drawn_straight():
+    """The Pedestal kind of space, neither a box nor one figure pulled along an axis."""
+    cells = dict(regions())["taut"]
+    region = outline.Region(cells)
+    v = region.vertices
+    slope = v[(v[:, 0] > 21) & (v[:, 0] < 28) & (v[:, 1] > 8) & (v[:, 1] < 12) & (v[:, 2] > 8)]
+    off = (slope[:, 2] - (23 - 0.6 * (slope[:, 0] - 15))) / np.hypot(1, 0.6)
+    assert len(slope) > 20 and np.abs(off).max() < 0.2
+    top = v[(v[:, 0] < 5) & (v[:, 1] < 4) & (v[:, 2] > 5.5)]
+    assert len(top) > 10 and (top[:, 2] == 6).all()  # the foot stays level
+
+
+# Surface -----------------------------------------------------------------------------
+
+
+def test_blocks_of_any_width_keep_the_material():
+    rho = np.random.default_rng(0).random((97, 31, 40))
+    small = surface.coarser(rho, 40)
+    assert small.shape == (40, 13, 17)
+    assert small.mean() == pytest.approx(rho.mean(), rel=1e-12)
+    np.testing.assert_allclose(surface.coarser(np.ones((8, 8, 4)), 4), 1)
+    exact = rho[:96, :30].reshape(48, 2, 15, 2, 20, 2).mean((1, 3, 5))
+    np.testing.assert_allclose(surface.coarser(rho[:96, :30], 48), exact)
+    assert surface.coarser(np.ones((300, 90, 3)), np.inf, 24_000).shape == (200, 60, 2)  # not finer than it must
+    for shape in ((64, 64, 32), (6000, 4, 2), (30_000, 1, 1)):
+        blocks = surface.coarser(np.ones(shape), np.inf, 24_000)
+        assert 0.9 * 24_000 < blocks.size <= 24_000
+        np.testing.assert_allclose(blocks, 1)
+
+
+@pytest.mark.parametrize("cells", [12, 41, 80, 81])
+def test_material_shows_where_a_cell_passes_the_level_and_nowhere_else(cells):
+    rho = np.zeros((cells, 4, 6))
+    rho[:, :, 2] = 0.51
+    assert len(surface.shape(rho, (-55, 28), lit=False).faces)
+    rho[:, :, 2:4] = 0.49
+    assert not len(surface.shape(rho, (-55, 28), lit=False).faces)
+
+
+def test_surface_reaches_the_box_and_faces_outwards():
+    rho = np.zeros((12, 4, 6))
+    rho[:, :, :3] = 1
+    s = surface.shape(rho, (-55, 28), lit=False)
+    np.testing.assert_allclose([s.vertices.min(0), s.vertices.max(0)], [[0, 0, 0], [12, 4, 3]], atol=1e-3)
+    mesh = trimesh.Trimesh(s.vertices, s.faces)
+    mesh.merge_vertices(merge_norm=True)
+    assert mesh.is_volume and mesh.volume == pytest.approx(rho.sum(), rel=1e-3)
+    for density in (0.2, 0.5, 0.500000001):
+        assert not len(surface.shape(np.full((4, 4, 4), density), (-55, 28)).faces)
+    assert len(surface.shape(np.full((4, 4, 4), 0.5000005), (-55, 28)).faces)  # above it in single precision too
+
+
+@pytest.mark.parametrize("cells", [80, 81, 200])
+def test_a_layer_of_one_cell_shows_on_any_grid(cells):
+    rho = np.zeros((cells, 4, 6))
+    rho[:, :, 2] = 1
+    s = surface.shape(rho, (-55, 28), lit=False)
+    # Splines between the samples of a small grid make it a sixth thicker.
+    assert trimesh.Trimesh(s.vertices, s.faces).volume == pytest.approx(4 * cells, rel=0.2)
+
+
+def test_a_gap_of_one_cell_has_light_on_both_sides():
+    rho = np.zeros((81, 10, 6))
+    rho[:, :, 1] = rho[:, :, 3] = 1  # with one sample to a cell
+    s = surface.shape(rho, (-90, 10))
+    np.testing.assert_allclose(np.linalg.norm(s.normals, axis=1), 1)
+    inner = (s.vertices[:, 0] > 2) & (s.vertices[:, 0] < 79) & (s.vertices[:, 1] > 2) & (s.vertices[:, 1] < 8)
+    for height, way in ((1, -1), (2, 1), (3, -1), (4, 1)):
+        on = inner & (np.abs(s.vertices[:, 2] - height) < 1e-6)
+        assert on.sum() > 100 and (s.normals[on, 2] * way > 0.99).all()
+
+
+def test_shape_meets_a_held_block_without_a_gap():
+    drawing = topo.draw(lesson(3), np.where(np.indices(SHAPE)[1] > 0, 0.9, 0.0))
+    s = drawing._design
+    x, z = s.vertices[:, 0], s.vertices[:, 2]
+    level = (z < 1) | (z > 5)  # beside the two blocks it ends on their faces
+    assert x[level].min() == pytest.approx(1) and np.isclose(x[level], 1).sum() > 50
+    assert any(not normal.any() for _, normal in s.edges)  # and a line runs where they meet
+
+
+def test_projected_design_is_drawn_from_the_density_before_it():
+    x = np.indices(SHAPE)[1]
+    field = np.clip(0.9 - x / 14 + np.indices(SHAPE)[2] / 30, 0, 1)
+    rho = project(field, 16.0, np)[0]
+    d = topo.draw(lesson(1), rho, info=dict(stop_reason="converged", iterations=3, projection_beta=16.0))
+    np.testing.assert_allclose(d._density, np.moveaxis(field, 0, 1), atol=1e-6)
+    assert d._level == pytest.approx(0.5)
+
+
+# A run -------------------------------------------------------------------------------
+
+
+def test_replay_starts_with_the_passage_empty(solved):
+    drawing = solved.draw()
+    first = drawing._run.shape(0, 0.0)
+    mesh = trimesh.Trimesh(first.vertices, first.faces)
+    mesh.merge_vertices(merge_norm=True)
+    free = (~solved.problem.obstacle_mask).sum()
+    assert mesh.volume == pytest.approx(free, rel=0.02)
+    v = first.vertices
+    deep = (v[:, 0] > 5.3) & (v[:, 0] < 6.7) & (v[:, 2] > 2.3) & (v[:, 2] < 3.7)
+    assert not deep.any()
+
+
+def test_replay_keeps_a_narrow_passage_open_on_a_large_grid():
+    first = np.full((65, 4, 6), 0.4)
+    first[5, :, 2] = 0
+    s = surface.Run([first, first], [0, 1]).shape(0, 0.0)
+    # A hole of one cell is drawn rounded, with half of its volume.
+    assert trimesh.Trimesh(s.vertices, s.faces).volume == pytest.approx(65 * 4 * 6 - 2, abs=0.5)
+
+
+def test_replay_starts_with_the_space_itself():
+    first = np.zeros((70, 8, 12))
+    first[:, 1:-1, 2:-2] = 0.4  # it leaves a margin in the box
+    run = surface.Run([first, first], [0, 1])
+    for exact in (False, True):
+        s = run.shape(0, 0.0, exact=exact)
+        np.testing.assert_allclose([s.vertices.min(0), s.vertices.max(0)], [[0, 1, 2], [70, 7, 10]], atol=0.01)
+        assert trimesh.Trimesh(s.vertices, s.faces).volume == pytest.approx(70 * 6 * 8, rel=0.02)
+
+
+def test_replay_runs_from_the_first_update_to_the_last(solved):
+    run = solved.draw()._run
+    moments = run.moments(40)
+    assert moments[0] == (0.0, 0.0) and moments[-1] == (12.0, 1.0)
+    updates, times = np.array(moments).T
+    assert (np.diff(times) > 0).all() and (np.diff(updates[updates < 12]) > 0).all()
+    assert (updates == 12).sum() == 8  # a short run rests on its last state
+    first, early, *late = [
+        trimesh.Trimesh(s.vertices, s.faces).volume for s in (run.shape(u, t) for u, t in moments[::13])
+    ]
+    assert first > 1.2 * early > 1.2 * max(late)  # material leaves the full space
+    assert run.shape(12, 1.0).name == "12"
+
+
+def test_replay_of_a_large_problem_stays_small():
+    """Forty states go into one notebook output."""
+    x, y, z = np.indices((64, 64, 32)) / 6
+    rho = 0.5 + 0.5 * np.sin(x) * np.cos(y) + 0.5 * np.sin(y) * np.cos(z) + 0.5 * np.sin(z) * np.cos(x)
+    run = surface.Run([np.full(rho.shape, 0.4), np.clip(rho, 0, 1)], [0, 1])
+    faces = [len(run.shape(u, t).faces) for u, t in run.moments(5)]
+    assert 2000 < min(faces) and max(faces) < 40_000
+    # Cells that are kept stay in sight, also when a block of the coarse grid holds more than them.
+    first, last = np.full((80, 60, 40), 0.4), np.zeros((80, 60, 40))
+    kept = np.s_[60:62, 30:32, 20:22]
+    last[:32] = first[kept] = last[kept] = 1
+    first[61, 31, 21], last[61, 31, 21] = 0.4, 0
+    run = surface.Run([first] + [last] * 16, np.arange(17))
+    assert min(run.shape(u, t).vertices[:, 0].max() for u, t in run.moments()) > 60
+
+
+def test_replay_of_another_start_shows_that_start():
+    guess = np.full(SHAPE, 0.55)
+    guess[:, 4:9] = 0.1
+    settings = topo.OptimizationSettings(save_history=True, maxloop=1, rmin=1)
+    result = topo.optimize(beam(), settings, initial_guess=guess)
+    run = result.draw()._run
+    assert not run.even
+    s = run.shape(0, 0.0)
+    material = (result.info["density_history"][0] > 0.5).sum()
+    assert trimesh.Trimesh(s.vertices, s.faces).volume == pytest.approx(material, rel=0.2) and material < 0.6 * 288
+
+
+def test_replay_keeps_full_cells_and_ends_at_the_last_update():
+    guess = np.zeros((4, 65, 6))
+    guess[:, :25] = 0.8
+    settings = topo.OptimizationSettings(maxloop=1, save_history=True, rmin=1)
+    run = topo.optimize(beam(65), settings, initial_guess=guess).draw()._run
+    for exact in (False, True):  # the loaded cells at the far end are full from the start
+        assert run.shape(0, 0.0, exact=exact).vertices[:, 0].max() == pytest.approx(65)
+    run = surface.Run([np.full((4, 4, 4), 0.4)] * 4, [0, 10, 20, 25])
+    assert run.moments()[-1] == (25.0, 1.0) and run.shape(*run.moments()[-1]).name == "25"
+
+
+def test_history_must_belong_to_the_design(solved):
+    with pytest.raises(ValueError, match="another design"):
+        topo.draw(solved.problem, solved.density * 0.5, info=solved.info)
+    with pytest.raises(ValueError, match="different problem"):
+        topo.draw(lesson(1), solved)
+    with pytest.raises(ValueError, match="own info"):
+        topo.draw(solved.problem, solved, info=solved.info)
+    with pytest.raises(ValueError, match="Pass the density"):
+        topo.draw(solved.problem, info=solved.info)
+
+
+# Files -------------------------------------------------------------------------------
+
+
+def test_nothing_that_is_drawn_changes(solved, tmp_path):
+    ident, density = solved.problem.fingerprint(), solved.density.copy()
+    states = [s.copy() for s in solved.info["density_history"]]
+    drawing = solved.draw()
+    for name in ("a.png", "a.html", "a.gif"):
+        assert drawing.save(tmp_path / name) == tmp_path / name
+    assert solved.problem.fingerprint() == ident
+    np.testing.assert_array_equal(solved.density, density)
+    np.testing.assert_array_equal(solved.info["density_history"], states)
+    solved.export_stl(tmp_path / "still_valid.stl")
+
+
+def test_a_drawing_keeps_what_it_was_given(tmp_path):
+    p = lesson(1)
+    rho = np.full(SHAPE, 0.9)
+    drawing = topo.draw(p, rho)
+    rho[:] = 0
+    p.nodal_forces[:] = 0
+    assert drawing._design.vertices[:, 2].max() == pytest.approx(6)
+    assert repr(drawing).startswith("Drawing(1 load + 1 support, 90% of 12 × 4 × 6 cells")
+
+
+def unpack(html):
+    """What a drawing passes to its script."""
+    data = re.search(r'show\(document\.getElementById\("[\w-]+"\),"([^"]+)"\)', html).group(1)
+    data = gzip.decompress(base64.b64decode(data))
+    return json.loads(data[4 : 4 + int.from_bytes(data[:4], "little")])
+
+
+@pytest.mark.parametrize("density", [0.2, 0.5])
+def test_a_design_without_a_surface_shows_its_conditions(density, tmp_path):
+    drawing = topo.draw(lesson(1), np.full(SHAPE, density))
+    html = drawing._repr_mimebundle_()["text/html"]
+    assert f"{100 * density:.0f}% of 12 × 4 × 6 cells" in html and "f" not in unpack(html)["states"][-1]
+    drawing.save(tmp_path / "design.png", scale=1)
+    topo.draw(lesson(1)).save(tmp_path / "given.png", scale=1)
+    design, given = (np.asarray(Image.open(tmp_path / f"{name}.png")) for name in ("design", "given"))
+    np.testing.assert_array_equal(design, given)
+
+
+def test_png(solved, tmp_path):
+    with Image.open(solved.draw().save(tmp_path / "design.png")) as image:
+        grey = np.asarray(image.convert("L")).astype(float)
+        assert image.size == (1676, 880)
+    assert (grey[:20] == 255).all() and (grey[-20:] == 255).all()  # paper all around
+    shaded = (grey > 60) & (grey < 250)
+    assert 0.08 < shaded.mean() < 0.35
+    with Image.open(topo.draw(solved.problem).save(tmp_path / "given.png", scale=1)) as image:
+        lines = np.asarray(image.convert("L")).astype(float)
+        assert image.size == (838, 440)
+    assert 0.005 < (lines < 128).mean() < 0.03  # lines alone, no shade
+
+
+def test_picture_of_the_conditions_tells_near_from_far(tmp_path):
+    """Three supports of the Vault stand at corners in sight and one behind the space."""
+    problem, _ = topo.benchmark("vault")
+    path = topo.draw(problem).save(tmp_path / "vault.png", scale=2)
+    grey = np.asarray(Image.open(path).convert("L")).astype(int)
+    assert (np.abs(grey - 115) < 6).sum() > 300  # marks behind the space
+    assert (np.abs(grey - 163) < 6).sum() > 1000  # its edges
+    assert (grey < 20).sum() > 4000
+
+
+@pytest.mark.parametrize("size, view", [((8, 8, 24), (-55, 28)), ((12, 4, 8), (0, 0)), ((4, 30, 4), (90, 0))])
+def test_held_translations_are_named_on_the_page(size, view, monkeypatch):
+    p, seen = topo.Problem(topo.Box(*size), volume_fraction=0.4), {}
+    p.fix(p.domain.faces("zmin"), "yz")
+    p.fixed_dofs[1:3, 1:3, 1:3, 0] = True  # and a block held in x
+    monkeypatch.setattr(Picture, "_letter", lambda self, name, at: seen.update({name: at / self.fine}))
+    Picture(read(p), view, fine=2)
+    assert set(seen) >= {"y", "z"} - {"xyz"[int(np.abs(surface.camera(*view)[2]).argmax())]}
+    assert all((at > 6).all() and (at < [832, 434]).all() for at in seen.values())
+
+
+def test_the_level_of_the_command_line_is_kept():
+    for level, density in ((0.99999, 0.99995), (0.5, 0.4), (0.00001, 0.000005)):
+        assert not len(Drawing(beam(), np.full(SHAPE, density), level=level)._design.faces)
+    assert len(Drawing(beam(), np.full(SHAPE, 0.00005), level=0.00001)._design.faces)
+
+
+def test_dark_png(tmp_path):
+    with Image.open(topo.draw(lesson(1), theme="dark").save(tmp_path / "dark.png", scale=1)) as image:
+        assert image.mode == "RGB" and image.getpixel((2, 2)) == (13, 17, 23)
+        assert max(image.convert("L").tobytes()) == 255
+
+
+def test_gif_shows_every_saved_state(solved, tmp_path):
+    path = solved.draw().save(tmp_path / "run.gif", fps=10)
+    with Image.open(path) as gif:
+        assert gif.n_frames == len(solved.info["iteration_history"]) == 13
+        assert gif.info["duration"] == 100
+        frames = []
+        for i in range(13):
+            gif.seek(i)
+            frames.append(np.asarray(gif.convert("L")).astype(float)[:440])  # above the caption
+    assert all((np.abs(a - b) > 60).sum() > 100 for a, b in zip(frames, frames[1:]))  # every one is new
+    first, last = (((grey > 100) & (grey < 230)).mean() for grey in (frames[0], frames[-1]))
+    assert last > 0.08 > 0.04 > first  # lines while it runs, shade at the end
+    with Image.open(solved.draw().save(tmp_path / "short.gif", frames=4)) as gif:
+        assert gif.n_frames == 4
+
+
+def test_gif_of_a_run_with_one_state(tmp_path):
+    """All material is prescribed, so there is nothing to update."""
+    p = topo.Problem.from_cells(topo.Box(4, 2, 1), volume_fraction=0.25)
+    drawing = topo.optimize(p, topo.OptimizationSettings(save_history=True)).draw()
+    with Image.open(drawing.save(tmp_path / "run.gif")) as gif:
+        assert gif.n_frames == 1
+    assert len(unpack(drawing._repr_mimebundle_()["text/html"])["states"]) == 1  # no replay
+
+
+def test_html_needs_nothing_else(solved, tmp_path):
+    text = solved.draw().save(tmp_path / "design.html").read_text(encoding="utf-8")
+    script = text[text.index("<script>") :]
+    assert not re.search(r"(?:https?:)?//[\w-]+\.\w", re.sub(r"base64,[\w+/=]+", "", text))
+    assert not re.search(r"\b(?:src|href)=(?!\"data:)", text) and "import(" not in script and "fetch(" not in script
+    assert len(text) < 2_000_000
+    # Without scripts the still picture and the caption remain.
+    page = text[: text.index("<script>")]
+    image = re.search(r'src="data:image/png;base64,([^"]+)"', page).group(1)
+    assert base64.b64decode(image).startswith(b"\x89PNG")
+    assert "1 load + 1 support + 1 passage" in page and "40% of 272 free cells, stopped after 12 updates" in page
+
+
+def test_notebook_gets_html_and_a_picture(solved):
+    bundle = solved.draw()._repr_mimebundle_()
+    assert set(bundle) == {"text/html", "image/png"}
+    assert "<html" not in bundle["text/html"]
+    states = unpack(bundle["text/html"])["states"]
+    assert len(states) == 41 and states[0]["name"] == "0" and all("f" in state for state in states)
+    assert len(unpack(topo.draw(solved.problem, solved.density)._fragment())["states"]) == 1
+    json.dumps(bundle)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_viewer_syntax():
+    script = ROOT / "pytopo3d/drawing/view.js"
+    subprocess.run(["node", "--check", str(script)], check=True)
+    # Notebooks get it without comments and indents.
+    from pytopo3d.drawing.page import _script
+
+    subprocess.run(["node", "--check", "-"], input=_script(), text=True, check=True)
+
+
+@pytest.mark.parametrize(
+    "call, message",
+    [
+        (lambda p: topo.draw(p, theme="blue"), "theme"),
+        (lambda p: topo.draw(p, view=(0, 95)), "elevation"),
+        (lambda p: topo.draw(p, view=(0, np.nan)), "elevation"),
+        (lambda p: topo.draw(p, np.ones((2, 2, 2))), "density"),
+        (lambda p: topo.draw(p).save("design.svg"), ".png, .html or .gif"),
+        (lambda p: topo.draw(p).save("design.png", scale=1.5), "scale"),
+        (lambda p: topo.draw(p, np.ones(SHAPE)).save("run.gif"), "save_history"),
+    ],
+)
+def test_invalid_requests(call, message, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        call(lesson(1))
+    assert not list(tmp_path.iterdir())
+
+
+def test_only_problems_can_be_drawn():
+    with pytest.raises(TypeError, match="from_cells"):
+        topo.draw(np.ones(SHAPE))
+
+
+@pytest.mark.parametrize("view", [(0, 90), (0, -90), (90, 0), (-55, 28)])
+def test_any_view(view, tmp_path):
+    with Image.open(topo.draw(lesson(4), view=view).save(tmp_path / "view.png", scale=1)) as image:
+        assert np.asarray(image).min() == 0
+
+
+def test_arrows_stay_on_the_page():
+    """Those that point at the viewer are drawn longer."""
+    p = beam(12, 12, 9)
+    p.nodal_forces[:] = 0
+    p.nodal_forces[6, 12, 9] = [1, 0, 0.21]
+    given = read(p)
+    for view in ((0, 0), (-55, 28), (0, 89)):
+        picture = Picture(given, view, fine=1)
+        x, y, _ = picture.at(np.concatenate(picture.stage.tips(given.loads[0]))).T
+        assert 15 < y.min() and y.max() < 425 and 33 < x.min() and x.max() < 805
+
+
+def test_level_of_the_command_line():
+    assert Drawing(beam(), np.ones(SHAPE), level=0.999)._level == pytest.approx(0.999)
+
+
+def test_design_space(tmp_path):
+    inside = np.ones((5, 17, 9), bool)
+    inside[:, 5:9, 3:6] = False
+    save_space(inside, tmp_path / "space.png")
+    with Image.open(tmp_path / "space.png") as image:
+        assert image.size == (1676, 880)
+
+
+# Command line ------------------------------------------------------------------------
+
+
+def run(folder, *args):
+    command = [sys.executable, str(ROOT / "main.py"), "--experiment-name", "drawn", *args]
+    return subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=120)
+
+
+def test_command_line_pictures(tmp_path):
+    (tmp_path / "duct.json").write_text(
+        json.dumps({"obstacles": [{"type": "cube", "center": [0.5, 0.5, 0.5], "size": [0.2, 1, 0.3]}]})
+    )
+    size = "--nelx 12 --nely 4 --nelz 6 --rmin 1.5 --volfrac 0.4 --maxloop 6".split()
+    done = run(tmp_path, *size, "--obstacle-config", "duct.json", "--create-animation", "--animation-frequency", "2")
+    assert done.returncode == 0, done.stderr[-1500:]
+    folder = tmp_path / "results/drawn/visualizations"
+    names = {
+        "boundary_conditions_and_obstacles.png",
+        "optimized_design_with_boundary_conditions.png",
+        "optimized_design.html",
+        "optimization_animation.gif",
+    }
+    assert {path.name for path in folder.iterdir()} == names
+    page = (folder / "optimized_design.html").read_text(encoding="utf-8")
+    assert "1 load + 1 support + 1 passage" in page and "stopped after 6 updates" in page
+
+
+def test_command_line_animates_a_run_without_updates(tmp_path):
+    done = run(tmp_path, *"--nelx 4 --nely 2 --nelz 1 --rmin 1.5 --volfrac 0.25 --create-animation".split())
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert (tmp_path / "results/drawn/visualizations/optimization_animation.gif").exists()
+
+
+def test_command_line_draws_the_space_of_an_stl(tmp_path):
+    stl = str(ROOT / "examples/beam.stl")
+    done = run(tmp_path, "--design-space-stl", stl, "--rmin", "1.5", "--volfrac", "0.4", "--maxloop", "2")
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert (tmp_path / "results/drawn/visualizations/design_space_mask.png").stat().st_size > 5000
+
+
+def test_a_failed_picture_does_not_stop_a_run(tmp_path, monkeypatch, caplog):
+    import logging
+
+    from pytopo3d.runners import experiment
+    from pytopo3d.utils.results_manager import ResultsManager
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("no paper")
+
+    monkeypatch.setattr(experiment, "Drawing", fail)
+    results = ResultsManager(str(tmp_path), "drawn")
+    with caplog.at_level(logging.ERROR):
+        made = experiment.visualize_initial_setup(lesson(1), results, logging.getLogger("test"))
+    assert made is None and "no paper" in caplog.text
+    from pytopo3d.preprocessing import geometry
+
+    monkeypatch.setattr(geometry, "save_space", fail)
+    options = dict(pitch=1.0, results_mgr=results, logger=logging.getLogger("test"))
+    space, *_ = geometry.load_geometry_data(1, 1, 1, str(ROOT / "examples/beam.stl"), **options)
+    assert space.any()
+
+
+def test_previous_module_points_to_the_new_one():
+    sys.modules.pop("pytopo3d.visualization", None)
+    with pytest.warns(DeprecationWarning, match="topo.draw"):
+        importlib.import_module("pytopo3d.visualization")

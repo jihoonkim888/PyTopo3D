@@ -21,7 +21,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | nelx, nely, nelz | Positive element counts in x, y, z. Cubic elements with z up. |
 | volfrac | Positive upper limit at most 1, relative to the available cells. |
 | penal, rmin | SIMP exponent at least 1 and positive filter radius in grid units. Radius at most 1 gives identity filtering. |
-| disp_thres | Required display compatibility value in [0, 1]. This does not threshold the returned densities. |
+| disp_thres | Required display compatibility value in [0, 1]. This does not threshold the returned densities. `topo.draw` always uses 0.5. |
 | obstacle_mask | Boolean array of shape (nely, nelx, nelz). True excludes a cell from the design. |
 | support_mask | Same shape and dtype. True fixes the eight corners of that cell in all three translations. None clamps the x = 0 face. |
 | force_field | Finite real array of shape (nely, nelx, nelz, 3). A cell force [Fx, Fy, Fz] is shared equally among its eight nodes. None loads each far bottom edge node in negative z. |
@@ -93,6 +93,19 @@ lighter, info = topo.top3d(12, 4, 6, 0.3, 3.0, 1.5, 0.5, projection=True,
                            beta_continuation=False, initial_guess=start, return_info=True)
 print(info["initial_guess"])
 ```
+
+## Draw the result
+
+```python
+topo.draw(problem, design=None, *, info=None, view=(-55, 28), theme="auto")
+```
+
+The call returns a `Drawing`. A notebook shows it, and `save` writes PNG,
+HTML or GIF. For an array result describe the same conditions with
+`topo.Problem.from_cells` and pass `rho` and `info`. A `Result` needs only
+`result.draw()`. Without a design you see the conditions alone. Neither
+input is changed. The option names, the marks and the difference from the
+STL are in [drawing](drawing.md). `topo.draw` is newer than 0.6.1.
 
 ## Load and support material
 

@@ -41,5 +41,10 @@
   in its problem file. Earlier array exports use grid coordinates. TPMS
   infill and shells do not preserve optimized volume or stiffness.
   A closed mesh alone gives no guarantee of printability or performance.
+- **Pictures.** `topo.draw` ends the surface at the faces of the design
+  space, where the exported STL can end half a cell further in. On a
+  12 × 4 × 6 grid the drawn cantilever encloses 113 cells and its STL 77.
+  Steps in outlines are evened out by less than a cell. Judge a shape by
+  the picture and check a part by its [STL](drawing.md#the-picture-is-not-the-stl).
 
 For precise assumptions see the [mathematical formulation](verification/scope.md).

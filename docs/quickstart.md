@@ -45,6 +45,20 @@ space. A reference run with PyPardiso took 66 updates and
 returned a compliance near 990.42. Solver versions and tolerances can
 change the path. Inspect `stop_reason` before comparing runs.
 
+## Draw the design
+
+Continue in the same Python session. `Problem.from_cells` describes the
+default supports and loads of `top3d`.
+
+```python
+beam = topo.Problem.from_cells(topo.Box(12, 4, 6), volume_fraction=0.40)
+topo.draw(beam, rho, info=info).save("design.png")
+```
+
+Leave out `save` in a notebook and turn the drawing with the pointer.
+See [how to read it](drawing.md). `topo.draw` is newer than the 0.6.1
+package, so install it from a checkout.
+
 ## Inspect the geometry
 
 Continue in the same Python session. The mesh uses x, y, z coordinates.
@@ -56,7 +70,7 @@ print(mesh.bounds, mesh.is_watertight)
 ```
 
 To save the array and a new STL, see [the export example](../examples/07_export_stl.py).
-To rotate the mesh in a notebook, open [the first lesson](../notebooks/01_hello_topology.ipynb).
+To turn a design in a notebook, open [the first lesson](../notebooks/01_hello_topology.ipynb).
 Extracting a surface changes the representation. Check the mesh separately.
 
 ## Run from a checkout
