@@ -11,7 +11,9 @@ authors = [
     {name = "Jihoon Kim", email = "jihoon.kim@kaist.ac.kr"},
     {name = "Namwoo Kang", email = "nwkang@kaist.ac.kr"},
 ]
-license = "MIT"
+# The font cuts in pytopo3d/drawing/fonts are under the OFL. Everything else is MIT.
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "pytopo3d/drawing/fonts/OFL.txt"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -65,4 +67,4 @@ gpu = [
 include = ["pytopo3d*"]
 
 [tool.setuptools.package-data]
-pytopo3d = ["data/*.npz", "data/cases.json"]
+pytopo3d = ["data/*.npz", "data/cases.json", "drawing/view.js", "drawing/fonts/*"]

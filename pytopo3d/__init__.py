@@ -4,6 +4,7 @@ from .benchmarks import benchmark, benchmarks
 from .core.optimizer import top3d
 from .core.preservation import resolve_solid_mask
 from .core.quality import assess_design, inspect_stl, verification_summary
+from .drawing import Drawing, draw
 from .geometry import Box, Grid, Surface, load_stl
 from .problem import Material, Problem
 from .research import (
@@ -36,6 +37,7 @@ def from_cad(shape, *, pitch, unit="mm"):
 
 __all__ = [
     "Box",
+    "Drawing",
     "EvaluationReport",
     "Grid",
     "Material",
@@ -48,6 +50,7 @@ __all__ = [
     "benchmark",
     "benchmarks",
     "compare",
+    "draw",
     "evaluate",
     "export_stl",
     "from_cad",

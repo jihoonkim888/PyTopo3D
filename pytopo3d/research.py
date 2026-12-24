@@ -98,6 +98,12 @@ class Result:
     def export_stl(self, path, **kwargs):
         return export_stl(self.problem, self, path, **kwargs)
 
+    def draw(self, **options):
+        """Draw this design on its problem. See topo.draw for the options."""
+        from .drawing import draw
+
+        return draw(self.problem, self, **options)
+
 
 def _check_unchanged(result):
     if result._signature() != result._stamp:
