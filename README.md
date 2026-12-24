@@ -33,8 +33,10 @@ Clamp the left face of a beam, load the opposite lower edge and use up to 40% of
 Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 
 ```sh
-python -m pip install pytopo3d==0.6.0
+python -m pip install pytopo3d==0.6.1
 ```
+
+On ARM machines, including Apple silicon Macs, the CPU solver is SciPy instead of PyPardiso and is much slower. Start with a grid of a few thousand cells.
 
 For the CLI and example scripts, clone the repository and run `python -m pip install .` from its root.
 

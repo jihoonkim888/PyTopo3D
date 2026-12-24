@@ -1,4 +1,4 @@
-# Python API for 0.6.0
+# Python API for 0.6.1
 
 Install with `python -m pip install .` from the repository root. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
 
