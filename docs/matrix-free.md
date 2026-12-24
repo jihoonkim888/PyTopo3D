@@ -1,4 +1,4 @@
-# Choosing a solver for a 3D grid
+# Solve large 3D grids on a CPU or GPU
 
 CPU remains the default. A GPU request selects matrix-free CUDA in 0.6.0. The same grid,
 loads, volume budget, SIMP parameters and stopping rule apply.

@@ -66,6 +66,7 @@ pytest          # from the repo root
 `pytest.ini` sets `pythonpath = .`, so the suite runs **against the source tree** — no install step. What each test guards:
 
 - `test_examples.py` checks CPU examples, input masks and notebook sources
+- `test_guides.py` runs the code of the step-by-step guides in `docs/` as printed
 - `test_imports.py` — package imports cleanly
 - `test_cpu_smoke.py` — a small CPU `top3d` run (regression for issue #7)
 - `test_regression.py` — tolerant golden-master comparison against `tests/data/golden_small_case.npz` (structural: fails if >2% of voxels move materially, not strict elementwise)
