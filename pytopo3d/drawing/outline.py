@@ -484,10 +484,10 @@ def bends(points, slack):
         a, b = parts.pop()
         if b - a < 2:
             continue
-        way, off = unit(points[b] - points[a]), points[a + 1 : b] - points[a]
-        away = np.linalg.norm(off - np.outer(off @ way, way), axis=1)
-        if away.max() > slack:
-            i = a + 1 + int(away.argmax())
-            keep[i] = True
-            parts += [(a, i), (i, b)]
+        way, off = points[b] - points[a], points[a + 1 : b] - points[a]
+        away = (off * off).sum(1) - (off @ way) ** 2 / max(way @ way, 1e-24)
+        i = int(away.argmax())
+        if away[i] > slack * slack:
+            keep[a + 1 + i] = True
+            parts += [(a, a + 1 + i), (a + 1 + i, b)]
     return np.flatnonzero(keep)

@@ -14,6 +14,9 @@ import numpy as np
 import pytest
 import trimesh
 from PIL import Image
+from scipy.ndimage import map_coordinates
+from scipy.spatial import cKDTree
+from skimage.measure import find_contours
 
 import pytopo3d as topo
 from pytopo3d.core.physical import project
@@ -198,6 +201,69 @@ def test_a_gap_of_one_cell_has_light_on_both_sides():
     for height, way in ((1, -1), (2, 1), (3, -1), (4, 1)):
         on = inner & (np.abs(s.vertices[:, 2] - height) < 1e-6)
         assert on.sum() > 100 and (s.normals[on, 2] * way > 0.99).all()
+
+
+def wavy(*shape):
+    x, y, z = np.indices(shape) / 3
+    return np.clip(0.5 + np.sin(x) * np.cos(y) + np.sin(y + 0.3) * np.cos(z), 0, 1)
+
+
+@pytest.mark.parametrize("cells", [(12, 9, 7), (41, 9, 7), (90, 9, 7)])
+def test_cut_edges_run_where_the_density_passes_the_level(cells):
+    """They come from the triangles on the faces of the box. Contours of the faces agree."""
+    rho = wavy(*cells)
+    s = surface.shape(rho, (-55, 28), lit=False)
+    field, places = surface.samples(rho, *surface.fineness(cells), cells)
+
+    def dense(line):
+        l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+        t = np.linspace(0, l[-1], max(2, int(l[-1] / 0.05)))
+        return np.stack([np.interp(t, l, line[:, i]) for i in range(line.shape[1])], 1)
+
+    for axis, end in outline.SIDES:
+        own = [line for line, normal in s.edges if normal[axis] == 2 * end - 1]
+        o = outline.others(axis)
+        assert own and all(np.allclose(line[0], line[-1]) for line in own)  # closed
+        assert all((line[:, axis] == end * cells[axis]).all() for line in own)
+        layer = np.pad(np.take(field, -end, axis), 1)
+        found = [np.clip(curve - 1, 0, np.array(layer.shape) - 3) for curve in find_contours(layer, 0.5)]
+        found = [np.stack([np.interp(c[:, k], range(len(places[i])), places[i]) for k, i in enumerate(o)], 1) for c in found]
+        a, b = (np.concatenate([dense(line) for line in lines]) for lines in ([line[:, o] for line in own], found))
+        assert len(own) == len(found)
+        assert max(cKDTree(a).query(b)[0].max(), cKDTree(b).query(a)[0].max()) < 0.04
+
+
+@pytest.mark.parametrize("level", [0.5, 0.1])
+def test_light_is_the_sum_over_all_rays(level):
+    """The drawing leaves out rays that cannot matter. This adds up every one of them."""
+    rho, view = wavy(12, 9, 7), (-55, 28)
+    s = surface.shape(rho, view, level=level)
+    v, n = s.vertices[::23], s.normals[::23]
+    padded = np.pad(rho.astype(np.float32), 2)
+    far, steep = 0.6 * max(padded.shape), max(4, 0.5 / level)
+
+    def arrives(way, steps):
+        t = 0.45 + (far - 0.45) * np.linspace(0, 1, steps) ** 1.6
+        width = np.minimum(np.r_[np.diff(t), t[-1] - t[-2]], 1.5)
+        at = (v + 1.5 + 0.35 * n)[:, None] + t[:, None] * way
+        there = map_coordinates(padded, np.moveaxis(at, 2, 0).astype(np.float32), order=1)
+        return np.exp(-2.2 * (np.clip((there - level) * steep + 0.5, 0, 1) * width).sum(1))
+
+    right, up, eye = surface.camera(*view)
+    lamp, second = outline.unit(-0.56 * right + 0.86 * up + 0.67 * eye), outline.unit(0.9 * right + 0.2 * up + 0.5 * eye)
+    x = outline.unit(np.cross(lamp, [0, 0, 1.0]))
+    y = np.cross(lamp, x)
+    lamps = [outline.unit(lamp + 0.11 * (np.cos(t) * x + np.sin(t) * y)) for t in np.arange(5) * 0.4 * np.pi]
+    i = np.arange(64) + 0.5
+    z, around = 1 - i / 32, np.pi * (1 + 5**0.5) * i
+    sky = np.stack([np.sqrt(1 - z * z) * np.cos(around), np.sqrt(1 - z * z) * np.sin(around), z], 1)
+    facing = np.clip(n @ sky.T, 0, 1)
+    key = np.clip(n @ lamp, 0, 1) * np.mean([arrives(way, 26) for way in lamps], 0)
+    shares = [w * (0.45 + 0.275 * (way[2] + 1)) * arrives(way, 14) for w, way in zip(facing.T, sky)]
+    ambient = np.sum(shares, 0) / facing.sum(1)
+    light = (0.85 * key + 0.1 * np.clip(n @ second, 0, 1) + 0.34 * ambient) * np.clip(ambient / 0.72, 0, 1) ** 0.35
+    np.testing.assert_allclose(s.light[::23], light, atol=2e-3)
+    assert np.median(surface.tone(s.light)) > 0.3  # not black, also at a low level
 
 
 def test_shape_meets_a_held_block_without_a_gap():

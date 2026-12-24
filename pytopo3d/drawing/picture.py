@@ -10,9 +10,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import binary_dilation, gaussian_filter
 from scipy.spatial import cKDTree
-from skimage.measure import approximate_polygon, find_contours
 
-from .outline import unit
+from .outline import bends, unit
 from .surface import camera, contour_step, dusk, tone
 
 WIDTH, HEIGHT = 838, 440
@@ -290,6 +289,8 @@ class Picture:
 
     def _border(self, region):
         """The outline of a region on the page as closed curves, and its depth there."""
+        from skimage.measure import find_contours  # slow to import, and most spaces are boxes
+
         half = self.fine / 2  # half the pixels are enough for a smooth curve
         w, h = (int(n / 2) for n in self.shown)
         pixels, _, _, depth = rasterize(self.at(region.vertices) * [0.5, 0.5, 1], region.faces, w, h)
@@ -300,7 +301,7 @@ class Picture:
         curves = []
         for curve in find_contours(gaussian_filter(seen.reshape(h, w), 0.3 * half), 0.5):
             if len(curve) > 10 * half:
-                curves.append((approximate_polygon(curve[:, ::-1], 0.09 * half) + 0.5) * 2)
+                curves.append((curve[bends(curve, 0.09 * half), ::-1] + 0.5) * 2)
         return curves, found.reshape(h, w)
 
     def _bodies(self, shape, lit):
