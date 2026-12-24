@@ -11,6 +11,24 @@ import sys
 from typing import Any, Dict, Optional, Union
 
 
+class _Console(logging.StreamHandler):
+    """Prints the lines of a logger, except those that the root logger prints as well. It does
+    in Google Colab and after logging.basicConfig()."""
+
+    def __init__(self, logger):
+        super().__init__(sys.stdout)
+        self.logger = logger
+
+    def emit(self, record):
+        consoles = (
+            handler
+            for handler in logging.getLogger().handlers
+            if isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler)
+        )
+        if not (self.logger.propagate and any(record.levelno >= handler.level for handler in consoles)):
+            super().emit(record)
+
+
 def setup_logger(
     name: str = "pytopo3d",
     level: Union[int, str] = logging.INFO,
@@ -66,7 +84,7 @@ def setup_logger(
 
     # Add console handler if requested
     if log_to_console:
-        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler = _Console(logger)
         console_handler.setFormatter(formatter)
         logger.addHandler(console_handler)
 
