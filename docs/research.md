@@ -1,6 +1,6 @@
 # Define, solve and check a problem
 
-Install this 0.6.0 checkout with `python -m pip install .` from the
+Install this 0.6.1 checkout with `python -m pip install .` from the
 repository root. The [migration guide](verification/migration.md) covers
 stopping and STL defaults. See the [quickstart](quickstart.md) for the
 array API.

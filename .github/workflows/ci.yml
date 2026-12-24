@@ -100,6 +100,33 @@ jobs:
   # The GPU parity tests (tests/gpu/) require a CUDA GPU and are run manually on a
   # GPU machine / Slurm cluster -- see tests/gpu/README.md. They are not part of CI.
 
+  apple-silicon:
+    name: Install on Apple silicon (Python 3.12)
+    # MKL has no ARM wheels, so pyproject.toml skips pypardiso here and the solver
+    # falls back to SciPy. Any dependency that cannot be installed fails this job.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the package
+        run: python -m pip install .
+      - name: Run an installed-package solve outside the checkout
+        run: |
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import platform
+          import pytopo3d as topo
+          assert platform.machine() == "arm64"
+          problem, settings = topo.benchmark("mbb")
+          result = topo.optimize(problem, settings)
+          assert result.info["solver"].startswith("SciPy")
+          assert result.info["stop_reason"] == "converged"
+          assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
+          PY
+
   research-checks:
     name: STEP and independent elasticity (Python 3.12)
     runs-on: ubuntu-latest

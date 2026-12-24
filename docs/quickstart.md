@@ -12,7 +12,7 @@ Use Python 3.10 to 3.12 for the tested CPU path. Install the package from
 PyPI. Confirm the version in your active interpreter.
 
 ```sh
-python -m pip install pytopo3d==0.6.0
+python -m pip install pytopo3d==0.6.1
 python -c "from importlib.metadata import version; print(version('pytopo3d'))"
 ```
 
