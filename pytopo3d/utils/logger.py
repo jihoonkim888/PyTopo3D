@@ -23,6 +23,8 @@ def _in_cell(handler, form):
 
 def _next(handler, record):
     """The handler that gets a record right after this one."""
+    if record.process != os.getpid():  # it came through a queue and not from a logger
+        return None
     logger, all_of_them = logging.getLogger(record.name), []
     while logger:
         all_of_them += logger.handlers

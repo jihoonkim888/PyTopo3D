@@ -89,11 +89,12 @@ for n in range(3):
         "log.handlers[0].addFilter(lambda record: True)",
         "log.addHandler(logging.FileHandler('mine.log'))",
         "own, log = log, logging.getLogger('other'); log.propagate = False; log.addHandler(own.handlers[0])",
+        "log.info = from_another_process",
         "root.handlers[0].setFormatter(logging.Formatter('%(message).5s'))",
         "root.handlers[0].setFormatter(OwnFormatter(logging.BASIC_FORMAT))",
         "root.handlers.clear(); logging.basicConfig(handlers=[OwnHandler()])",
     ],
-    ids=["format", "filter", "between", "other logger", "cut short", "own formatter", "own handler"],
+    ids="format filter between logger process short formatter handler".split(),
 )
 def test_a_notebook_shows_the_line_of_the_package_if_something_changed(change, tmp_path):
     """Then it is not certain that the root logger shows the same."""
@@ -102,6 +103,9 @@ import logging
 from pytopo3d.utils.logger import setup_logger
 class OwnFormatter(logging.Formatter): pass
 class OwnHandler(logging.StreamHandler): pass
+def from_another_process(text):  # as logging.handlers.QueueListener passes it on
+    record = dict(name="mine", levelno=20, levelname="INFO", msg=text, process=1)
+    log.handlers[0].handle(logging.makeLogRecord(record))
 logging.basicConfig(level="INFO")
 root, log = logging.getLogger(), setup_logger("mine")
 {change}
