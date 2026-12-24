@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Install on Apple silicon Macs and ARM Linux. PyPardiso depends on Intel
   MKL, which has no ARM wheels, so `pip install` failed there. It is now
-  required on x86-64 only. On ARM the CPU solver uses SciPy, which takes
-  longer per update.
+  required on x86-64 only. On ARM the CPU solver uses SciPy, which is much
+  slower on larger grids.
 
 ### Changed
 
