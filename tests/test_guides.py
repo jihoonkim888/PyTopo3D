@@ -12,6 +12,12 @@ import pytopo3d as topo
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
+def hole_radius(mesh, centre, depth):
+    """Distance from the axis of a hole along x to the nearest vertex down to this depth."""
+    x, y, z = mesh.vertices.T
+    return np.hypot(y - centre[0], z - centre[1])[x < depth].min()
+
+
 @pytest.fixture
 def follow(tmp_path, monkeypatch):
     """Execute the Python blocks of a guide in order. A small update budget keeps it quick."""
@@ -54,9 +60,8 @@ def test_flat_bracket(follow):
     bracket = follow("flat-bracket.md", updates=30)["bracket"]
     assert bracket.is_volume
     np.testing.assert_allclose(bracket.extents, [175, 30, 150], atol=0.1)
-    # Open at both screws, with material around them.
-    points = [[3, 15, 20], [3, 15, 130], [3, 15, 24], [3, 15, 134]]
-    np.testing.assert_array_equal(bracket.contains(points), [False, False, True, True])
+    for height in (20, 130):
+        assert hole_radius(bracket, (15, height), depth=7) == pytest.approx(2.6, abs=0.02)
 
 
 def test_lighten_a_part(follow):
@@ -66,10 +71,9 @@ def test_lighten_a_part(follow):
     light, original = names["light"], names["as_mesh"](names["original"])
     assert light.is_volume and light.volume < 0.75 * original.volume
     # The four bolt holes keep their 3.3 mm radius on a 4 mm grid.
-    holes = [[6, y, z] for y in (-30, 30) for z in (-30, 30)]
-    for shift, solid in ((0.0, False), (3.2, False), (3.4, True)):
-        inside = light.contains([[x, y + shift, z] for x, y, z in holes])
-        np.testing.assert_array_equal(inside, [solid] * 4)
+    for y in (-30, 30):
+        for z in (-30, 30):
+            assert hole_radius(light, (y, z), depth=13) == pytest.approx(3.3, abs=0.02)
     grid = topo.Box(20, 5, 20, pitch=2.5, origin=(-10, 0, 0))
     near = names["around"](grid, [(-5, 5), (5, 5)], radius=3)
     assert near.shape == grid.shape and near.sum() == 2 * 4 * 2
