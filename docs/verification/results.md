@@ -5,6 +5,7 @@ For 0.6.0 see the [Dome and cantilever timings](gpu-performance.md),
 See the [current stopping checks](stopping.md) for the paired Top3d
 comparisons, STEP bracket and all twelve packaged benchmarks.
 For the unreleased `initial_guess` option see [starting from another design](initial-guess.md).
+For the unreleased matrix-free CPU solver see [its comparisons](cpu-matrix-free.md).
 See the [development study](research-results.md) for CAD load transfer, independent FEM and the difference between grid checks and closed STL volume.
 
 ## Local 0.6.0 checks
@@ -155,13 +156,13 @@ Zero cells exceeded 0.05 difference on either grid. The filters contained
 35,392 and 338,464 entries. The CuPy memory pool retained 12,003,328 and
 102,087,680 bytes after the respective solves. This is not peak VRAM.
 
-Run from the repository root in each CPU environment. Use `--gpu --assembled`
-for the historical CuPy measurements.
+Run from the repository root in each CPU environment. Use `--assembled` for the
+historical CPU measurements and `--gpu --assembled` for CuPy.
 Omit --large for the smaller grid. Use distinct output paths per run.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-PYTHONPATH=. /usr/bin/time -v python scripts/verify_backends.py --large --save large-cpu.npy
+PYTHONPATH=. /usr/bin/time -v python scripts/verify_backends.py --large --assembled --save large-cpu.npy
 PYTHONPATH=. /usr/bin/time -v python scripts/verify_backends.py --large --gpu --assembled --save large-gpu.npy
 ```
 

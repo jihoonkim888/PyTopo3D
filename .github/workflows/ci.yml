@@ -70,7 +70,7 @@ jobs:
         # golden-master solver. Imports from outside the repo so it tests the
         # INSTALLED package, not the source tree -- an empty build (issue #6) fails here.
         run: |
-          pip install .
+          pip install ".[pardiso]"
           cd "$RUNNER_TEMP"
           python - <<'PY'
           import pytopo3d as topo
@@ -105,8 +105,7 @@ jobs:
 
   apple-silicon:
     name: Install on Apple silicon (Python 3.12)
-    # MKL has no ARM wheels, so pyproject.toml skips pypardiso here and the solver
-    # falls back to SciPy. Any dependency that cannot be installed fails this job.
+    # Any dependency without an ARM build fails this job.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
@@ -121,6 +120,7 @@ jobs:
           cd "$RUNNER_TEMP"
           python - <<'PY'
           import platform
+          import numpy as np
           import pytopo3d as topo
           assert platform.machine() == "arm64"
           problem, settings = topo.benchmark("mbb")
@@ -130,6 +130,16 @@ jobs:
           assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
           for name in ("design.png", "design.html"):
               assert result.draw().save(name).stat().st_size > 20_000
+          # A larger grid picks the matrix-free solver. Compare it with the direct one.
+          problem = topo.Problem.from_cells(topo.Box(16, 12, 12), volume_fraction=0.35)
+          new, direct = (
+              topo.optimize(
+                  problem, topo.OptimizationSettings(rmin=2.0, maxloop=5, matrix_free=choice)
+              )
+              for choice in (None, False)
+          )
+          assert "matrix-free" in new.info["solver"]
+          np.testing.assert_allclose(new.density, direct.density, atol=1e-6)
           PY
 
   research-checks:

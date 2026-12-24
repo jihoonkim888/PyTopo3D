@@ -216,7 +216,7 @@ def test_load_opt_out_against_v040(nx, ny, nz, vf, r, native_v040):
         pytest.skip("Pinned trace uses SciPy spsolve")
     _, h = top3d(
         nx, ny, nz, vf, 3.0, r, 0.5, maxloop=200, save_history=True,
-        history_frequency=1, preserve_loads=False, convergence_steps=1,
+        history_frequency=1, preserve_loads=False, convergence_steps=1, matrix_free=False,
     )
     states = np.asarray(h["density_history"])[[1, 10, -1]]
     with np.load(Path(__file__).parent / "data/v040_cantilevers.npz") as ref:

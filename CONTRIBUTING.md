@@ -23,9 +23,8 @@ python -m pytest -q
 python examples/01_cantilever.py
 ```
 
-An editable install normally uses PyPardiso. To reproduce the SciPy run
-in a fresh environment, follow the dependency step of [CPU CI](.github/workflows/ci.yml)
-and run the suite from the checkout before installing the package. For
+An editable install solves small grids with SciPy. To repeat the suite with
+PyPardiso on x86-64, install `-e ".[pardiso]"` in a second environment. For
 CUDA changes follow the [GPU test instructions](tests/gpu/README.md). For
 changes to drawings follow the [browser test instructions](tests/browser/README.md).
 Document any skipped checks and verify the reported backend.

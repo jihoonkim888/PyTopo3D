@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [starting from another design](docs/research.md#start-from-another-design).
 - Read the density before the projection of a result from
   `Result.filtered_density`.
+- Solve large grids on the CPU without assembling the stiffness matrix. The
+  [matrix-free solver](docs/matrix-free.md#on-the-cpu) needs only NumPy and
+  SciPy and runs on every platform, including Apple silicon. Request it on
+  any grid with `matrix_free=True` or `--matrix-free`.
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`
@@ -31,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Pick the CPU solver by the size and shape of the grid. Grids that are
+  expensive to factorize now use the matrix-free solver. In the
+  [recorded comparisons](docs/verification/cpu-matrix-free.md) no thresholded
+  design changed, and one of twelve benchmarks took one update less. Pass
+  `matrix_free=False` or `--assembled` for the direct solver.
+- Make PyPardiso optional. Install `pytopo3d[pardiso]` to use it for small
+  grids on x86-64. Without it the download is about a quarter of its size.
+- Keep a stored `matrix_free=false` when loading CPU settings. It now selects
+  the direct solver. See [migration](docs/verification/migration.md).
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib

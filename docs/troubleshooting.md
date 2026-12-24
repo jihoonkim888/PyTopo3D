@@ -12,7 +12,8 @@
 | Converged with a disconnected output | Inspect final `connectivity` and the actual STL | Recheck force locations, exclusions and filter capacity. Record changed pads or a new grid as a separate experiment. |
 | A drawing in a notebook does not turn | Is the notebook trusted, and does the browser offer WebGL 2? | Trust the notebook or run the cell again. `topo.draw(...).save("design.html")` writes a page of its own. |
 | No surface at the requested level | Inspect the density range, stop reason and padding | Check that the field crosses the threshold. Keep the original array. |
-| Memory pressure | Inspect voxel counts, filter radius and history frequency | Consider the [matrix-free backend](matrix-free.md) before assembly. Record any lower resolution as a new experiment. |
+| Memory pressure | Inspect voxel counts, filter radius, history frequency and `info["solver"]` | A direct solver needs far more memory than the [matrix-free one](matrix-free.md). Drop `matrix_free=False` or `--assembled`. Record any lower resolution as a new experiment. |
+| Matrix-free CG stalled | Look for loaded parts that hang in void and for extreme load or stiffness scales | Repeat the run with `matrix_free=False` or `--assembled` to use the direct solver, and [report the case](https://github.com/jihoonkim888/PyTopo3D/issues). |
 
 For changes in masks, exported coordinates or saved histories, see
 [the migration guide](verification/migration.md).
