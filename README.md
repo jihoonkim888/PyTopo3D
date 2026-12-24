@@ -3,7 +3,7 @@
   <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop-dark.svg">
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-mobile-dark.svg">
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-mobile.svg">
-  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop.svg" width="100%" alt="PyTopo3D. Every shape is an answer.">
+  <img src="https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/assets/cover-desktop.svg" width="100%" alt="PyTopo3D. Given the loads, find a shape.">
 </picture>
 </h1>
 
