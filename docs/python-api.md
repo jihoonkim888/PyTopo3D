@@ -13,7 +13,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
       projection=False, projection_beta=16.0, beta_continuation=True,
       penal_continuation=False, continuation_interval=50,
       nodal_forces=None, fixed_dofs=None, young_modulus=1.,
-      poisson_ratio=.3, pitch=1., callback=None)
+      poisson_ratio=.3, pitch=1., callback=None, initial_guess=None)
 ```
 
 | Argument | Meaning |
@@ -28,6 +28,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | nodal_forces, fixed_dofs | Optional arrays of shape (nely+1, nelx+1, nelz+1, 3). Use one representation per condition. Nodal input needs explicit material pads. |
 | pitch, young_modulus, poisson_ratio | Edge length, modulus in force per squared length and Poisson ratio. Defaults 1, 1, 0.3. |
 | callback | Optional function receiving a snapshot including a copy of physical density at each evaluated state. |
+| initial_guess | Density array [y, x, z] in [0, 1] to start near. None starts from an even layout. With projection it is read as the density before the projection. Newer than 0.6.1. See [starting from another design](research.md#start-from-another-design). |
 | preserve_loads | None selects True for cell forces and False for explicit nodal forces. Keep all nonzero force cells full, or the available cells along the default line load. |
 | preserve_supports | False by default. True reserves the supplied support cells, or the available layer at x = 0 for the default clamp. |
 | solid_mask | Boolean [y,x,z] cells reserved at density one within the same volume budget. |
@@ -61,6 +62,7 @@ Both request one final objective evaluation.
 | residual | Relative equilibrium residual at the last evaluated state. |
 | final_stage, projection_beta, penal | Whether the last stage was reached, actual beta (zero for off) and actual power. |
 | solid_elements, free_material_volume | Reserved cell count and remaining material used in free cells. |
+| initial_guess | None after an even start or when `fixed_design` is true. Otherwise a record of the array and state zero, described below. |
 
 Set `save_history=True` to add `density_history`, `iteration_history`,
 `beta_history`, `penal_history`, `volume_history`, `change_history`, `stable_steps_history`
@@ -70,6 +72,27 @@ and the final state are included, as are all stage transitions. Save less freque
 raise `ValueError`. For a failed solve catch `OptimizationError`. The
 `iterations` field in `error.history` identifies the failed state. Only
 successful earlier snapshots are available, and only with `save_history=True`.
+
+The `initial_guess` record holds the `sha256` of the array as passed and
+its `input_volume_fraction` over available cells. `obstacle_intrusions`
+and `missing_solid_cells` count the cells that were cleared and filled,
+as in `topo.evaluate`. `volume_fraction` belongs to state zero. `scale`
+is the factor on the design variables that keeps state zero within the
+volume limit, or 1 if none was needed.
+
+To start from a projected array result, do not pass `rho` itself. Recover
+the density before the projection with the beta of the returned state.
+
+```python
+import pytopo3d as topo
+from pytopo3d.core.physical import unproject
+
+rho, info = topo.top3d(12, 4, 6, 0.4, 3.0, 1.5, 0.5, projection=True, return_info=True)
+start = unproject(rho, info["projection_beta"])
+lighter, info = topo.top3d(12, 4, 6, 0.3, 3.0, 1.5, 0.5, projection=True,
+                           beta_continuation=False, initial_guess=start, return_info=True)
+print(info["initial_guess"])
+```
 
 ## Load and support material
 

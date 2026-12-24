@@ -6,26 +6,8 @@ import numpy as np
 
 from pytopo3d.core.optimizer import _boundary, _evaluator, _resolve_backend
 from pytopo3d.core.connectivity import _connectivity, _interfaces
+from pytopo3d.core.physical import _physical_density
 from pytopo3d.utils.stl_sampling import sample_stl
-
-
-def _physical_density(density, *, shape=None):
-    """Accept roundoff in saved fields without modifying the source array."""
-    rho = np.asarray(density)
-    if (
-        rho.ndim != 3
-        or not rho.size
-        or (shape is not None and rho.shape != shape)
-        or rho.dtype.kind not in "biuf"
-        or not np.isfinite(rho).all()
-    ):
-        raise ValueError("Expected a finite 3-D physical density matching the domain")
-    low, high = rho.min(), rho.max()
-    if low < -1e-12 or high > 1 + 1e-12:
-        raise ValueError("Physical density must be in [0,1]")
-    if low < 0 or high > 1:
-        return np.clip(rho, 0.0, 1.0)
-    return rho
 
 
 def _solve(ev, rho, penal):

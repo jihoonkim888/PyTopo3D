@@ -29,6 +29,13 @@
   objective and both derivatives agreed at identical states. Both controls
   passed under the [three-update rule](verification/stopping.md). Do not assume
   the same final topology across solvers, versions or update rules.
+- **Starting design.** `initial_guess` sets a layout to start near. It
+  cannot resume a stopped run, because the design variables, stages and
+  stopping count begin again. A different start can end at a different
+  design. After a load moved by two cells, starting from the earlier
+  result ended 2.6% above the even start. Reusing a result at a lower
+  volume limit ended [10.6% below to 9.2% above](verification/initial-guess.md#a-lower-volume-limit)
+  it. Compare with an even start before drawing conclusions.
 - **Geometry.** Density thresholds and smoothing can change topology.
   STL has no unit metadata. The research API retains the origin and pitch
   in its problem file. Earlier array exports use grid coordinates. TPMS
