@@ -1,9 +1,27 @@
 name: CI
 
+# Runs for pull requests, and for main after a merge. Changes to text and pictures
+# alone are skipped because no test reads them. Notebooks count as code, since
+# test_examples.py checks them. Start a run for any other branch from the Actions tab.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "assets/**"
+      - "llms.txt"
+      - "CITATION.cff"
+      - ".zenodo.json"
   pull_request:
+    paths-ignore:          # keep equal to the list above
+      - "**.md"
+      - "docs/**"
+      - "assets/**"
+      - "llms.txt"
+      - "CITATION.cff"
+      - ".zenodo.json"
+  workflow_dispatch:
 
 jobs:
   cpu-tests:
