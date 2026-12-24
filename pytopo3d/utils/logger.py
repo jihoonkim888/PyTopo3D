@@ -14,8 +14,9 @@ from typing import Any, Dict, Optional, Union
 def _prints(handler, record):
     """Whether a handler is sure to print the message of a record to the console."""
     stream, form = getattr(handler, "stream", None), handler.formatter
-    known = stream is not None and stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__)
-    console = known or type(stream).__module__ == "ipykernel.iostream"  # as in Jupyter
+    # Not sys.stderr, which may be redirected. Jupyter and Colab have streams of their own.
+    terminal = stream is not None and stream in (sys.__stdout__, sys.__stderr__)
+    console = terminal or type(stream).__module__ == "ipykernel.iostream"
     whole = form is None or (type(form) is logging.Formatter and "message" in form._fmt)
     return console and whole and not handler.filters and record.levelno >= handler.level
 
