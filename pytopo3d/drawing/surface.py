@@ -12,10 +12,10 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
-from scipy.ndimage import label, map_coordinates
-from skimage.measure import approximate_polygon, find_contours, marching_cubes
+from scipy.ndimage import label, map_coordinates, maximum_filter
+from skimage.measure import marching_cubes
 
-from .outline import coarser, others, unit
+from .outline import SIDES, bends, coarser, unit
 
 # How much light a surface returns, and the grey drawn for it on white and on dark paper.
 # The brightest grey stays darker than white paper, so a flat face is never taken for a hole.
@@ -86,10 +86,12 @@ def _placed(index, places):
     return np.stack([np.interp(i, np.arange(len(p)), p) for i, p in zip(index.T, places)], 1)
 
 
-def surface(field, level, places, covered=None):
-    """Where the sampled density passes the level, as (vertices, normals, faces, seams).
+def surface(field, level, places, covered=None, held=None):
+    """Where the sampled density passes the level, as (vertices, normals, faces, edges).
 
-    covered cells lie inside a block. The surface ends there and the seams are its borders.
+    covered cells lie inside a block and the surface ends there. edges are curves with a
+    direction. Those with the direction of a face of the box run around the triangles on it and
+    end at held cells, which are drawn as blocks in front. Those with none run around blocks.
     """
     count = np.array(field.shape) - 1
     vertices, faces, *_ = marching_cubes(np.pad(field, 1), level, allow_degenerate=False)
@@ -101,14 +103,21 @@ def surface(field, level, places, covered=None):
     _, first, same = np.unique(key, return_index=True, return_inverse=True)
     at, faces = at[first], same[faces]
     faces = faces[(faces != np.roll(faces, 1, 1)).all(1)]
-    points, seams = _placed(at, places), []
+    points, edges = _placed(at, places), []
     p = points[faces]
     if (np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]) * p.mean(1)).sum() < 0:
         faces = faces[:, ::-1]
+    for axis, end in SIDES:
+        flat = (at[:, axis] == end * count[axis])[faces].all(1)
+        for path in _borders(faces[flat]):
+            curve = points[path]
+            curve = curve[bends(curve, 0.006)]
+            normal = np.eye(3)[axis] * (2 * end - 1)
+            edges += [(part, normal) for part in ([curve] if held is None else _outside(held, curve))]
     if covered is not None:
         cell = points[faces].mean(1).astype(int)
         faces = faces[~covered[tuple(np.minimum(cell, np.array(covered.shape) - 1).T)]]
-        seams = [points[path] for path in _borders(faces)]
+        edges += [(points[path], np.zeros(3)) for path in _borders(faces)]
     # Out of the shape along the slope of the density. On a cut, out of the box.
     normals = unit(-_slope(field, places, at))[faces]
     for axis in range(3):
@@ -119,7 +128,7 @@ def surface(field, level, places, covered=None):
     turn = np.round(normals * 24).astype(np.int64) + 24
     key = ((faces.ravel() * 49 + turn[:, 0]) * 49 + turn[:, 1]) * 49 + turn[:, 2]
     _, first, corner = np.unique(key, return_index=True, return_inverse=True)
-    return points[faces.ravel()[first]], normals[first], corner.reshape(-1, 3), seams
+    return points[faces.ravel()[first]], normals[first], corner.reshape(-1, 3), edges
 
 
 def _slope(field, places, at):
@@ -140,8 +149,11 @@ def _slope(field, places, at):
 
 def _borders(faces):
     """Chains of sides that belong to one triangle only."""
+    if not len(faces):
+        return []
     sides = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
-    _, first, count = np.unique(np.sort(sides, 1), axis=0, return_index=True, return_counts=True)
+    low, high = sides.min(1), sides.max(1)
+    _, first, count = np.unique(low * (high.max() + 1) + high, return_index=True, return_counts=True)
     after = {}
     for a, b in sides[first[count == 1]].tolist():
         after.setdefault(a, []).append(b)
@@ -193,29 +205,7 @@ def _turned(faces, middles, first):
     return np.take_along_axis(faces, turn, 1), np.take_along_axis(middles, turn, 1)
 
 
-def cut_edges(field, level, places, held=None):
-    """Curves where the faces of the box cut the shape, with the direction of each face.
-
-    They end at held cells, which are drawn as blocks in front.
-    """
-    count = np.array(field.shape) - 1
-    out = []
-    for axis in range(3):
-        o = others(axis)
-        for end in (0, 1):
-            for curve in find_contours(np.pad(np.take(field, -end, axis), 1), level):
-                flat = _placed(np.clip(curve - 1, 0, count[o]), [places[i] for i in o])
-                keep = np.r_[True, np.abs(np.diff(flat, axis=0)).sum(1) > 1e-6]
-                flat = approximate_polygon(flat[keep], 0.006)
-                points = np.empty((len(flat), 3))
-                points[:, o] = flat
-                points[:, axis] = places[axis][-end]
-                normal = np.eye(3)[axis] * (2 * end - 1)
-                out += [(part, normal) for part in ([points] if held is None else _outside(held, points, axis))]
-    return out
-
-
-def _outside(held, points, axis):
+def _outside(held, points):
     """The parts of a curve that do not run over held cells."""
     apart = np.linalg.norm(np.diff(points, axis=0), axis=1)
     l = np.r_[0, np.cumsum(apart)]
@@ -242,18 +232,33 @@ def _shine(vertices, normals, rho, size, view, level):
     rays = 64 if max(rho.shape) <= 24 else 40
     cells = coarser(rho, 64)
     n = np.array(cells.shape)
-    start = (vertices * n / size + 1.5).astype(np.float32) + normals.astype(np.float32) * 0.35
+    start = ((vertices * n / size + 1.5).astype(np.float32) + normals.astype(np.float32) * 0.35).T
     padded = np.pad(np.asarray(cells, np.float32), 2)
-    far = 0.6 * max(padded.shape)
+    far, last = 0.6 * max(padded.shape), np.array(padded.shape)[:, None] - 1
+    steep = max(4, 0.5 / max(level, 1e-9))  # empty cells hold back no light, also below a low level
+    # Nor does a place between samples that are all thin.
+    holds = maximum_filter(padded, 2, origin=-1).ravel() > level - 0.5 / steep
+    stride = np.array([padded.shape[1] * padded.shape[2], padded.shape[2], 1])
 
-    def reaches(way, steps=26):
-        """Share of the light from this direction that arrives."""
+    def reaches(way, facing, steps=26):
+        """Share of the light from this direction that arrives at the corners that face it."""
         t = 0.45 + (far - 0.45) * np.linspace(0, 1, steps) ** 1.6
-        passed = np.zeros(len(start), np.float32)
-        for a, b in zip(t, np.r_[np.diff(t), t[-1] - t[-2]]):
-            there = map_coordinates(padded, (start + (way * a).astype(np.float32)).T, order=1)
-            passed += np.clip((there - level) * 4 + 0.5, 0, 1) * min(b, 1.5)
-        return np.exp(-2.2 * passed)
+        width = np.minimum(np.r_[np.diff(t), t[-1] - t[-2]], 1.5)
+        on, way = np.flatnonzero(facing > 0), way[:, None]
+        # How long the way out of the cells is. The corners with the longest come first.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = np.where(way > 0, last - start[:, on], -start[:, on]) / way
+        out = np.where(way == 0, np.inf, out).min(0)
+        order = np.argsort(-out)
+        here, passed = start[:, on[order]], np.zeros(len(on), np.float32)
+        for a, b, inside in zip(t, width, np.searchsorted(-out[order], -t)):
+            at = here[:, :inside] + (way * a).astype(np.float32)
+            hit = np.flatnonzero(holds[stride @ at.astype(np.int32)])
+            there = map_coordinates(padded, at[:, hit], order=1)
+            passed[hit] += np.clip((there - level) * steep + 0.5, 0, 1) * b
+        light = np.zeros(start.shape[1], np.float32)
+        light[on[order]] = np.exp(-2.2 * passed)
+        return light
 
     right, up, eye = camera(*view)
     lamp = unit(-0.56 * right + 0.86 * up + 0.67 * eye)
@@ -265,19 +270,18 @@ def _shine(vertices, normals, rho, size, view, level):
     i = np.arange(rays) + 0.5
     z, around = 1 - 2 * i / rays, np.pi * (1 + 5**0.5) * i
     sky = np.stack([np.sqrt(1 - z * z) * np.cos(around), np.sqrt(1 - z * z) * np.sin(around), z], 1)
-    facing = np.clip(normals @ sky.T, 0, 1)
+    facing = np.clip(normals @ sky.T, 0, 1).astype(np.float32)
+    front = np.clip(normals @ lamp, 0, 1)
 
     def part(k):
         if k < 5:
-            return reaches(lamps[k])
+            return reaches(lamps[k], front)
         w = facing[:, k - 5]
-        lit, out = w > 0, np.zeros(len(w), np.float32)
-        out[lit] = w[lit] * (0.45 + 0.55 * (sky[k - 5, 2] + 1) / 2)
-        return out * reaches(sky[k - 5], 14)
+        return w * reaches(sky[k - 5], w, 14) * float(0.45 + 0.55 * (sky[k - 5, 2] + 1) / 2)
 
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
         parts = list(pool.map(part, range(5 + rays)))
-    key = np.clip(normals @ lamp, 0, 1) * np.mean(parts[:5], 0)
+    key = front * np.mean(parts[:5], 0)
     side = np.clip(normals @ second, 0, 1)
     ambient = np.sum(parts[5:], 0) / np.maximum(facing.sum(1), 1e-9)
     corners = np.clip(ambient / 0.72, 0, 1) ** 0.35  # deep corners stay dark
@@ -325,13 +329,12 @@ def shape(rho, view, *, level=0.5, held=(None, None), longest=256, lit=True, nam
     field, places = samples(rho, k, order, size)
     if not _passes(field, level):
         return _nothing(name)
-    vertices, normals, faces, seams = surface(field, level, places, covered)
+    vertices, normals, faces, edges = surface(field, level, places, covered, held)
     if lit:
         # Large cells need more corners for the light to change between them.
         vertices, normals, faces = split_long(vertices, normals, faces, max(size) / 60)
         normals = unit(normals)
     light = _shine(vertices, normals, opaque, size, view, level) if lit else np.full(len(vertices), 1.1)
-    edges = cut_edges(field, level, places, held) + [(path, np.zeros(3)) for path in seams]
     return Shape(vertices, normals, faces, light, edges, name)
 
 
@@ -394,8 +397,7 @@ class Run:
             field = _without_crumbs(field, level, (middle,) * 3, coarser(full.astype(float), *limits) > 1e-9)
         if not _passes(field, level):
             return _nothing(f"{shown:,}")
-        vertices, normals, faces, seams = surface(field, level, places, covered)
-        edges = cut_edges(field, level, places, held) + [(path, np.zeros(3)) for path in seams]
+        vertices, normals, faces, edges = surface(field, level, places, covered, held)
         return Shape(vertices, normals, faces, np.zeros(len(vertices)), edges, f"{shown:,}")
 
     def moments(self, count=40):

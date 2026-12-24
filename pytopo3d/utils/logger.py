@@ -10,6 +10,45 @@ import os
 import sys
 from typing import Any, Dict, Optional, Union
 
+FORMAT = "[%(asctime)s] %(levelname)-8s - %(message)s"
+
+
+def _in_cell(handler, form):
+    """Whether this is a plain handler that prints to the cell of a notebook in this format."""
+    if type(handler) is not logging.StreamHandler or type(handler.formatter) is not logging.Formatter:
+        return False
+    kernel = sys.modules.get("ipykernel.iostream")
+    return handler.formatter._fmt == form and isinstance(handler.stream, getattr(kernel, "OutStream", ()))
+
+
+def _next(handler, record):
+    """The handler that gets a record right after this one."""
+    if record.process != os.getpid():  # it came through a queue and not from a logger
+        return None
+    logger, all_of_them = logging.getLogger(record.name), []
+    while logger:
+        all_of_them += logger.handlers
+        logger = logger.parent if logger.propagate else None
+    after = all_of_them[all_of_them.index(handler) + 1 :] if handler in all_of_them else []
+    return after[0] if after else None
+
+
+def _once(handler):
+    """A filter that drops a line if the handler of logging.basicConfig() comes next and prints it
+    in the same cell of a notebook, as in Google Colab. Both print if somebody changed one of the
+    two, and outside notebooks, where stdout and stderr may go to different places."""
+
+    def passes(record):
+        other = _next(handler, record)
+        if not _in_cell(other, logging.BASIC_FORMAT) or other.filters or record.levelno < other.level:
+            return True
+        if not _in_cell(handler, FORMAT) or handler.filters != [passes]:
+            return True
+        handler.flush()  # what was printed before the line stays before it
+        return False
+
+    return passes
+
 
 def setup_logger(
     name: str = "pytopo3d",
@@ -49,7 +88,7 @@ def setup_logger(
 
     # Default format includes timestamp, level, and message
     if log_format is None:
-        log_format = "[%(asctime)s] %(levelname)-8s - %(message)s"
+        log_format = FORMAT
 
     formatter = logging.Formatter(log_format)
 
@@ -68,6 +107,7 @@ def setup_logger(
     if log_to_console:
         console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setFormatter(formatter)
+        console_handler.addFilter(_once(console_handler))
         logger.addHandler(console_handler)
 
     return logger

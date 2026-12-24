@@ -5,10 +5,15 @@ for topology optimization.
 This module enables the use of STL geometry to define the design space.
 """
 
+from __future__ import annotations
+
 import os
 
 import numpy as np
-import trimesh
+
+from .later import Later
+
+trimesh = Later("trimesh")
 
 
 def import_stl(stl_file: str) -> trimesh.Trimesh:

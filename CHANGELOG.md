@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
+- `import pytopo3d` takes less than half as long. trimesh and matplotlib
+  load when a function needs them.
 - The package now carries two small cuts of the Old Standard font under
   the SIL Open Font License, so its licence reads `MIT AND OFL-1.1`. The
   code stays under MIT and your pictures under neither.
@@ -40,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show every line of a solve once in Google Colab, and in other notebooks
+  after `logging.basicConfig()`.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`
   asked for PyPardiso on ARM and CuPy on macOS, which have no builds there.
 

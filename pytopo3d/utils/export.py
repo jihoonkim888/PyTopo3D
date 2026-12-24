@@ -1,16 +1,20 @@
+from __future__ import annotations
+
 import logging
 import time
 from numbers import Integral, Real
 from typing import Optional, Union
 
-import matplotlib.pyplot as plt
 import numpy as np
-import trimesh
 from scipy import ndimage
 from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
+from .later import Later
 from .release_notice import warn_060_once
+
+plt = Later("matplotlib.pyplot")
+trimesh = Later("trimesh")
 
 
 def _free_cells(rho, obstacle_mask, solid_mask, padding):

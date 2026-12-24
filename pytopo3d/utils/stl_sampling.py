@@ -4,7 +4,10 @@ from numbers import Real
 from pathlib import Path
 
 import numpy as np
-import trimesh
+
+from .later import Later
+
+trimesh = Later("trimesh")
 
 
 def _scan(triangles, shape, shift):

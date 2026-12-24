@@ -149,7 +149,7 @@ def pack(conditions, states, *, view, step, theme):
     )
     text = json.dumps(header, separators=(",", ":")).encode()
     data = len(text).to_bytes(4, "little") + text + b"".join(blob.bytes)
-    return base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()
+    return base64.b64encode(gzip.compress(data, 6, mtime=0)).decode()
 
 
 @lru_cache
