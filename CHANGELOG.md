@@ -67,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Take every conda package from conda-forge in `environment.yml`.
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
+- `plotly` is no longer a dependency.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib
   load when a function needs them.
 - The package now carries `THIRD_PARTY_NOTICES.txt` with the licence of
