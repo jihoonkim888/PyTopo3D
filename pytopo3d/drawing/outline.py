@@ -478,6 +478,7 @@ def linked(sides):
 
 def bends(points, slack):
     """The points of a chain that no straight piece between others passes within the slack."""
+    points = np.asarray(points, float)
     keep, parts = np.zeros(len(points), bool), [(0, len(points) - 1)]
     keep[[0, -1]] = True
     while parts:

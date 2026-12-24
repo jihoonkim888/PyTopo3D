@@ -213,6 +213,7 @@ def test_thinning_keeps_every_place_of_a_line():
     assert np.ptp(thin[outline.bends(thin, 0.006)], axis=0).tolist() == pytest.approx([0.002, 10], abs=0.003)
     bent = np.array([[0, 0, 0], [128, 0.025, 0], [256, 0, 0]], np.float32)
     assert outline.bends(bent, 0.02).tolist() == [0, 1, 2] and outline.bends(bent, 0.03).tolist() == [0, 2]
+    assert outline.bends(np.array([[0, 0], [10, 0], [20, 0]], np.int8), 0.02).tolist() == [0, 2]
 
 
 def test_cut_edges_go_around_the_triangles_on_the_box():
@@ -495,6 +496,7 @@ def test_the_level_of_the_command_line_is_kept():
     for level, density in ((0.99999, 0.99995), (0.5, 0.4), (0.00001, 0.000005)):
         assert not len(Drawing(beam(), np.full(SHAPE, density), level=level)._design.faces)
     assert len(Drawing(beam(), np.full(SHAPE, 0.00005), level=0.00001)._design.faces)
+    assert len(surface.shape(np.ones((3, 2, 2)), (-55, 28), level=0.0).faces)
 
 
 def test_dark_png(tmp_path):

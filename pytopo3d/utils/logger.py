@@ -11,6 +11,15 @@ import sys
 from typing import Any, Dict, Optional, Union
 
 
+def _prints(handler, record):
+    """Whether a handler is sure to print the message of a record to the console."""
+    stream, form = getattr(handler, "stream", None), handler.formatter
+    known = stream is not None and stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__)
+    console = known or type(stream).__module__ == "ipykernel.iostream"  # as in Jupyter
+    whole = form is None or (type(form) is logging.Formatter and "message" in form._fmt)
+    return console and whole and not handler.filters and record.levelno >= handler.level
+
+
 class _Console(logging.StreamHandler):
     """Prints the lines of a logger, except those that a logger above it prints to the console as
     well. The root logger does in Google Colab and after logging.basicConfig()."""
@@ -23,12 +32,8 @@ class _Console(logging.StreamHandler):
         logger = self.logger
         while logger.propagate and logger.parent:
             logger = logger.parent
-            for handler in logger.handlers:
-                name = getattr(getattr(handler, "stream", None), "name", None)
-                console = name in ("<stdout>", "<stderr>", "stdout", "stderr")  # the last two in Jupyter
-                # With a filter it may leave the line out. Then it is better to have it twice.
-                if console and record.levelno >= handler.level and not handler.filters:
-                    return
+            if any(_prints(handler, record) for handler in logger.handlers):
+                return
         super().emit(record)
 
 

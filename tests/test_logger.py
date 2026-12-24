@@ -33,11 +33,13 @@ def console(code, folder):
         ("", "logging.basicConfig()"),
         ("logging.basicConfig(filename='other.log')", ""),
         ("logging.basicConfig(stream=io.StringIO())", ""),
+        ("logging.basicConfig(stream=open('stdout', 'w'))", ""),
+        ("logging.basicConfig(format='%(levelname)s')", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].setLevel('ERROR')", ""),
         ("logging.basicConfig(); logging.getLogger().handlers[0].addFilter(logging.Filter('other'))", ""),
         ("logging.basicConfig()", "logging.getLogger('pytopo3d').propagate = False"),
     ],
-    ids=["alone", "root", "root later", "file", "memory", "errors", "filter", "no propagation"],
+    ids=["alone", "root", "later", "file", "memory", "named file", "no text", "errors", "filter", "cut off"],
 )
 def test_every_line_appears_once(before, after, tmp_path):
     shown = console(SOLVE.format(before=before, after=after), tmp_path)

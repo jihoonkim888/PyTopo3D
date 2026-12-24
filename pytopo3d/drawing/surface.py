@@ -235,7 +235,7 @@ def _shine(vertices, normals, rho, size, view, level):
     start = ((vertices * n / size + 1.5).astype(np.float32) + normals.astype(np.float32) * 0.35).T
     padded = np.pad(np.asarray(cells, np.float32), 2)
     far, last = 0.6 * max(padded.shape), np.array(padded.shape)[:, None] - 1
-    steep = max(4, 0.5 / level)  # empty cells hold back no light, also below a low level
+    steep = max(4, 0.5 / max(level, 1e-9))  # empty cells hold back no light, also below a low level
     # Nor does a place between samples that are all thin.
     holds = maximum_filter(padded, 2, origin=-1).ravel() > level - 0.5 / steep
     stride = np.array([padded.shape[1] * padded.shape[2], padded.shape[2], 1])
