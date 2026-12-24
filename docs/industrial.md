@@ -1,4 +1,4 @@
-# Replay the mount and gripper studies
+# Keep room for screws, tools and moving parts
 
 The [README](../README.md) shows two single-load design studies. The
 [example files](../examples/industrial/) contain the resolved grids, masks,

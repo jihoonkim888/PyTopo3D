@@ -5,6 +5,10 @@ A single load vector may include many simultaneous forces. All share
 one displacement solve per state. Read the [equations](verification/scope.md)
 and [limitations](limitations.md) before designing a comparison.
 
+Step-by-step guides: [make a STEP or STL part lighter](lighten-a-part.md),
+[design a flat bracket](flat-bracket.md) and
+[create training data](training-data.md).
+
 | Goal | Supported approach | Working example |
 |---|---|---|
 | Optimize a 3D cantilever | SIMP, density filter and optimality criteria | [Small CPU solve](../examples/01_cantilever.py) |

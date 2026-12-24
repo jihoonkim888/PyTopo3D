@@ -18,6 +18,9 @@ With a repository checkout, optimize and top3d also accept initial_guess, a [y, 
 - [Evidence and scope](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/research-results.md)
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
+- [Make a STEP or STL part lighter or stiffer and keep its mounting holes](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/lighten-a-part.md)
+- [Design a flat bracket for 3D printing without supports](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/flat-bracket.md)
+- [Create 3D training data for machine learning](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/training-data.md)
 - [Draw a problem and its design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/drawing.md)
 - [Python API and STL workflow](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Supported problems](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/capabilities.md)

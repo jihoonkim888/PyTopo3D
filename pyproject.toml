@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pytopo3d"
 version = "0.6.1"
-description = "3D SIMP Topology Optimization Framework for Python"
+description = "Make 3D parts lighter and stiffer with topology optimization in Python"
 readme = "README.md"
 authors = [
     {name = "Jihoon Kim", email = "jihoon.kim@kaist.ac.kr"},
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
 ]
-keywords = ["topology optimization", "SIMP", "structural optimization", "3D", "finite element"]
+keywords = ["topology optimization", "SIMP", "structural optimization", "3D", "finite element", "generative design", "3D printing", "lightweight design", "CAD", "STEP", "STL"]
 dependencies = [
     "numpy",
     "pandas",
@@ -65,6 +65,16 @@ gpu = [
 # of issue #6, which previously shipped a package containing no modules.
 [tool.setuptools.packages.find]
 include = ["pytopo3d*"]
+
+# Coding agents list the installed files before they read the website. These guides
+# land in share/doc/pytopo3d, so `pip show -f pytopo3d` shows them first.
+[tool.setuptools.data-files]
+"share/doc/pytopo3d" = [
+    "docs/lighten-a-part.md",
+    "docs/flat-bracket.md",
+    "docs/training-data.md",
+    "docs/limitations.md",
+]
 
 [tool.setuptools.package-data]
 pytopo3d = ["data/*.npz", "data/cases.json", "drawing/view.js", "drawing/fonts/*"]

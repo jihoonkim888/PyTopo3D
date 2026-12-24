@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conditions before a solve. See [drawing](docs/drawing.md).
 - The CLI also saves `optimized_design.html`, a page that turns the
   design without a network.
+- Follow a guide to [make a part lighter](docs/lighten-a-part.md),
+  [design a flat bracket](docs/flat-bracket.md) or
+  [create training data](docs/training-data.md). The package installs
+  these guides under `share/doc/pytopo3d`.
 
 ### Changed
 

@@ -1,0 +1,161 @@
+# Make a STEP or STL part lighter
+
+Tell PyTopo3D where the part is held, where it is loaded and how much
+material to keep. It takes material away where it does the least work. You
+then put the mounting faces and holes back at their drawn size.
+
+This guide halves the weight of a machine bracket. The plate has four 6.6 mm
+holes for M6 bolts, and 50 kg hangs from the pin at the far end.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/guide-lighten-dark.png">
+  <img src="../assets/guide-lighten.png" width="838" alt="The optimized bracket in shaded grey. The plate is held at the back and keeps its four bolt holes. The arm has shrunk to two flanges and a web that meet at the loaded pin.">
+</picture>
+
+```sh
+python -m pip install "pytopo3d[cad]" manifold3d
+```
+
+## Start with the part
+
+Use your own STEP file, or make this one with CadQuery. All lengths are in mm.
+
+```python
+import cadquery as cq
+
+plate = cq.Workplane("YZ").rect(80, 80).extrude(12)
+eye = cq.Workplane("XZ", origin=(0, 22, 0)).center(120, 12).circle(10).extrude(44)
+arm = (
+    cq.Workplane("XZ", origin=(0, 22, 0))
+    .polyline([(12, -35), (12, 25), (132, 25), (132, -1)]).close().extrude(44)
+)
+bolts = cq.Workplane("YZ").rect(60, 60, forConstruction=True).vertices().circle(3.3).extrude(12)
+pin = cq.Workplane("XZ", origin=(0, 22, 0)).center(120, 12).circle(6).extrude(44)
+cq.exporters.export(plate.union(arm).cut(bolts).cut(pin), "bracket.step")
+```
+
+## Say what is held, loaded and kept
+
+```python
+import pytopo3d as topo
+
+part = topo.load_step("bracket.step", pitch=4)
+problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
+problem.fix(part.faces("xmin"))                                        # sits on the machine
+problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))  # 50 kg in N
+problem.preserve(part.mask(plate))
+problem.preserve(part.mask(eye))
+```
+
+- `pitch` is the size of one cell. Start coarse. A finer grid shows thinner
+  members and takes much longer.
+- `volume_fraction` counts the kept regions too.
+- `Material` takes the stiffness in N/mm² and the Poisson ratio. These are
+  for aluminum. The shape hardly depends on the stiffness, the sag does.
+
+## Find the shape
+
+```python
+settings = topo.OptimizationSettings(rmin=1.5, projection=True, continuation_interval=20)
+result = topo.optimize(problem, settings)
+print(result.info["stop_reason"], topo.evaluate(problem, result)["flags"])
+```
+
+Go on if it prints `converged []`. A flag names a check that failed, such as
+a lost load path. See [output checks](verification/output-quality.md).
+
+## Put the mounts back
+
+The raw surface follows the grid, so a 6.6 mm hole on a 4 mm grid comes out
+wrong. Take the plate and the eye from the original instead.
+
+```python
+import trimesh
+
+def as_mesh(solid):
+    cq.exporters.export(solid, "solid.stl", tolerance=0.02)
+    return trimesh.load("solid.stl")
+
+original = cq.importers.importStep("bracket.step")
+mounts = original.intersect(plate.union(eye))
+rough = result.export_stl("rough.stl", preserve_boundaries=True)
+inside = trimesh.boolean.intersection([rough, as_mesh(original)], engine="manifold")
+light = trimesh.boolean.union([inside, as_mesh(mounts)], engine="manifold")
+light.export("bracket-light.stl")
+```
+
+The first step removes everything outside the original part, holes included.
+The second adds the exact plate and eye.
+
+## Compare before and after
+
+```python
+before = topo.evaluate(problem, part.inside.astype(float))["physical"]["compliance"]
+print("volume", as_mesh(original).volume, light.volume)     # mm³
+print("sag", before / 490, result.info["compliance"] / 490)  # mm under the load
+```
+
+| | Original | Lighter |
+|---|---:|---:|
+| Volume | 297 cm³ | 152 cm³ |
+| Sag under 50 kg | 0.008 mm | 0.018 mm |
+
+For one load, compliance divided by the force is the sag under that load. Both
+values come from the 4 mm grid. Check the final file in a separate analysis
+before you rely on it.
+
+## Start from an STL file
+
+An STL file has no faces to pick, so select cells by their position. This
+keeps the material around two screw holes and holds it there.
+
+```python
+import numpy as np
+
+def around(grid, holes, radius):
+    """Cells within radius of holes that run along y, given as (x, z) in mm."""
+    iy, ix, iz = np.indices(grid.shape)
+    x = grid.origin[0] + (ix + 0.5) * grid.pitch
+    z = grid.origin[2] + (iz + 0.5) * grid.pitch
+    near = [np.hypot(x - a, z - b) < radius for a, b in holes]
+    return grid.inside & np.any(near, axis=0)
+```
+
+```text
+part = topo.load_stl("mount.stl", pitch=2.4)
+screws = around(part, [(-43, 15), (43, 15)], radius=8)
+problem = topo.Problem(part, volume_fraction=0.3)
+problem.preserve(screws)
+problem.fix(part.faces("ymin", where=screws))
+```
+
+STL has no units, so check the size first. If `load_stl` stops with
+`STL crosses cell centres`, change the pitch a little, say from 2.5 to 2.4.
+
+## Stiffer with the same material
+
+Give the optimizer more room than the part fills now, and ask for the same
+volume. Here a 12 mm thick lamp arm may grow to 40 mm.
+
+```python
+def arm_problem(height, fraction):
+    box = topo.Box(220, 24, height, pitch=4)
+    problem = topo.Problem(box, volume_fraction=fraction, material=topo.Material(2400, 0.35))
+    problem.fix(box.faces("xmin"))
+    problem.force(box.faces("xmax"), total=(0, 0, -5.9))  # a 600 g lamp
+    return problem
+
+flat, tall = arm_problem(12, 1.0), arm_problem(40, 12 / 40)
+stiffer = topo.optimize(tall, settings)
+now = topo.evaluate(flat, np.ones(flat.domain.shape))["physical"]["compliance"]
+print("sag", now / 5.9, stiffer.info["compliance"] / 5.9)  # mm
+```
+
+The sag drops from 2.3 mm to 0.14 mm with the same amount of plastic. Most of
+the gain comes from the extra height.
+
+## What this does not tell you
+
+PyTopo3D finds a stiff shape for one set of loads. It does not check
+strength, fatigue or buckling, and a part that meets several loads in turn
+needs a run for each. Read the [limits](limitations.md).

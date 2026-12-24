@@ -1,0 +1,75 @@
+"""Run the code of the guides as printed, so that it keeps working."""
+
+import dataclasses
+from pathlib import Path
+import re
+
+import numpy as np
+import pytest
+
+import pytopo3d as topo
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+
+
+@pytest.fixture
+def follow(tmp_path, monkeypatch):
+    """Execute the Python blocks of a guide in order. A small update budget keeps it quick."""
+    solve = topo.optimize
+
+    def run(name, updates, **numbers):
+        def short(problem, settings):
+            return solve(problem, dataclasses.replace(settings, maxloop=updates))
+
+        monkeypatch.setattr(topo, "optimize", short)
+        monkeypatch.chdir(tmp_path)
+        text = (DOCS / name).read_text(encoding="utf-8")
+        for key, value in numbers.items():
+            text, found = re.subn(rf"^{key} = \d+$", f"{key} = {value}", text, flags=re.M)
+            assert found == 1
+        blocks = re.findall(r"```python\n(.*?)```", text, flags=re.S)
+        assert blocks
+        names = {}
+        for block in blocks:
+            exec(block, names)
+        return names
+
+    return run
+
+
+def test_training_data(follow, tmp_path):
+    names = follow("training-data.md", updates=5, count=2)
+    assert len(list((tmp_path / "data").glob("*.npz"))) == 2
+    sample = names["sample"]
+    assert sample["density"].shape == (12, 24, 12)
+    assert sample["forces"].shape == sample["fixed"].shape == (13, 25, 13, 3)
+    np.testing.assert_allclose(sample["forces"].sum(axis=(0, 1, 2)), [0, 0, -1], atol=1e-6)
+    np.testing.assert_allclose(
+        names["again"]["physical"]["compliance"], sample["compliance"], rtol=1e-4
+    )
+
+
+def test_flat_bracket(follow):
+    pytest.importorskip("manifold3d")
+    bracket = follow("flat-bracket.md", updates=30)["bracket"]
+    assert bracket.is_volume
+    np.testing.assert_allclose(bracket.extents, [175, 30, 150], atol=0.1)
+    # Open at both screws, with material around them.
+    points = [[3, 15, 20], [3, 15, 130], [3, 15, 24], [3, 15, 134]]
+    np.testing.assert_array_equal(bracket.contains(points), [False, False, True, True])
+
+
+def test_lighten_a_part(follow):
+    pytest.importorskip("cadquery")
+    pytest.importorskip("manifold3d")
+    names = follow("lighten-a-part.md", updates=12)
+    light, original = names["light"], names["as_mesh"](names["original"])
+    assert light.is_volume and light.volume < 0.75 * original.volume
+    # The four bolt holes keep their 3.3 mm radius on a 4 mm grid.
+    holes = [[6, y, z] for y in (-30, 30) for z in (-30, 30)]
+    for shift, solid in ((0.0, False), (3.2, False), (3.4, True)):
+        inside = light.contains([[x, y + shift, z] for x, y, z in holes])
+        np.testing.assert_array_equal(inside, [solid] * 4)
+    grid = topo.Box(20, 5, 20, pitch=2.5, origin=(-10, 0, 0))
+    near = names["around"](grid, [(-5, 5), (5, 5)], radius=3)
+    assert near.shape == grid.shape and near.sum() == 2 * 4 * 2

@@ -7,7 +7,7 @@
 </picture>
 </h1>
 
-**3D topology optimization in Python** for research and teaching. Start with a box, an STL mesh or a STEP solid. Set loads, supports and regions to keep empty. PyTopo3D uses SIMP to minimize compliance within a material budget. Solve on a CPU or NVIDIA GPU and export a NumPy array or STL mesh.
+**3D topology optimization in Python** for research and teaching. Tell PyTopo3D where a part is held and where it is loaded, and it finds a light, stiff shape. Start with a box, an STL mesh or a STEP file. PyTopo3D uses SIMP to minimize compliance within a material budget. Solve on a CPU or an NVIDIA GPU and export an STL mesh for 3D printing or a NumPy array.
 
 [Run in Colab](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/01_hello_topology.ipynb) | [Python API](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/python-api.md) | [Examples](#examples-and-notebooks) | [GPU performance](#gpu-performance) | [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) | [Paper](https://arxiv.org/abs/2504.05604)
 
@@ -25,6 +25,21 @@
 </p>
 
 [Nine designs and their convergence checks](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/gallery.md#nine-designs-at-convergence) | [Reproduce the original 0.5.0 cases](https://github.com/jihoonkim888/PyTopo3D/blob/v0.5.0/docs/verification/output-quality.md#automatic-load-preservation)
+
+## What you can do
+
+| I want to | Guide |
+| --- | --- |
+| Make a STEP or STL part lighter | [Lighten a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md) |
+| Make a part stiffer without adding material | [Stiffen a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md#stiffer-with-the-same-material) |
+| Design a flat bracket that prints without supports | [Flat brackets](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/flat-bracket.md) |
+| Keep room for screws, cables and tools | [Reserve space](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/industrial.md) |
+| Show how a shape forms, as a GIF | [Draw a design](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/drawing.md) |
+| Create 3D training data for a neural network | [Build a data set](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/training-data.md) |
+| Check a design from another tool under the same loads | [Compare designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/research.md#compare-another-method) |
+| Solve grids with millions of cells on an NVIDIA GPU | [Large grids](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md) |
+
+PyTopo3D finds a stiff shape for one set of loads. It does not check strength, and several load cases need separate runs. Read the [limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md) first.
 
 ## Quick start
 
