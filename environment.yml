@@ -19,6 +19,7 @@ dependencies:
   - pip
   - pip:
     - trimesh
-    - pypardiso
     - psutil
-    - cupy-cuda12x
+    # Intel MKL has no ARM wheels, and CuPy has no macOS wheels.
+    - pypardiso; platform_machine == 'x86_64' or platform_machine == 'AMD64'
+    - cupy-cuda12x; sys_platform != 'darwin'

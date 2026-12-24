@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Create the conda environment on Macs and ARM Linux. `environment.yml`
+  asked for PyPardiso on ARM and CuPy on macOS, which have no builds there.
+
 ## [0.6.1] - 2026-12-24
 
 ### Fixed

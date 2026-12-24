@@ -55,3 +55,26 @@ def test_pardiso_is_required_only_on_x86(machine, required):
     env = {"platform_machine": machine}
     names = {dep.name for dep in deps if dep.marker is None or dep.marker.evaluate(env)}
     assert ("pypardiso" in names) is required
+
+
+@pytest.mark.parametrize(
+    "platform, machine, skipped",
+    [
+        ("linux", "x86_64", set()),
+        ("win32", "AMD64", set()),
+        ("linux", "aarch64", {"pypardiso"}),
+        ("darwin", "x86_64", {"cupy-cuda12x"}),
+        ("darwin", "arm64", {"pypardiso", "cupy-cuda12x"}),
+    ],
+)
+def test_conda_setup_skips_packages_without_a_build(platform, machine, skipped):
+    """One package without a build for the machine stops the whole conda setup: MKL
+    has none for ARM and CuPy has none for macOS."""
+    from packaging.requirements import Requirement
+
+    pip_section = (ROOT / "environment.yml").read_text().split("- pip:\n")[1]
+    lines = [line.strip() for line in pip_section.splitlines()]
+    deps = [Requirement(line[2:]) for line in lines if line.startswith("- ")]
+    env = {"sys_platform": platform, "platform_machine": machine}
+    wanted = {dep.name for dep in deps if dep.marker is None or dep.marker.evaluate(env)}
+    assert {"pypardiso", "cupy-cuda12x"} - wanted == skipped
