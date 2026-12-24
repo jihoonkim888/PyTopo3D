@@ -6,6 +6,7 @@ import re
 
 import numpy as np
 import pytest
+import trimesh
 
 import pytopo3d as topo
 
@@ -62,6 +63,9 @@ def test_flat_bracket(follow):
     np.testing.assert_allclose(bracket.extents, [175, 30, 150], atol=0.1)
     for height in (20, 130):
         assert hole_radius(bracket, (15, height), depth=7) == pytest.approx(2.6, abs=0.02)
+        # A driver reaches the screw from the front.
+        way = trimesh.creation.cylinder(5.8, segment=[[7.6, 15, height], [200, 15, height]])
+        assert trimesh.boolean.intersection([bracket, way], engine="manifold").is_empty
 
 
 def test_lighten_a_part(follow):

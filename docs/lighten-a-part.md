@@ -7,10 +7,17 @@ then put the mounting faces and holes back at their drawn size.
 This guide halves the weight of a machine bracket. The plate has four 6.6 mm
 holes for M6 bolts, and 50 kg hangs from the pin at the far end.
 
+<p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/guide-lighten-dark.png">
-  <img src="../assets/guide-lighten.png" width="838" alt="The optimized bracket in shaded grey. The plate is held at the back and keeps its four bolt holes. The arm has shrunk to two flanges and a web that meet at the loaded pin.">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="../assets/guide-lighten-dark.png">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../assets/guide-lighten-mobile-dark.png">
+  <source media="(max-width: 600px)" srcset="../assets/guide-lighten-mobile.png">
+  <img src="../assets/guide-lighten.png" width="100%" alt="Left, what is given, in lines: a plate with four bolt holes that is held at the back, the seat of the loaded pin and the outline of the space between them. Right, what the solver found, in shaded grey: an arm of two flanges and a thin web that joins the plate to the pin seat.">
 </picture>
+</p>
+
+The picture comes from a 2 mm grid. The code below uses 4 mm to finish
+sooner, so its arm comes out rougher.
 
 ```sh
 python -m pip install "pytopo3d[cad]" manifold3d

@@ -8,10 +8,17 @@ cells is also much faster to solve than a full block.
 This guide designs a bracket for a 20 cm deep shelf. It carries 10 kg and
 hangs on two screws.
 
+<p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/guide-flat-bracket-dark.png">
-  <img src="../assets/guide-flat-bracket.png" width="838" alt="The shelf bracket at its full width. Arrows push down along the top strip. One diagonal carries them to the lower screw, and two short webs brace the strip.">
+  <source media="(min-width: 600.02px) and (prefers-color-scheme: dark)" srcset="../assets/guide-flat-bracket-dark.png">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../assets/guide-flat-bracket-mobile-dark.png">
+  <source media="(max-width: 600px)" srcset="../assets/guide-flat-bracket-mobile.png">
+  <img src="../assets/guide-flat-bracket.png" width="100%" alt="Left, what is given, in lines: a strip loaded from above, two pads held by the wall, and a dashed passage from each screw to the front. Right, what the solver found, in shaded grey: one diagonal that carries the strip down to the lower pad, with short webs near the top. The passages run through it as round holes.">
 </picture>
+</p>
+
+The picture comes from a 1.25 mm grid. The code below uses 2.5 mm to finish
+sooner. It finds the same members with rougher edges.
 
 ```sh
 python -m pip install pytopo3d manifold3d
@@ -63,22 +70,28 @@ mesh.apply_scale([pitch / 4, width, pitch / 4])
 
 ## Drill the holes and save
 
+The members stand in front of both screws. Drill 12 mm wide from the front down
+to each pad, so that the screw head and a driver fit through. In this bracket
+that adds about 7% to the sag.
+
 ```python
 import trimesh
 
-along_x = trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0])
+def rod(radius, start, height):
+    """A rod along x, from start to the front of the bracket."""
+    ends = [[start, width / 2, height], [180, width / 2, height]]
+    return trimesh.creation.cylinder(radius, segment=ends)
 
-def drill(height):
-    hole = trimesh.creation.cylinder(radius=2.6, height=40, transform=along_x)
-    hole.apply_translation([0, width / 2, height])
-    return hole
-
-bracket = trimesh.boolean.difference([mesh, drill(20), drill(130)], engine="manifold")
+cuts = []
+for height in (20, 130):
+    cuts.append(rod(2.6, -1, height))  # a 5 mm screw
+    cuts.append(rod(6, 7.5, height))   # its head and the driver
+bracket = trimesh.boolean.difference([mesh, *cuts], engine="manifold")
 bracket.export("shelf-bracket.stl")
 print(bracket.is_watertight, bracket.extents, bracket.volume / 1000)  # mm, cm³
 ```
 
-Print it lying on its side, as thick walls as you can afford.
+Print it lying on its side, with walls as thick as you can afford.
 
 ## Before you hang it
 
