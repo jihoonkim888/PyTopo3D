@@ -71,8 +71,8 @@ at both ends. Forward filtering and this adjoint generally differ at edges.
 
 ## Conditional support
 
-SciPy is the CPU reference. Check PyPardiso and CUDA/CuPy separately with
-the same cases. Verify optional GIF, STL and TPMS outputs as representations
+SciPy is the CPU reference. Check PyPardiso, the matrix-free CPU solver and
+CUDA/CuPy separately with the same cases. Verify optional GIF, STL and TPMS outputs as representations
 of data. TPMS uses a threshold and shell with illustrative infill.
 It does not reproduce the optimized volume or stiffness. Use load units
 that keep all element energies and compliance representable in float64.

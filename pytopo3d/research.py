@@ -18,8 +18,9 @@ from .utils.export import voxel_to_stl
 class OptimizationSettings:
     """Set rmin=R/domain.pitch for world radius R. CPU is the default.
 
-    With use_gpu=True, None selects matrix-free and False selects assembled
-    CUDA. When switching devices, set matrix_free=None in dataclasses.replace.
+    matrix_free=None picks the faster solver for the grid on the CPU and the
+    matrix-free solver on CUDA. False assembles the stiffness matrix and True
+    never does. When switching devices, set matrix_free=None in dataclasses.replace.
     """
 
     rmin: float = 1.5
@@ -38,7 +39,7 @@ class OptimizationSettings:
     matrix_free: bool | None = None
 
     def to_dict(self):
-        """Pin the CUDA solver for replay. CPU runs need no CUDA selection."""
+        """Pin the CUDA solver for replay. An automatic choice on the CPU stays open."""
         record = asdict(self)
         for key in ("use_gpu", "matrix_free"):
             if isinstance(record[key], np.bool_):
@@ -57,10 +58,6 @@ class OptimizationSettings:
         # Saved GPU runs predating the selector used assembled CuPy.
         if record.get("use_gpu"):
             record.setdefault("matrix_free", False)
-        elif record.get("matrix_free") is False:
-            # Older CPU records included a false default even though no CUDA
-            # solver had been selected. Keep automatic mode on device changes.
-            record["matrix_free"] = None
         return cls(**record)
 
 

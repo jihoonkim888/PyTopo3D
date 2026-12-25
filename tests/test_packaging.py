@@ -40,21 +40,22 @@ def test_gpu_extra_declared():
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib requires Python 3.11+")
 @pytest.mark.parametrize(
-    "machine, required",
+    "machine, offered",
     [("x86_64", True), ("AMD64", True), ("arm64", False), ("aarch64", False)],
 )
-def test_pardiso_is_required_only_on_x86(machine, required):
-    """MKL has no ARM wheels, so requiring pypardiso there breaks `pip install` on Apple
-    silicon. Losing it on x86-64 would silently leave users with the slower solver."""
+def test_pardiso_is_an_extra_that_installs_everywhere(machine, offered):
+    """MKL is large and has no ARM wheels. Requiring it broke `pip install` on Apple
+    silicon, and the [pardiso] extra must not break it there either."""
     import tomllib
 
     from packaging.requirements import Requirement
 
-    data = tomllib.loads(PYPROJECT.read_text())
-    deps = [Requirement(dep) for dep in data["project"]["dependencies"]]
-    env = {"platform_machine": machine}
-    names = {dep.name for dep in deps if dep.marker is None or dep.marker.evaluate(env)}
-    assert ("pypardiso" in names) is required
+    project = tomllib.loads(PYPROJECT.read_text())["project"]
+    required = {Requirement(dep).name for dep in project["dependencies"]}
+    assert not required & {"pypardiso", "mkl"}
+    (extra,) = [Requirement(dep) for dep in project["optional-dependencies"]["pardiso"]]
+    assert extra.name == "pypardiso"
+    assert extra.marker.evaluate({"platform_machine": machine}) is offered
 
 
 @pytest.mark.parametrize(
@@ -62,14 +63,14 @@ def test_pardiso_is_required_only_on_x86(machine, required):
     [
         ("linux", "x86_64", set()),
         ("win32", "AMD64", set()),
-        ("linux", "aarch64", {"pypardiso"}),
+        ("linux", "aarch64", set()),
         ("darwin", "x86_64", {"cupy-cuda12x"}),
-        ("darwin", "arm64", {"pypardiso", "cupy-cuda12x"}),
+        ("darwin", "arm64", {"cupy-cuda12x"}),
     ],
 )
 def test_conda_setup_skips_packages_without_a_build(platform, machine, skipped):
-    """One package without a build for the machine stops the whole conda setup: MKL
-    has none for ARM and CuPy has none for macOS."""
+    """One package without a build for the machine stops the whole conda setup. CuPy
+    has none for macOS."""
     from packaging.requirements import Requirement
 
     pip_section = (ROOT / "environment.yml").read_text().split("- pip:\n")[1]
@@ -77,4 +78,5 @@ def test_conda_setup_skips_packages_without_a_build(platform, machine, skipped):
     deps = [Requirement(line[2:]) for line in lines if line.startswith("- ")]
     env = {"sys_platform": platform, "platform_machine": machine}
     wanted = {dep.name for dep in deps if dep.marker is None or dep.marker.evaluate(env)}
-    assert {"pypardiso", "cupy-cuda12x"} - wanted == skipped
+    assert {"cupy-cuda12x"} - wanted == skipped
+    assert "pypardiso" not in wanted

@@ -28,6 +28,6 @@ Step-by-step guides: [make a STEP or STL part lighter](lighten-a-part.md),
 | Run benchmark studies | Resolved inputs, histories, density and assessment | [Dataset](../examples/13_benchmarks.py) |
 | Apply conditions on STEP or in-memory CAD | Planar and cylindrical faces on one solid | [Bracket](cad.md) |
 | Reserve space for tools and moving parts | Excluded cells and explicit post-export probes | [Mount and gripper](industrial.md) |
-| Solve large grids or run a batch | One matrix-free solve per device | [GPU options](matrix-free.md) |
+| Solve large grids or run a batch | Matrix-free on the CPU, or one matrix-free solve per CUDA device | [Solver options](matrix-free.md) |
 
 See [sample results and geometry checks](gallery.md) for worked examples.

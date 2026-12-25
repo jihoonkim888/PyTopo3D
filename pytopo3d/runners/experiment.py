@@ -146,7 +146,8 @@ def execute_optimization(
         logger: Configured logger
         combined_obstacle_mask: Combined obstacle and design space mask
         use_gpu: Request CUDA acceleration (requires CuPy)
-        matrix_free: CUDA defaults to matrix-free. False selects assembled CG.
+        matrix_free: None picks the faster CPU solver for the grid, or matrix-free
+            CUDA. False assembles the stiffness matrix and True never does.
 
     Returns:
         Tuple containing density, optional history or solver info, and runtime in seconds

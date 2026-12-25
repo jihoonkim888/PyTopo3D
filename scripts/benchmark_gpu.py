@@ -27,7 +27,7 @@ def inputs(case):
 
 def run(case, backend, updates, output=None):
     problem, settings = inputs(case)
-    gpu = backend != "cpu"
+    gpu = not backend.startswith("cpu")
     if gpu:
         import cupy as cp
 
@@ -37,7 +37,7 @@ def run(case, backend, updates, output=None):
     config = replace(
         settings,
         use_gpu=gpu,
-        matrix_free=backend == "matrix-free",
+        matrix_free=backend.endswith("matrix-free"),
         maxloop=updates,
         tolx=0.0,
     )
@@ -89,7 +89,7 @@ def run(case, backend, updates, output=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=("box", "clearance", "mount", "gripper"))
-    parser.add_argument("backend", choices=("cpu", "assembled", "matrix-free"))
+    parser.add_argument("backend", choices=("cpu", "cpu-matrix-free", "assembled", "matrix-free"))
     parser.add_argument("--updates", type=int, default=6)
     parser.add_argument("--save", type=Path, help="Save final density to a new .npy")
     args = parser.parse_args()

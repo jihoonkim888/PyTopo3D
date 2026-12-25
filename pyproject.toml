@@ -34,14 +34,14 @@ dependencies = [
     "tqdm",
     "trimesh",
     "psutil",
-    # Intel MKL has no ARM wheels. The CPU solver falls back to SciPy there.
-    "pypardiso; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
 ]
 requires-python = ">=3.10"
 
 [project.optional-dependencies]
 cad = ["cadquery>=2.5,<3"]
 validation = ["scikit-fem>=11", "tetgen>=0.6"]
+# A faster direct solver for small grids. It needs Intel MKL, which has no ARM wheels.
+pardiso = ["pypardiso; platform_machine == 'x86_64' or platform_machine == 'AMD64'"]
 dev = [
     "jupyter",
     "jupyterlab",

@@ -8,8 +8,8 @@ from pytopo3d.core import optimizer
 
 def test_explicit_device_required(monkeypatch):
     problem, _ = topo.benchmark("mbb")
-    with pytest.raises(ValueError, match="use_gpu"):
-        topo.optimize(problem, topo.OptimizationSettings(matrix_free=True))
+    result = topo.optimize(problem, topo.OptimizationSettings(matrix_free=True, maxloop=1))
+    assert "CPU" in result.info["solver"]
     monkeypatch.setattr(optimizer, "HAS_CUPY", False)
     with pytest.raises(RuntimeError, match="CuPy"):
         topo.optimize(
@@ -39,8 +39,8 @@ def test_gpu_batch_partition():
 def test_cli_device_selection():
     from pytopo3d.cli.parser import parse_args
 
-    with pytest.raises(SystemExit):
-        parse_args(["--matrix-free"])
+    args = parse_args(["--matrix-free"])
+    assert args.matrix_free and not args.gpu
     args = parse_args(["--matrix-free", "--gpu"])
     assert args.matrix_free and args.gpu
 
@@ -57,8 +57,10 @@ def test_gpu_defaults_and_archived_settings(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(cpu.to_dict()))
     assert replace(topo.OptimizationSettings.load(path), use_gpu=True) == gpu
-    path.write_text(json.dumps({**cpu.to_dict(), "matrix_free": False}))
-    assert replace(topo.OptimizationSettings.load(path), use_gpu=True) == gpu
+    # False names the direct solver on the CPU. A replay must not drop that choice.
+    direct = replace(cpu, matrix_free=False)
+    path.write_text(json.dumps(direct.to_dict()))
+    assert topo.OptimizationSettings.load(path) == direct
     path.write_text(json.dumps(gpu.to_dict()))
     pinned = topo.OptimizationSettings.load(path)
     assert pinned.matrix_free is True
@@ -85,11 +87,10 @@ def test_requested_gpu_cannot_silently_run_on_cpu(monkeypatch, option):
 def test_cli_gpu_default_and_explicit_assembled():
     from pytopo3d.cli.parser import parse_args
 
-    assert not parse_args([]).matrix_free
+    assert parse_args([]).matrix_free is None
+    assert parse_args(["--assembled"]).matrix_free is False
     assert parse_args(["--gpu"]).matrix_free
-    assert not parse_args(["--gpu", "--assembled"]).matrix_free
-    with pytest.raises(SystemExit):
-        parse_args(["--assembled"])
+    assert parse_args(["--gpu", "--assembled"]).matrix_free is False
     with pytest.raises(SystemExit):
         parse_args(["--gpu", "--assembled", "--matrix-free"])
 
@@ -105,8 +106,6 @@ def test_no_cuda_rejected_even_when_geometry_skips_solve(monkeypatch, tmp_path):
     for design in (invalid, tmp_path / "missing.stl"):
         with pytest.raises(RuntimeError, match="CuPy"):
             topo.evaluate(problem, design, use_gpu=True)
-        with pytest.raises(ValueError, match="requires use_gpu"):
-            topo.evaluate(problem, design, matrix_free=True)
 
 
 def test_device_visibility_and_dispatch(monkeypatch):
@@ -135,6 +134,8 @@ def test_device_visibility_and_dispatch(monkeypatch):
     assert optimizer._resolve_backend(True, True)
     assert not optimizer._resolve_backend(True, False)
     assert not optimizer._resolve_backend(np.bool_(True), np.bool_(False))
+    assert optimizer._resolve_backend(False, None) is None
+    assert optimizer._resolve_backend(np.bool_(False), np.bool_(True)) is True
     config = topo.OptimizationSettings(use_gpu=np.bool_(True), matrix_free=np.bool_(False))
     assert config.to_dict()["use_gpu"] is True
     assert config.to_dict()["matrix_free"] is False

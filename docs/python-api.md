@@ -39,7 +39,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
 | use_gpu | Default False (CPU). True requires CuPy and a visible CUDA device. The returned density is a NumPy array on both paths. |
-| matrix_free | Default None selects [matrix-free H8 and multigrid](matrix-free.md) on GPU. True explicitly requests this solver and requires `use_gpu=True`. False keeps assembled CUDA when GPU is requested. |
+| matrix_free | Default None picks a direct or a [matrix-free solver](matrix-free.md) on the CPU, by the size and shape of the grid, and the matrix-free solver on GPU. True always selects matrix-free. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
 
 ## Interpret the result
 

@@ -17,17 +17,18 @@ def add_gpu_options(parser):
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument(
         "--matrix-free", action="store_true", default=None,
-        help="Select the default matrix-free CUDA solver explicitly (requires --gpu)",
+        help="Never assemble the stiffness matrix. By default the CPU picks the faster "
+        "solver for the grid and CUDA is matrix-free",
     )
     backend.add_argument(
         "--assembled", dest="matrix_free", action="store_false", default=None,
-        help="Select the previous assembled CUDA solver (requires --gpu)",
+        help="Assemble the stiffness matrix, for a direct solver on the CPU or "
+        "Jacobi CG on CUDA",
     )
 
 
 def resolve_gpu_backend(parser, args):
-    if args.matrix_free is not None and not args.gpu:
-        parser.error("--matrix-free and --assembled require --gpu")
+    """Record the CUDA default explicitly. None on the CPU leaves the choice to the grid."""
     if args.gpu and args.matrix_free is None:
         args.matrix_free = True
 

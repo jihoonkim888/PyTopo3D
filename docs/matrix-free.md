@@ -1,18 +1,62 @@
 # Solve large 3D grids on a CPU or GPU
 
-CPU remains the default. A GPU request selects matrix-free CUDA in 0.6.0. The same grid,
-loads, volume budget, SIMP parameters and stopping rule apply.
+The CPU is the default device. The same grid, loads, volume budget, SIMP
+parameters and stopping rule apply to every solver.
 
 | Request | Fine stiffness | Linear solver |
 | --- | --- | --- |
-| Default | Assembled sparse | PyPardiso when installed, otherwise SciPy |
-| `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi |
+| Default, small or slender grid | Assembled sparse | Direct, PyPardiso when installed, otherwise SciPy |
+| Default, any other grid | H8 product on the full grid | NumPy conjugate gradients with multigrid |
+| `matrix_free=True` | H8 product on the full grid | NumPy conjugate gradients with multigrid |
+| `matrix_free=False` | Assembled sparse | Direct, as above |
 | `use_gpu=True` | H8 stencil on the full grid | CuPy conjugate gradients with multigrid |
+| `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi |
 
-Install the GPU extra with `python -m pip install ".[gpu]"` on a
+`info["solver"]` names the one that ran. The CLI has `--matrix-free` and
+`--assembled` for the same choices. The matrix-free CPU solver is newer than
+the 0.6.1 package, which always uses a direct solver on the CPU.
+
+## On the CPU
+
+Nothing else needs to be installed. The solver uses NumPy and SciPy and runs
+on Linux, macOS and Windows, with or without an Intel processor.
+
+A direct solver is hard to beat on a small grid. Its cost then grows quickly
+with the smallest cross-section, so shape matters as much as size. With
+a ≤ b ≤ c nodes along the three axes, PyTopo3D estimates the work of a
+factorization as `3abc(3ab)²`. Above 1e8 it uses the matrix-free solver instead
+of SciPy, and above 1e9 instead of PyPardiso. A cube switches at 8 and at 12
+cells per side. A beam of two by two cells stays direct at any practical length.
+On x86-64, `python -m pip install "pytopo3d[pardiso]"` adds PyPardiso for the
+grids that stay direct.
+
+The product gathers the 24 corner values of every cell, multiplies them by the
+element matrix and adds the forces back. The preconditioner is a V-cycle with
+trilinear transfer, Galerkin coarse matrices and two damped Jacobi steps on each
+side. The step lengths come from bounds that hold for every density field, so
+the cycle stays symmetric and positive definite. The coarsest matrix is
+factorized. All arithmetic is in double precision. The filter is the same cone,
+applied by FFT.
+
+A displacement counts only when the residual, recomputed from the fine
+operator, is at most 1e-10 of the load. This must hold in the plain norm and in
+one that divides by the stiffness diagonal, which keeps weak regions accurate.
+One more cycle then predicts how much each sensitivity would still change. The
+iteration goes on until no change exceeds 1e-6 of the largest sensitivity.
+Solid pieces without a firm support, loose or hinged on an edge, are taken out
+of the iteration and solved exactly. If such a piece also carries load, it moves
+about a billion times farther than a solid would and rounding alone exceeds the
+target. The solver then accepts the rounding level. If it reaches neither, it
+stops with an error that suggests `matrix_free=False`.
+
+See [accuracy, timings and memory](verification/cpu-matrix-free.md) against the
+direct solvers and the recorded CUDA designs, with timings on an Apple M3.
+
+## On a GPU
+
+A GPU request selects matrix-free CUDA. Install the GPU extra with `python -m pip install ".[gpu]"` on a
 CUDA 12 host. Both GPU paths require CuPy and a visible CUDA device.
 A GPU solve raises an error if either is unavailable. Check the reported solver.
-The explicit `matrix_free=True` form also requires `use_gpu=True`.
 
 ```python
 from dataclasses import replace
@@ -33,7 +77,7 @@ reproduce the older GPU path. The explicit `--matrix-free` flag is
 still accepted. See [migration](verification/migration.md) for saved inputs.
 [Mount and gripper](industrial.md) include full-resolution inputs.
 
-## What changes inside the solve
+## What changes inside the CUDA solve
 
 The operator gathers the 27 neighbouring displacement triplets on a
 regular grid. A zero halo handles exterior nodes. Constrained components
@@ -106,6 +150,7 @@ comparisons. Use `--save new-file.npy` to keep the density for comparison.
 
 ```sh
 python scripts/benchmark_gpu.py box cpu
+python scripts/benchmark_gpu.py box cpu-matrix-free
 python scripts/benchmark_gpu.py box assembled
 python scripts/benchmark_gpu.py box matrix-free
 python scripts/benchmark_gpu.py clearance assembled

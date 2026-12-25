@@ -53,7 +53,7 @@ Key parameters: `nelx/nely/nelz` (element counts), `volfrac` (volume fraction), 
 
 > **STL design spaces override the grid.** If you load the design space from an STL (`--design-space-stl`), the resolution comes from the STL's voxelization (mesh size / pitch) and your `--nelx/--nely/--nelz` are **ignored** (a warning is logged). The adopted shape follows the internal `(nely, nelx, nelz)` order — see **Axis / array layout** below.
 
-For large grids, read [matrix-free CUDA](docs/matrix-free.md) and the
+For large grids, read [choosing a solver](docs/matrix-free.md) and the
 [industrial inputs](docs/industrial.md). Keep the single-solve GPU option
 separate from running different problems on independent devices.
 
@@ -70,6 +70,7 @@ pytest          # from the repo root
 - `test_imports.py` — package imports cleanly
 - `test_cpu_smoke.py` — a small CPU `top3d` run (regression for issue #7)
 - `test_regression.py` — tolerant golden-master comparison against `tests/data/golden_small_case.npz` (structural: fails if >2% of voxels move materially, not strict elementwise)
+- `test_matrix_free_cpu.py` — the matrix-free CPU solver against assembled matrices and hand-computed cases
 - `test_packaging.py` — package discovery finds `pytopo3d` (regression for issue #6)
 - `test_stl_orientation.py` — STL axis-convention round-trip
 - `test_drawing_conditions.py`, `test_drawing.py` — marks that `topo.draw` reads from a problem, and its shapes and files. No test compares pixels with a stored picture.
@@ -96,7 +97,9 @@ if HAS_CUPY and (... cp / cusp references ...):
 Breaking it (a stray `or`, a missing guard in a CPU branch) crashes CPU-only runs with `NameError` — this was issue #7. Keep the idiom in any new GPU code.
 
 ### 3. Determinism / golden master
-`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The CPU **solver**, though, is not fixed by default: `utils/solver.py` uses `pypardiso.spsolve` whenever `pypardiso` is importable and falls back to scipy `spsolve` otherwise. `pyproject.toml` requires `pypardiso` on x86-64 only because MKL has no ARM wheels, so a normal install runs PyPardiso on x86-64 and scipy on ARM. CI deliberately installs deps **without** `pypardiso`, so the golden tests run on scipy `spsolve` and match the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
+`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The CPU **solver**, though, is not fixed by default. `beats_direct` in `core/_matrix_free_cpu.py` sends grids that are expensive to factorize to the matrix-free solver. The others go to `utils/solver.py`, which uses `pypardiso.spsolve` whenever `pypardiso` is importable (the `[pardiso]` extra) and scipy `spsolve` otherwise. A test that compares numbers with an archived solve must pass `matrix_free=False`. CI deliberately installs deps **without** `pypardiso`, so the golden tests run on scipy `spsolve` and match the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
+
+The matrix-free CPU code avoids threaded BLAS in its loops (`BATCH`, `einsum`). Keep it that way: a pool of threads woken for thousands of small products made it ten times slower on a busy machine.
 
 ### 4. Packaging
 All metadata lives in `pyproject.toml`; `setup.py` is a no-metadata shim (do not duplicate fields into it — setuptools errors on duplicates). Package discovery is explicit (`[tool.setuptools.packages.find] include = ["pytopo3d*"]`) because of the flat layout; without it the build ships an **empty** package (issue #6).

@@ -14,7 +14,7 @@ promise accuracy on arbitrary ill-conditioned meshes.
 | Optimization | Independent dense solve and OC bisection on a tiny cantilever. Density absolute difference < 0.002 per cell over three updates, allowing OC bisection error. Check move limits, bounds, slack and volume upper bound (fraction tolerance 0.005). |
 | History | Recompute every stored objective from its density (relative tolerance 1e-8 on CPU). Include the final frame even off cadence. Distinguish convergence and exhaustion. |
 | Invalid problems | Reject invalid shapes/ranges, empty design or supports, no effective load, nonfinite results, failed solves. Exercise malformed geometry. |
-| CPU backends | Run independent checks under SciPy and PyPardiso separately. Do not regenerate golden data. |
+| CPU backends | Run independent checks under SciPy, PyPardiso and the matrix-free solver separately. Do not regenerate golden data. |
 | GPU | Compare one-step masked objective and gradients (relative 1e-4, absolute 1e-6), updated density (absolute 0.002), then existing four end-to-end parity checks. A CPU fallback does not count. |
 | Interfaces | Compare CLI and API densities for identical inputs, verify status/metrics, STL orientation and geometry. Build and import a wheel outside the source tree. |
 | Cost | Report elapsed time and memory for fixed cases with environment and iteration count. No universal performance threshold. |
