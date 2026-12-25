@@ -4,8 +4,9 @@ These measurements compare the [matrix-free CPU solver](../matrix-free.md#on-the
 with the direct solvers and with the recorded benchmark designs. The solver is
 newer than the 0.6.1 package. Everything ran under Python 3.12, NumPy 2.5.5 and
 SciPy 1.18.1. Apart from the timings on an [Apple M3](#apple-m3), all of it ran
-on one x86-64 Linux desktop. PyPardiso was 0.4.7 and used four threads where
-noted. Every other run there used one thread.
+on one Linux desktop with an AMD Ryzen 7 7800X3D, which has 96 MB of L3 cache.
+PyPardiso was 0.4.7 and used four threads where noted. Every other run there
+used one thread.
 
 ## Time per evaluation
 
