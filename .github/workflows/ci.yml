@@ -1,26 +1,35 @@
 name: CI
 
 # Runs for pull requests, and for main after a merge. Changes to text and pictures
-# alone are skipped because no test reads them. Notebooks count as code, since
-# test_examples.py checks them. Start a run for any other branch from the Actions tab.
+# alone are skipped, except for the three guides that test_guides.py runs. Notebooks
+# count as code, since test_examples.py checks them. Start a run for any other branch
+# from the Actions tab.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "assets/**"
-      - "llms.txt"
-      - "CITATION.cff"
-      - ".zenodo.json"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "!assets/**"
+      - "!llms.txt"
+      - "!CITATION.cff"
+      - "!.zenodo.json"
+      - "docs/lighten-a-part.md"
+      - "docs/flat-bracket.md"
+      - "docs/training-data.md"
   pull_request:
-    paths-ignore:          # keep equal to the list above
-      - "**.md"
-      - "docs/**"
-      - "assets/**"
-      - "llms.txt"
-      - "CITATION.cff"
-      - ".zenodo.json"
+    paths:                 # keep equal to the list above
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "!assets/**"
+      - "!llms.txt"
+      - "!CITATION.cff"
+      - "!.zenodo.json"
+      - "docs/lighten-a-part.md"
+      - "docs/flat-bracket.md"
+      - "docs/training-data.md"
   workflow_dispatch:
 
 jobs:
@@ -89,6 +98,12 @@ jobs:
           assert info["stop_reason"] == "maxloop"
           assert abs(info["volume_fraction"] - .45) < .005
           assert info["compliance"] > 0
+          # The extra installs PyPardiso, which matrix_free=False must then use.
+          _, direct = topo.top3d(
+              4, 3, 2, .45, 3., 1.6, .5, maxloop=3, tolx=0., matrix_free=False, return_info=True
+          )
+          assert direct["solver"].startswith("PyPardiso")
+          assert abs(direct["compliance"] / info["compliance"] - 1) < 1e-6
           PY
 
       - name: Check the installed CPU examples
@@ -151,13 +166,18 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install optional CAD and validation dependencies
-        run: python -m pip install ".[cad,validation]" cadquery pytest
+      - name: Read a STEP file with the cad extra alone
+        run: |
+          python -m pip install ".[cad]" pytest
+          python -c "import importlib.util as u; assert not u.find_spec('cadquery')"
+          python -m pytest -q tests/test_step.py
+      - name: Install CadQuery, build123d and the validation packages
+        run: python -m pip install ".[cad,validation]" cadquery build123d
       - name: Check face transfer, archived problems and external analysis
         env:
           OPENBLAS_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"
           OMP_NUM_THREADS: "1"
         run: |
-          python -c "import cadquery, manifold3d, skfem, tetgen"
+          python -c "import build123d, cadquery, manifold3d, skfem, tetgen"
           python -m pytest -q tests/test_cad.py tests/test_research_api.py tests/test_research_fem.py tests/test_force_transfer.py tests/test_guides.py
