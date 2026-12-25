@@ -204,7 +204,9 @@ touches itself along a line, since an STL file cannot be closed there.
 It is absent if the forces point in different directions. The analysis takes
 every cell of the problem as full or empty. It says nothing about strength.
 `topo.evaluate(..., stl_path=...)` compares an STL with the cells. A trimmed part
-differs from them along its faces on purpose, so check it with `summary`.
+differs from them along its faces on purpose, so check it with `summary`. The
+[study of saved parts](verification/parts.md) compares both functions with
+finer grids and with tetrahedra.
 
 ## Boundary-preserving STL export
 

@@ -48,6 +48,7 @@ With a repository checkout, optimize and top3d also accept initial_guess, a [y, 
 - [Equations and physical assumptions](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/scope.md)
 - [Tests and measured results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/results.md)
 - [Measured effect of starting from another design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/initial-guess.md)
+- [Saved parts compared with finer grids and tetrahedra](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/parts.md)
 - [Stopping rules and paired Top3d checks](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
 - [Legacy single-update control with a 12% density discrepancy](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
 
