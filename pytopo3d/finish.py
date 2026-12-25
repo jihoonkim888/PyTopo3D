@@ -91,10 +91,11 @@ def _shape(domain, trim_to):
             return _joined(domain.part)[0]
         if isinstance(domain, Box):
             return trimesh.creation.box(bounds=domain.bounds)
-        raise ValueError(
-            "This grid does not know the part it was made from. Pass the part as trim_to, or "
-            "trimesh.creation.box(bounds=problem.domain.bounds) for a plain block"
-        )
+        message = "This grid does not know the part it was made from. Pass it as trim_to"
+        # A part can fill its grid and still have holes, if they are narrower than a cell.
+        if domain.inside.all():
+            message += ", or trimesh.creation.box(bounds=problem.domain.bounds) for a plain block"
+        raise ValueError(message)
     shape = _closed(trim_to, domain)
     # Another unit or another place shows in the cells. The shape may cut into the grid and
     # reach beyond it, but between the two it must not hold cells that the grid leaves out.

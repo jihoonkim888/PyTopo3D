@@ -287,7 +287,7 @@ def test_a_wrong_shape_is_noticed(save):
     with pytest.raises(ValueError, match="Check its place and unit"):
         save(problem, full, trim_to=inch)
     half = topo.Problem(np.indices((10, 20, 10))[1] < 10, volume_fraction=0.9)
-    with pytest.raises(ValueError, match="Pass the part as trim_to"):
+    with pytest.raises(ValueError, match="Pass it as trim_to$"):
         save(half, half.domain.inside.astype(float))
     with pytest.raises(ValueError, match="1000 cells that the grid leaves out"):
         save(half, half.domain.inside.astype(float), trim_to=trimesh.creation.box(bounds=problem.domain.bounds))
