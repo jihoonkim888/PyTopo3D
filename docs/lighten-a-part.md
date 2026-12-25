@@ -20,7 +20,7 @@ The picture comes from a 2 mm grid. The code below uses 4 mm to finish
 sooner, so its arm comes out rougher and its pin seat thicker.
 
 ```sh
-python -m pip install "pytopo3d[cad]" manifold3d
+python -m pip install "pytopo3d[cad]" cadquery manifold3d
 ```
 
 ## Start with the part

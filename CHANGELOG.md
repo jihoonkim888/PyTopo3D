@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `matrix_free=False` or `--assembled` for the direct solver.
 - Make PyPardiso optional. Install `pytopo3d[pardiso]` to use it for small
   grids on x86-64. Without it the download is about a quarter of its size.
+- The `cad` extra installs the Open CASCADE kernel alone, which reads STEP.
+  It brings 3 packages instead of more than 30. Install `cadquery` yourself
+  to draw a part in Python.
+- Take every conda package from conda-forge in `environment.yml`.
 - Keep a stored `matrix_free=false` when loading CPU settings. It now selects
   the direct solver. See [migration](docs/verification/migration.md).
 - The CLI draws its PNG files and the GIF in the new way. File names and
@@ -63,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Show every line of a solve once in Google Colab, and in other notebooks
   after `logging.basicConfig()`.
+- Read parts of build123d 0.13 and later. These use newer Open CASCADE
+  bindings, which `from_cad` and `load_step` rejected.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`
   asked for PyPardiso on ARM and CuPy on macOS, which have no builds there.
 

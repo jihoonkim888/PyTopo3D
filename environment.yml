@@ -1,8 +1,7 @@
 name: pytopo3d
 channels:
-  - defaults
   - conda-forge
-  - nvidia
+  - nodefaults
 dependencies:
   - python=3.10
   - numpy

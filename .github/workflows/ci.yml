@@ -152,7 +152,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install optional CAD and validation dependencies
-        run: python -m pip install ".[cad,validation]" manifold3d pytest
+        run: python -m pip install ".[cad,validation]" cadquery manifold3d pytest
       - name: Check face transfer, archived problems and external analysis
         env:
           OPENBLAS_NUM_THREADS: "1"

@@ -50,6 +50,16 @@ pip install -e .
 pip install -e ".[gpu]"
 ```
 
+**Licences of optional packages**
+
+PyTopo3D is MIT. pip installs the packages below from their owners, under
+their own terms. `[pardiso]` brings Intel MKL and Intel's OpenMP runtime
+(proprietary, free of charge). `[gpu]` brings NVIDIA CUDA libraries
+(proprietary). `[cad]` brings Open CASCADE (LGPL-2.1 with an exception).
+`[validation]` brings TetGen (AGPL-3.0) for the checks in `scripts/`. If you
+bundle PyTopo3D in an app or a container, read these terms and keep the
+licence files of every package.
+
 ## Basic Usage
 
 ### Configuration Parameters

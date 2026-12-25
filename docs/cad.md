@@ -7,7 +7,7 @@ a flat end face. Two runs test how much material to keep at the mounts.
 From a source checkout, use a fresh output directory for each run.
 
 ```bash
-python -m pip install -e '.[cad]'
+python -m pip install -e '.[cad]' cadquery
 python examples/14_cad_bracket.py --out adjacent
 python examples/14_cad_bracket.py --out collars --collars
 ```
@@ -29,6 +29,8 @@ print(mounts.mapping, tip.mapping)
 print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
 ```
 
+- The `cad` extra reads STEP. To draw a part in Python, add `cadquery` as
+  above or `build123d`, which brings a kernel of its own.
 - Supply one valid closed solid. For an in-memory CadQuery workplane or
   shape, build123d shape or Open CASCADE solid, use
   `topo.from_cad(shape, pitch=1.)`. These objects are interpreted in mm.
