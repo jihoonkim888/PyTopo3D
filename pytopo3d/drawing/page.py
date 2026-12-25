@@ -169,7 +169,7 @@ def _fonts():
     pyftsubset OldStandard-Italic.ttf --layout-features=kern --flavor=woff
         --text="aelprxyz" --output-file=axes.woff
     """
-    out = ""
+    out = "/* Old Standard, Copyright 2011 The Old Standard Project Authors, SIL OFL 1.1 */"
     for name, style in (("caption", "normal"), ("axes", "italic")):
         data = base64.b64encode((FONTS / f"{name}.woff").read_bytes()).decode()
         out += f"@font-face{{font-family:'Old Standard PT';font-style:{style};src:url(data:font/woff;base64,{data})}}"

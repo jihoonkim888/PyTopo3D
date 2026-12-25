@@ -7,6 +7,7 @@
     {"name": "Kang, Namwoo"}
   ],
   "license": "MIT",
+  "notes": "The code is under the MIT License. The two font files in pytopo3d/drawing/fonts are under the SIL Open Font License 1.1.",
   "keywords": ["topology optimization", "SIMP", "structural optimization", "3D", "finite element"],
   "related_identifiers": [
     {"identifier": "arXiv:2504.05604", "relation": "isSupplementTo", "scheme": "arxiv"}

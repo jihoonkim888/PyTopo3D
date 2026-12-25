@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Start `optimize` or `top3d` near another density array with
-  `initial_guess`, to refine a prediction or go on from a result after
-  the problem changes. `info["initial_guess"]` records how state zero
+  `initial_guess`, to go on from a result after the problem changes or
+  from a design made elsewhere. `info["initial_guess"]` records how state zero
   differs from the array. The start can change the final design. Runs
   without it are unchanged. See
   [starting from another design](docs/research.md#start-from-another-design).

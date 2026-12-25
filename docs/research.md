@@ -153,9 +153,9 @@ The [limitations](limitations.md) also apply to an empty flag list.
 ## Start from another design
 
 `initial_guess` starts the optimizer near a density array instead of an
-even layout. Use it to refine a prediction or a sketch, or to go on from
-a result after the loads or the volume limit change. A problem you solve
-once needs no guess. The 0.6.1 package on PyPI does not have this option,
+even layout. Use it to go on from an earlier result after the loads or the
+volume limit change, or to pass a sketch or a design from another tool. A
+problem you solve once needs no guess. The 0.6.1 package on PyPI does not have this option,
 so install it from this checkout.
 
 **Choose the array.** Pass a design from another method as it is, in
@@ -167,7 +167,7 @@ the returned state. Without projection the two are equal.
 ```python
 from dataclasses import replace
 
-guess = (result.density >= .5).astype(float)  # or np.load("prediction.npy")
+guess = (result.density >= .5).astype(float)  # or np.load("design.npy")
 guess[:, 5:7] = 0                             # this stand-in is broken in two
 short = replace(settings, maxloop=10, beta_continuation=False, penal_continuation=False)
 refined = topo.optimize(replay, short, initial_guess=guess)

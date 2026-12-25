@@ -116,8 +116,8 @@ print("sag", before / 490, result.info["compliance"] / 490)  # mm under the load
 | Sag under 50 kg | 0.008 mm | 0.020 mm |
 
 For one load, compliance divided by the force is the sag under that load. Both
-values come from the 4 mm grid. Check the final file in a separate analysis
-before you rely on it.
+values come from the 4 mm grid. They say nothing about strength. Check the
+final file in a separate analysis before you load it.
 
 ## Start from an STL file
 

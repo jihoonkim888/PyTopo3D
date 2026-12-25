@@ -155,7 +155,7 @@ For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim8
 
 We refined the grid on the same cantilever while keeping its dimensions, load and material budget fixed. The table shows the speedup of matrix-free CUDA over assembled CUDA on each GPU model.
 
-| Elements | RTX 4090 | A100 80 GB | RTX PRO 6000 |
+| Elements | RTX 4090 | A100 80 GB | RTX PRO 6000 Max-Q |
 | ---: | ---: | ---: | ---: |
 | 10,240 | 3.37× | 3.35× | 2.95× |
 | 34,560 | 7.02× | 6.26× | 6.06× |

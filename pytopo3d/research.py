@@ -128,8 +128,8 @@ def _physics(problem):
 def optimize(problem, settings=None, *, initial_guess=None, callback=None):
     """Solve once. The result records the exact problem and actual final SIMP power.
 
-    initial_guess is a density array [y, x, z] to start near, such as a prediction
-    or the filtered_density of an earlier Result. See top3d for how it is used.
+    initial_guess is a density array [y, x, z] to start near, such as the filtered_density
+    of an earlier Result or a design from another tool. See top3d for how it is used.
     """
     if isinstance(initial_guess, Result):
         raise TypeError("Pass result.filtered_density as initial_guess")
