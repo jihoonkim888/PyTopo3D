@@ -1,9 +1,9 @@
 name: CI
 
 # Runs for pull requests, and for main after a merge. Changes to text and pictures
-# alone are skipped, except for the four documents that the package installs, since
-# pip fails without them and test_guides.py runs three of them. Notebooks count as
-# code, since test_examples.py checks them. Start a run for any other branch from the
+# alone are skipped, except for the documents that the package installs, since pip
+# fails without them and test_guides.py runs most of them. Notebooks count as code,
+# since test_examples.py checks them. Start a run for any other branch from the
 # Actions tab.
 on:
   push:
@@ -19,6 +19,10 @@ on:
       - "docs/lighten-a-part.md"
       - "docs/flat-bracket.md"
       - "docs/training-data.md"
+      - "docs/loads-and-limits.md"
+      - "docs/printing.md"
+      - "docs/strength.md"
+      - "docs/own-goals.md"
       - "docs/limitations.md"
   pull_request:
     paths:                 # keep equal to the list above
@@ -32,6 +36,10 @@ on:
       - "docs/lighten-a-part.md"
       - "docs/flat-bracket.md"
       - "docs/training-data.md"
+      - "docs/loads-and-limits.md"
+      - "docs/printing.md"
+      - "docs/strength.md"
+      - "docs/own-goals.md"
       - "docs/limitations.md"
   workflow_dispatch:
 
@@ -183,4 +191,4 @@ jobs:
           OMP_NUM_THREADS: "1"
         run: |
           python -c "import build123d, cadquery, manifold3d, skfem, tetgen"
-          python -m pytest -q tests/test_cad.py tests/test_research_api.py tests/test_research_fem.py tests/test_force_transfer.py tests/test_guides.py
+          python -m pytest -q tests/test_cad.py tests/test_build123d.py tests/test_step_export.py tests/test_research_api.py tests/test_research_fem.py tests/test_force_transfer.py tests/test_guides.py

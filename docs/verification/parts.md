@@ -14,9 +14,9 @@ measured at twelve depths.
 
 | Pitch (mm) | Updates | Widest bolt, `export_stl` (mm) | Widest bolt, `export_part` (mm) | Volume of the part (cm³) |
 |---:|---:|---:|---:|---:|
-| 4 | 200 | 2.8 | 6.6 | 155.9 |
-| 3 | 350 | 3.5 | 6.6 | 150.5 |
-| 2.5 | 279 | 5.0 | 6.6 | 149.6 |
+| 4 | 147 | 2.8 | 6.6 | 155.9 |
+| 3 | 349 | 3.5 | 6.6 | 150.5 |
+| 2.5 | 281 | 5.0 | 6.6 | 149.6 |
 | 2 | 400 | 7.1 | 6.6 | 150.0 |
 
 No part reaches outside the original, and no kept cell is empty in any of them.
@@ -30,7 +30,7 @@ The table gives the sag along the load in mm.
 
 | Part | `summary` on the grid of the design | 1 mm grid | Tetrahedra |
 |---|---:|---:|---:|
-| Original, 4 mm | 0.00813 | 0.00831 | 0.00823 |
+| Original, 4 mm | 0.00812 | 0.00831 | 0.00823 |
 | Light, 4 mm | 0.0201 | 0.0189 | 0.0187 |
 | Light, 3 mm | 0.0187 | 0.0197 | 0.0193 |
 | Light, 2.5 mm | 0.0210 | 0.0211 | 0.0207 |

@@ -72,6 +72,31 @@ def test_initial_guess_example(capsys):
     assert all(name in printed for name in (*refinement, *budget))
 
 
+def test_load_cases_example(capsys):
+    example = runpy.run_path(str(EXAMPLES / "17_load_cases.py"))
+    designs, sags = example["run"]()
+    assert all(d.info["stop_reason"] in ("converged", "settled") for d in designs.values())
+    worst = {name: max(cases.values()) for name, cases in sags.items()}
+    assert worst["own cases"] < 0.8 * worst["one case"]
+    assert "one case" in capsys.readouterr().out
+
+
+def test_printable_part_example(tmp_path, capsys):
+    pytest.importorskip("manifold3d")
+    example = runpy.run_path(str(EXAMPLES / "18_printable_part.py"))
+    results, supports = example["run"](tmp_path)
+    assert supports["plain"] > 1 and supports["upright"] == 0
+    np.testing.assert_allclose(results["upright"].density, results["upright"].density[::-1], atol=1e-9)
+    assert "safety factor" in capsys.readouterr().out
+
+
+def test_own_limit_example():
+    example = runpy.run_path(str(EXAMPLES / "19_own_limit.py"))
+    free, held = example["run"]()
+    assert held.info["limits"][1]["name"] == "tilt" and held.info["limits"][1]["met"]
+    assert free.info["compliance"] < held.info["compliance"] < 1.3 * free.info["compliance"]
+
+
 def test_notebook_sources():
     notebooks = sorted((ROOT / "notebooks").glob("*.ipynb"))
     assert len(notebooks) >= 6

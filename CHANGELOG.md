@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier versions, which used it. `settings.to_dict()` writes
   `matrix_free=true` for the new default. See
   [migration](docs/verification/migration.md).
+- Loads on slanted and round CAD faces, and on those between two planes of the
+  grid, are spread over all eight nodes of each cell, so that their moment is
+  exact. Designs with such loads can change. See
+  [migration](docs/verification/migration.md).
 
 ### Added
 
@@ -51,6 +55,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OptimizationSettings`, `top3d` or `--gain-tolerance`, a run ends when 50
   updates lowered the compliance by at most 0.1%. See
   [stopping on a small gain](docs/verification/stopping.md#stop-on-a-small-gain).
+- Give loads that act at different times their own case with
+  `force(..., case="handling")`. The design is made for the worst case, or for a
+  weighted sum. `topo.draw(problem, case="handling")` shows one case alone. See
+  [loads and limits](docs/loads-and-limits.md).
+- Find the lightest design in which no point moves further than a limit. Leave
+  out `volume_fraction` and call `problem.limit_movement(0.5)`.
+- Count the weight of the design itself with `problem.gravity()` and turn a
+  surface with `problem.torque`.
+- Design parts that print without supports with
+  `problem.self_supporting("+z")`, leave out thin branches with
+  `min_thickness`, and use `mirror` and `extrude`. `topo.print_report` counts
+  supports in six directions. See [printing](docs/printing.md).
+- Estimate the von Mises stress and the safety factor in `summary`, or read the
+  stress at every node from `topo.stress`. `topo.materials` holds typical
+  values of five materials. See [strength](docs/strength.md).
+- Save a design as STEP with `export_part("part.step")`. The drawn faces and
+  holes stay exact.
+- Minimize or limit [your own function](docs/own-goals.md) of a design.
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`
@@ -69,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   builds for x86-64 and ARM on Linux, macOS and Windows. trimesh must be 4.5 or
   later.
 - Take every conda package from conda-forge in `environment.yml`.
+- `Problem(volume_fraction=...)` is now optional.
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib

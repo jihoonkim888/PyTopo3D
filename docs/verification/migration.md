@@ -32,6 +32,16 @@
   same reason, or if only a sharp tip reaches into its last layer. So take the
   counts from the mask. An opening wider than a cell in the top or bottom raises
   an error where only a shell of cells came back before.
+- Loads on slanted and round faces of a STEP or CAD part, and on faces between
+  two planes of the grid, now spread over all eight nodes of each cell that the
+  face crosses, so forces and moments are exact. The cells that such a load
+  reserves now form one layer. Before, a round face could leave gaps where two of
+  them only shared an edge. A design with such loads can change, and the first of
+  them in a program brings a notice. Loads on grid planes and all supports stay
+  the same.
+- A saved problem with load cases, limits, own weight, rules for the shape, a
+  density or a strength has the schema `pytopo3d.problem/2`. Earlier versions
+  cannot read it. Other problems keep schema 1 and their fingerprint.
 
 ## From 0.5.0 to 0.6.0
 
