@@ -68,6 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Show every line of a solve once in Google Colab, and in other notebooks
   after `logging.basicConfig()`.
+- Read STL files of filleted and spherical parts with `load_stl`. CAD programs
+  write triangles with two corners in one place there, and these counted as
+  gaps in the surface.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
 - Read parts of build123d 0.13 and later. These use newer Open CASCADE

@@ -64,6 +64,16 @@ def occupied(triangles, shape, side=1):
     raise error
 
 
+def drop_collapsed(mesh):
+    """Take out triangles with two corners in one place and return the mesh.
+
+    CAD programs write them at the pole of a sphere, the tip of a cone and the corner of
+    a filleted box. The surface is closed without them.
+    """
+    mesh.update_faces((mesh.faces != np.roll(mesh.faces, 1, axis=1)).all(axis=1))
+    return mesh
+
+
 def _to_grid(mesh, stl_origin, pitch, xyz, padding):
     """Invert world scaling before welding triangles or computing volume."""
     origin = np.asarray(stl_origin)
@@ -100,6 +110,7 @@ def sample_stl(path, shape, *, threshold=0.5, stl_origin=None, pitch=1.0):
     mesh = trimesh.load_mesh(path, file_type="stl", process=stl_origin is None)
     padding = max(0.0, 0.5 - threshold)
     rounding = 0.0 if stl_origin is None else _to_grid(mesh, stl_origin, pitch, xyz, padding)
+    drop_collapsed(mesh)
     if mesh.is_empty or not mesh.is_volume or not np.isfinite(mesh.vertices).all():
         raise ValueError("Expected a closed, consistently oriented STL volume")
     # From an exterior zero at -0.5 to a cell centre at 0.5 with density

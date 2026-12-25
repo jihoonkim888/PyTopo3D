@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import trimesh
 
+import pytopo3d as topo
 from pytopo3d.utils.import_design_space import stl_to_design_space
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -72,3 +73,14 @@ def test_material_between_the_points_is_not_lost_silently(cells):
 def test_invert_gives_the_other_cells(cells):
     ball = trimesh.creation.icosphere(subdivisions=3, radius=6.2)
     np.testing.assert_array_equal(cells(ball, invert=True), ~cells(ball))
+
+
+def test_collapsed_triangles_do_not_open_a_surface(tmp_path):
+    """CAD programs write a triangle with two equal corners at the pole of a sphere."""
+    block = trimesh.creation.box((6, 4, 3))
+    a, b, _ = block.triangles[0]
+    corners = np.concatenate([block.triangles, [[a, b, b]]])
+    soup = trimesh.Trimesh(**trimesh.triangles.to_kwargs(corners), process=False)
+    soup.export(tmp_path / "block.stl")
+    grid = topo.load_stl(tmp_path / "block.stl", pitch=0.9)
+    assert grid.inside.sum() == 7 * 4 * 3
