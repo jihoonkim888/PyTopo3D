@@ -1,8 +1,8 @@
 # Make a STEP or STL part lighter
 
 Tell PyTopo3D where the part is held, where it is loaded and how much
-material to keep. It takes material away where it does the least work. You
-then put the mounting faces and holes back at their drawn size.
+material to keep. It takes material away where it does the least work. One
+cut with the original then gives the faces and holes their drawn size.
 
 This guide halves the weight of a machine bracket. The plate has four 6.6 mm
 holes for M6 bolts, and 50 kg hangs from the pin at the far end.
@@ -17,7 +17,7 @@ holes for M6 bolts, and 50 kg hangs from the pin at the far end.
 </p>
 
 The picture comes from a 2 mm grid. The code below uses 4 mm to finish
-sooner, so its arm comes out rougher.
+sooner, so its arm comes out rougher and its pin seat thicker.
 
 ```sh
 python -m pip install "pytopo3d[cad]" manifold3d
@@ -50,12 +50,14 @@ part = topo.load_step("bracket.step", pitch=4)
 problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
 problem.fix(part.faces("xmin"))                                        # sits on the machine
 problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))  # 50 kg in N
-problem.preserve(part.mask(plate))
-problem.preserve(part.mask(eye))
+problem.preserve(part.faces("xmin"), depth=12)                         # the plate
+problem.preserve(part.faces(type="cylinder", radius=6), depth=6)       # around the pin
 ```
 
 - `pitch` is the size of one cell. Start coarse. A finer grid shows thinner
   members and takes much longer.
+- `depth` says how far behind a face the material is kept, in mm. Keep at least
+  two cells around a hole, or its wall can come out thinner than drawn.
 - `volume_fraction` counts the kept regions too.
 - `Material` takes the stiffness in N/mm² and the Poisson ratio. These are
   for aluminum. The shape hardly depends on the stiffness, the sag does.
@@ -71,28 +73,34 @@ print(result.info["stop_reason"], topo.evaluate(problem, result)["flags"])
 Go on if it prints `converged []`. A flag names a check that failed, such as
 a lost load path. See [output checks](verification/output-quality.md).
 
-## Put the mounts back
+## Cut it to the drawn shape
 
 The raw surface follows the grid, so a 6.6 mm hole on a 4 mm grid comes out
-wrong. Take the plate and the eye from the original instead.
+wrong. Let the design run a little past the part, then cut it once with the
+original.
 
 ```python
+import numpy as np
 import trimesh
+from scipy.ndimage import distance_transform_edt
 
 def as_mesh(solid):
     cq.exporters.export(solid, "solid.stl", tolerance=0.02)
     return trimesh.load("solid.stl")
 
+# Two more cells on every side. Cells outside the part copy the nearest one inside.
+inside = np.pad(part.inside, 2)
+nearest = distance_transform_edt(~inside, return_distances=False, return_indices=True)
+rough = topo.voxel_to_stl(np.pad(result.density, 2)[tuple(nearest)], smooth_mesh=False)
+rough.vertices = (rough.vertices - 2) * part.pitch + part.origin  # cells to mm
+
 original = cq.importers.importStep("bracket.step")
-mounts = original.intersect(plate.union(eye))
-rough = result.export_stl("rough.stl", preserve_boundaries=True)
-inside = trimesh.boolean.intersection([rough, as_mesh(original)], engine="manifold")
-light = trimesh.boolean.union([inside, as_mesh(mounts)], engine="manifold")
+light = trimesh.boolean.intersection([rough, as_mesh(original)], engine="manifold")
 light.export("bracket-light.stl")
 ```
 
-The first step removes everything outside the original part, holes included.
-The second adds the exact plate and eye.
+Every face and hole that the design reaches now has its drawn size. The other
+surfaces show the cells of the grid, and a finer `pitch` makes them smaller.
 
 ## Compare before and after
 
@@ -104,8 +112,8 @@ print("sag", before / 490, result.info["compliance"] / 490)  # mm under the load
 
 | | Original | Lighter |
 |---|---:|---:|
-| Volume | 297 cm³ | 152 cm³ |
-| Sag under 50 kg | 0.008 mm | 0.018 mm |
+| Volume | 297 cm³ | 156 cm³ |
+| Sag under 50 kg | 0.008 mm | 0.020 mm |
 
 For one load, compliance divided by the force is the sag under that load. Both
 values come from the 4 mm grid. Check the final file in a separate analysis
@@ -138,6 +146,8 @@ problem.fix(part.faces("ymin", where=screws))
 
 STL has no units, so check the size first. If `load_stl` stops with
 `STL crosses cell centres`, change the pitch a little, say from 2.5 to 2.4.
+To cut the result as above, use `trimesh.load("mount.stl")` in place of
+`as_mesh(original)`.
 
 ## Stiffer with the same material
 
