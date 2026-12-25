@@ -135,8 +135,8 @@ with np.load("channel/states.npz") as run:
 ## Read the geometry
 
 - The perforated beam starts from [a small closed STL](../examples/beam.stl).
-  The pitch is 1. Voxelization counts every cell that the part touches, so
-  grid counts can exceed the spans of the input mesh divided by the pitch.
+  The pitch is 1. Voxelization also counts cells that the part fills only in part,
+  so grid counts can exceed the spans of the input mesh divided by the pitch.
 - The bracket places loads and supports inside a voxelized blank. Mounting
   holes can open up or disappear because the design has no solid mask.
 - The vault sits on four corner supports. The canopy has a central support.

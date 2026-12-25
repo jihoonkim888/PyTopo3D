@@ -37,13 +37,34 @@ def test_the_examples_keep_their_cells(cells):
 
 
 def test_a_block_fills_every_layer_of_its_grid(cells):
-    """Its faces may lie anywhere in the last cell and even on the border of one."""
+    """Its faces may lie anywhere in the last cell."""
     g = np.random.default_rng(0)
     for size, move in zip(g.uniform(6, 30, (40, 3)), g.uniform(-9, 9, (40, 3))):
         block = trimesh.creation.box(size).apply_translation(move)
         assert cells(block, pitch=2.0).all()
-    odd = cells(box(7))
-    assert odd.shape == (9, 9, 9) and odd.all()
+
+
+def test_a_face_between_two_cells_belongs_to_one(cells):
+    """So a part has the same cells wherever it lies, and a slot in it keeps its width."""
+    for pitch in (1.0, 0.3):
+        for count, move in ((5, 0), (5, 1), (7, 0), (7, 1), (7, 333)):
+            grid = cells(box(count * pitch, (move * pitch,) * 3), pitch=pitch)
+            assert grid.shape == (count,) * 3 and grid.all()
+    hole = box(3)
+    hole.invert()
+    assert (~cells(box(9), hole)).sum() == 3**3
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+@pytest.mark.parametrize("low, layers", [(1.5, [1, 1, 0, 0, 1]), (1.4, [1, 1, 0, 1])])
+def test_a_thin_sheet_fills_the_cells_it_lies_in(cells, axis, low, layers):
+    """On either side of the border between two cells."""
+    bounds = np.array([[-1.4] * 3, [1.4] * 3])
+    block, sheet = bounds.copy(), bounds.copy()
+    block[:, axis], sheet[:, axis] = (-2.5, -0.5), (low, low + 0.1)
+    grid = cells(*(trimesh.creation.box(bounds=b) for b in (block, sheet)))
+    found = grid.any(axis=tuple({0, 1, 2} - {(1, 0, 2)[axis]}))
+    np.testing.assert_array_equal(found, layers)
 
 
 def test_a_sharp_tip_leaves_no_empty_layer(cells):

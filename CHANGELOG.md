@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The CPU now uses the matrix-free solver by default. In the
+  [recorded comparisons](docs/verification/cpu-matrix-free.md) no thresholded
+  design changed, and one of twelve benchmarks took one update less. Pass
+  `matrix_free=False` or `--assembled` for the direct solver.
+- The `cad` extra installs the Open CASCADE kernel alone, which reads STEP.
+  It brings 3 packages instead of more than 30. Install `cadquery` yourself
+  to draw a part in Python.
+- PyPardiso is optional. Install `pytopo3d[pardiso]` for a faster direct
+  solver on x86-64. Without it the download is about a quarter of its size.
+- `stl_to_design_space` and `--design-space-stl` test 125 points in every cell. A
+  round or slanted part gains a few cells. A face on the border of two cells no
+  longer adds a layer beyond it, so a grid can be a cell smaller than before.
+  See [migration](docs/verification/migration.md).
+- `OptimizationSettings.load` selects the direct solver for saved CPU runs of
+  earlier versions, which used it. `settings.to_dict()` writes
+  `matrix_free=true` for the new default. See
+  [migration](docs/verification/migration.md).
+
 ### Added
 
 - Start `optimize` or `top3d` near another density array with
@@ -41,23 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The CPU now uses the matrix-free solver by default. In the
-  [recorded comparisons](docs/verification/cpu-matrix-free.md) no thresholded
-  design changed, and one of twelve benchmarks took one update less. Pass
-  `matrix_free=False` or `--assembled` for the direct solver.
-- Make PyPardiso optional. Install `pytopo3d[pardiso]` for a faster direct
-  solver on x86-64. Without it the download is about a quarter of its size.
-- The `cad` extra installs the Open CASCADE kernel alone, which reads STEP.
-  It brings 3 packages instead of more than 30. Install `cadquery` yourself
-  to draw a part in Python.
 - `manifold3d` is a new required package of about 1 MB. It trims parts and has
   builds for x86-64 and ARM on Linux, macOS and Windows.
 - Take every conda package from conda-forge in `environment.yml`.
-- `stl_to_design_space` and `--design-space-stl` count every cell that the part
-  touches. A round or slanted part gains a few cells. See
-  [migration](docs/verification/migration.md).
-- Keep a stored `matrix_free=false` when loading CPU settings. It now selects
-  the direct solver. See [migration](docs/verification/migration.md).
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib
@@ -82,8 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gaps in the surface.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
-- Read parts of build123d 0.13 and later. These use newer Open CASCADE
-  bindings, which `from_cad` and `load_step` rejected.
+- Read parts of build123d 0.13 and later. It moved to OCP 8 in 0.13 and to
+  nanocct in 0.15, and `from_cad` and `load_step` failed with both.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`
   asked for PyPardiso on ARM and CuPy on macOS, which have no builds there.
 

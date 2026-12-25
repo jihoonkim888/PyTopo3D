@@ -17,8 +17,8 @@ _CHANGES = {
     # Retire this one in 0.8.0.
     "stl_cells": (
         "0.7.0",
-        "leaves closed cavities of an STL design space empty and counts every cell that the "
-        "part touches. A mask can differ from that of an earlier version. See the migration notes.",
+        "tests points in every cell of an STL design space and leaves closed cavities empty. "
+        "A mask can differ from that of an earlier version. See the migration notes.",
     ),
 }
 _warned = set()
