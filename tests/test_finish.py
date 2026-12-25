@@ -457,6 +457,21 @@ def test_the_summary_compares_with_the_original(drawn, save):
     assert "outside the original part" in str(report) and "beyond the grid" in str(report)
 
 
+@pytest.mark.parametrize("box", [True, False])
+def test_a_file_has_the_cells_of_its_density(drawn, save, box):
+    """The third layer lies just below the cutoff, so its centres almost touch the surface."""
+    problem = box_problem() if box else drawn()
+    problem.nodal_forces[:] = 0
+    problem.nodal_forces[5, -1, 1] = (0, 0, -1)
+    rho = np.zeros(problem.domain.shape)
+    rho[:, :, :2], rho[:, :, 2] = 1, 0.4979
+    rho *= problem.domain.inside
+    _, path, _ = save(problem, rho)
+    thin, full = topo.summary(problem, rho), topo.summary(problem, problem.domain.inside * 1.0)
+    assert topo.summary(problem, path)["design"]["sag"] == pytest.approx(thin["design"]["sag"])
+    assert thin["design"]["sag"] > 3 * full["design"]["sag"]
+
+
 def test_result_shortcuts(tmp_path):
     problem = box_problem(8, 4, 4)
     result = topo.optimize(problem, topo.OptimizationSettings(maxloop=2))

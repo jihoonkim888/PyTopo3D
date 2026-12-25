@@ -101,14 +101,15 @@ def _shape(domain, trim_to):
     # reach beyond it, but between the two it must not hold cells that the grid leaves out.
     if (shape.extents / domain.pitch > np.array(domain.dimensions) + 2).all():
         raise ValueError("trim_to is larger than the grid along x, y and z. Check its unit")
-    inside, near = _cells(shape, domain)
-    share = np.count_nonzero((inside | near) & domain.inside) / np.count_nonzero(domain.inside)
+    _, most = _least_and_most(shape, domain)
+    share = np.count_nonzero(most & domain.inside) / np.count_nonzero(domain.inside)
     if share < 0.5:
         raise ValueError(
             f"trim_to covers {100 * share:.0f}% of the cells of the grid. Check its place and unit"
         )
     # The facets of another file of the same part can lie some way beside its round faces.
-    extra = np.count_nonzero(_cells(shape, domain, 0.2)[0] & ~domain.inside)
+    least, _ = _least_and_most(shape, domain, 0.2)
+    extra = np.count_nonzero(least & ~domain.inside)
     if extra:
         raise ValueError(
             f"trim_to holds {extra} cells that the grid leaves out. "
@@ -117,18 +118,24 @@ def _shape(domain, trim_to):
     return shape
 
 
-def _cells(mesh, domain, reach=NEAR):
-    """Cells whose centre lies in a mesh, and those whose centre lies about on its surface.
+def _cells(mesh, domain, move=0.0):
+    """Cells whose centre lies in a mesh, which can be moved by a part of a cell."""
+    return occupied((mesh.triangles - domain.origin) / domain.pitch + move, domain.dimensions)
 
-    The mesh is moved by reach along the four diagonals of a cell, both ways. A centre on
-    the surface is then inside for some of them, whatever the direction of the surface.
+
+def _least_and_most(mesh, domain, reach=NEAR):
+    """Cells whose centre lies in every, and in any, of eight slightly moved copies of a mesh.
+
+    The copies are moved along the diagonals of a cell, both ways. So a centre that lies
+    about on the surface is in some of them, whatever the direction of the surface.
     """
-    triangles = (mesh.triangles - domain.origin) / domain.pitch
     ways = np.array([[1, 1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]]) * reach
-    count = np.zeros(domain.shape, np.uint8)
+    least, most = np.ones(domain.shape, bool), np.zeros(domain.shape, bool)
     for way in (*ways, *-ways):
-        count += occupied(triangles + way, domain.dimensions)
-    return count == 8, (count > 0) & (count < 8)
+        cells = _cells(mesh, domain, way)
+        least &= cells
+        most |= cells
+    return least, most
 
 
 def _carry(domain, density, level, shape):
@@ -179,8 +186,7 @@ def _held(problem, body):
         return False
     if cKDTree(d.origin + nodes * d.pitch).query(body.vertices)[0].min() <= d.pitch:
         return True
-    inside, near = _cells(body, d)
-    return bool((incident_nodes(inside | near) & acting).any())
+    return bool((incident_nodes(_least_and_most(body, d)[1]) & acting).any())
 
 
 def _pieces(problem, mesh):
@@ -321,6 +327,9 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
             out.update(_response(problem, cells, use_gpu, matrix_free) or {})
         return out
 
+    part = d.part
+    if part is not None and part.is_volume:
+        part = _joined(part)[0]
     if isinstance(design, (str, Path)):
         mesh = drop_collapsed(trimesh.load_mesh(design))
         if not mesh.is_volume:
@@ -333,8 +342,14 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
         low, high = (mesh.bounds - d.bounds) / d.pitch
         cells = None
         if (low > -1e-3).all() and (high < 1e-3).all():
-            cells, near = _cells(mesh, d)
-            cells |= near & d.inside  # a centre on a drawn face counts as the grid counted it
+            cells = _cells(mesh, d)
+            if not isinstance(d, Box):
+                # Rounding must not decide about a centre on a drawn face. The grid already has.
+                _, most = _least_and_most(mesh, d)
+                if part is not None and part.is_volume:
+                    least, wide = _least_and_most(part, d)
+                    most &= wide & ~least
+                cells |= most & d.inside
         else:
             notes.append(
                 "The file reaches beyond the grid. Pass a problem of its size to see the sag."
@@ -346,11 +361,9 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
     out = Summary(title=title, unit=d.unit, notes=notes, design=column(volume, cells))
     if mesh is not None:
         out["pieces"] = pieces
-    if d.part is not None:
-        closed = d.part.is_volume
-        part = _joined(d.part)[0] if closed else d.part
+    if part is not None:
         out["original"] = column(part.volume, d.inside)
-        if mesh is not None and closed:
+        if mesh is not None and part.is_volume:
             rest = trimesh.boolean.difference([mesh, part], engine="manifold")
             beyond = 0.0 if rest.is_empty else max(float(rest.volume), 0.0)
             out["outside_original_cm3"] = beyond * cm3
