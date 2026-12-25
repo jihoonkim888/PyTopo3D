@@ -80,11 +80,11 @@ fixed. Both runs use the same 1.5-cell filter radius and projection.
 
 | Mounting region | Total reserved cells | Updates | Physical compliance (N mm) | Binary compliance (N mm) | Components at 0.5 / sampled STL | Grid checks |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Adjacent cells | 128 | 211 | 1.25228 | 1.24514 | 11 / 11 | Failed |
-| CAD annuli | 192 | 230 | 1.42892 | 1.41982 | 1 / 1 | Passed |
+| Adjacent cells | 128 | 213 | 1.25226 | 1.24514 | 11 / 11 | Failed |
+| CAD annuli | 192 | 232 | 1.42888 | 1.41982 | 1 / 1 | Passed |
 
-Both SciPy runs converged and retained 404 cells at density 0.5. The closed
-STLs enclosed 378.89 and 377.98 mm³ for a budget of 403.20 mm³. Both
+Both runs converged and retained 404 cells at density 0.5. The closed
+STLs enclosed 378.89 and 377.97 mm³ for a budget of 403.20 mm³. Both
 trigger the additional volume screen. See the [two-resolution study](verification/research-results.md)
 for the 0.5 mm control. In the
 first, 64 cells around the fixed bores lie outside the largest

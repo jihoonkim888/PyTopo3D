@@ -53,18 +53,21 @@ smooth, projected or only full and empty cells.
 | Result | Parts |
 |---|---:|
 | Closed when read back, and nothing outside the drawn part | 3,807 |
-| The drawn part touches itself along a line, reported by a warning | 18 |
-| Refused by `load_stl` | 375 |
+| Saved with a warning, since the drawn part touches itself along a line | 18 |
+| Refused by `load_stl` for the same reason | 375 |
 
-`load_stl` refuses a part whose surface is not closed because it touches itself,
-and one with a face through the centres of cells.
+A hole that just reaches a face touches it along such a line. Four triangles can
+share an edge there, and many programs call the file open. `load_stl` refuses a
+part with such an edge. In the 18 other parts it first appears in the saved file.
 
 ## Reproduce
 
-Use new folders. The 2 mm run takes about ten minutes.
+Use new folders. The 2 mm run takes about ten minutes, the others less.
 
 ```bash
 python -m pip install -e ".[cad,validation,pardiso]" cadquery
-python scripts/verify_parts.py --pitch 4 --out parts-4 --finer 1 --tets
+for pitch in 4 3 2.5 2; do
+  python scripts/verify_parts.py --pitch $pitch --out parts-$pitch --finer 1 --tets
+done
 python scripts/verify_parts.py --random 4200
 ```

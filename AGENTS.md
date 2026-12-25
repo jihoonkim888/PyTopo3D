@@ -79,7 +79,7 @@ pytest          # from the repo root
 - `tests/browser/` — the viewer in Chromium and JupyterLab. **Not part of CI** — run it after a change to `drawing/` (see `tests/browser/README.md`).
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
-CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone.
+CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone, except the documents that the package installs.
 
 ## Conventions and invariants you must respect
 
@@ -99,7 +99,7 @@ if HAS_CUPY and (... cp / cusp references ...):
 Breaking it (a stray `or`, a missing guard in a CPU branch) crashes CPU-only runs with `NameError` — this was issue #7. Keep the idiom in any new GPU code.
 
 ### 3. Determinism / golden master
-`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The default CPU **solver** is the matrix-free one for every grid. With `matrix_free=False` the solve goes to `utils/solver.py`, which uses `pypardiso.spsolve` whenever `pypardiso` is importable (the `[pardiso]` extra) and scipy `spsolve` otherwise. A test that compares closely with an archived solve must pass `matrix_free=False`. The golden test allows 2% of the cells to move and runs with both solvers. CI deliberately installs deps **without** `pypardiso`, so the golden tests run on scipy `spsolve` and match the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
+`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The default CPU **solver** is the matrix-free one for every grid. With `matrix_free=False` the solve goes to `utils/solver.py`, which uses `pypardiso.spsolve` whenever `pypardiso` is importable (the `[pardiso]` extra) and scipy `spsolve` otherwise. A test that compares closely with an archived solve must pass `matrix_free=False`. The golden test allows 2% of the cells to move and runs with both solvers. CI deliberately installs deps **without** `pypardiso`, so the golden test with `matrix_free=False` runs on scipy `spsolve` like the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
 
 The matrix-free CPU code avoids threaded BLAS in its loops (`BATCH`, `einsum`). Keep it that way: a pool of threads woken for thousands of small products made it ten times slower on a busy machine.
 

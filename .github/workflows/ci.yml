@@ -1,9 +1,10 @@
 name: CI
 
 # Runs for pull requests, and for main after a merge. Changes to text and pictures
-# alone are skipped, except for the three guides that test_guides.py runs. Notebooks
-# count as code, since test_examples.py checks them. Start a run for any other branch
-# from the Actions tab.
+# alone are skipped, except for the four documents that the package installs, since
+# pip fails without them and test_guides.py runs three of them. Notebooks count as
+# code, since test_examples.py checks them. Start a run for any other branch from the
+# Actions tab.
 on:
   push:
     branches: [main]
@@ -18,6 +19,7 @@ on:
       - "docs/lighten-a-part.md"
       - "docs/flat-bracket.md"
       - "docs/training-data.md"
+      - "docs/limitations.md"
   pull_request:
     paths:                 # keep equal to the list above
       - "**"
@@ -30,6 +32,7 @@ on:
       - "docs/lighten-a-part.md"
       - "docs/flat-bracket.md"
       - "docs/training-data.md"
+      - "docs/limitations.md"
   workflow_dispatch:
 
 jobs:
