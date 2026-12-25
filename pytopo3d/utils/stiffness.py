@@ -2,7 +2,8 @@
 Stiffness matrix generation for 3D topology optimization.
 
 This module contains the function to generate the element stiffness matrix
-for a hexahedral (H8) element.
+for a hexahedral (H8) element. It is a translation of lk_H8 in Top3d by
+K. Liu and A. Tovar (2014). See THIRD_PARTY_NOTICES.txt.
 """
 
 import numpy as np

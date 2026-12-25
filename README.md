@@ -196,4 +196,4 @@ If you use PyTopo3D, cite the [software archive](https://doi.org/10.5281/zenodo.
 }
 ```
 
-PyTopo3D builds on [Liu and Tovar’s Top3d](https://doi.org/10.1007/s00158-014-1107-x). See the [contribution guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/CONTRIBUTING.md), [changelog](https://github.com/jihoonkim888/PyTopo3D/blob/main/CHANGELOG.md) and [MIT license](https://github.com/jihoonkim888/PyTopo3D/blob/main/LICENSE).
+PyTopo3D began as a Python port of [Top3d](https://github.com/kliu99/Top3d) by [Liu and Tovar](https://doi.org/10.1007/s00158-014-1107-x). See the [contribution guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/CONTRIBUTING.md), [changelog](https://github.com/jihoonkim888/PyTopo3D/blob/main/CHANGELOG.md), [MIT license](https://github.com/jihoonkim888/PyTopo3D/blob/main/LICENSE) and [third-party notices](https://github.com/jihoonkim888/PyTopo3D/blob/main/THIRD_PARTY_NOTICES.txt).

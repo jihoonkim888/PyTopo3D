@@ -2,7 +2,9 @@
 Assembly utilities for 3D topology optimization.
 
 This module contains helper functions for assembling the force vector,
-boundary conditions, and element DOF matrices.
+boundary conditions, and element DOF matrices. The default load and the
+numbering of nodes and degrees of freedom follow Top3d by K. Liu and
+A. Tovar (2014). See THIRD_PARTY_NOTICES.txt.
 """
 
 from typing import Optional, Tuple

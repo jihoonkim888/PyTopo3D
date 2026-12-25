@@ -234,6 +234,14 @@ def voxel_to_stl_tpms(
     """
     Converts a 3D density mask from a numpy array or file to a STL mesh with a TPMS infill and a shell.
 
+    This is an illustrative construction. The result keeps neither the volume nor
+    the stiffness of the optimized design. Check the mesh before you print it.
+
+    The map from density to κ is a stiffness law for gyroid lattices by N. Strömberg,
+    Optimal grading of TPMS-based lattice structures with transversely isotropic elastic
+    bulk properties, Engineering Optimization 53(11), 1871-1883, 2021,
+    https://doi.org/10.1080/0305215X.2020.1837790. Here it sets the level κ of the gyroid.
+
     Args:
         input_npy_path: Path to the input numpy file containing the 3D density array or the array itself.
         output_stl_path: Path for the output STL file. If None, the trimesh object is returned.

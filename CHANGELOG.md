@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   options stay the same. Each GIF frame shows one saved state.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib
   load when a function needs them.
+- The package now carries `THIRD_PARTY_NOTICES.txt` with the licence of
+  Top3d, the MATLAB program that PyTopo3D was ported from.
 - The package now carries two small cuts of the Old Standard font under
   the SIL Open Font License, so its licence reads `MIT AND OFL-1.1`. The
   code stays under MIT and your pictures under neither.

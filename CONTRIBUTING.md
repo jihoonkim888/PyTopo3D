@@ -43,6 +43,15 @@ PYTOPO3D_V040_WHEEL="$ref_dir/pytopo3d-0.4.0-py3-none-any.whl" OPENBLAS_NUM_THRE
 The [control study](docs/verification/output-quality.md#control-checks)
 explains when different BLAS kernels affect an archived density trace.
 
+## Licence of contributions
+
+Contributions are released under the [MIT License](LICENSE). By opening a pull
+request you confirm that you may license your work this way. If you adapt code
+from elsewhere, name its source and licence and add them to
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+## Pull requests
+
 Keep each pull request focused. Add a test that fails before a fix, report
 the commands and results, and update examples affected by API changes.
 Use [the numerical protocol](docs/verification/plan.md) for solver work.

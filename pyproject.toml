@@ -13,7 +13,7 @@ authors = [
 ]
 # The font cuts in pytopo3d/drawing/fonts are under the OFL. Everything else is MIT.
 license = "MIT AND OFL-1.1"
-license-files = ["LICENSE", "pytopo3d/drawing/fonts/OFL.txt"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "pytopo3d/drawing/fonts/OFL.txt"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

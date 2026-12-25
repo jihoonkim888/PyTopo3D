@@ -39,6 +39,16 @@ def test_gpu_extra_declared():
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib requires Python 3.11+")
+def test_notices_ship_with_the_package():
+    """The licence of Top3d asks for its notice in every copy."""
+    import tomllib
+
+    files = tomllib.loads(PYPROJECT.read_text())["project"]["license-files"]
+    assert {"LICENSE", "THIRD_PARTY_NOTICES.txt"} <= set(files)
+    assert all((ROOT / name).is_file() for name in files)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib requires Python 3.11+")
 @pytest.mark.parametrize(
     "machine, offered",
     [("x86_64", True), ("AMD64", True), ("arm64", False), ("aarch64", False)],

@@ -52,6 +52,15 @@ stops with an error that suggests `matrix_free=False`.
 See [accuracy, timings and memory](verification/cpu-matrix-free.md) against the
 direct solvers and the recorded CUDA designs, with timings on an Apple M3.
 
+Both matrix-free solvers combine published methods.
+[Dick et al. (2011)](https://doi.org/10.1016/j.simpat.2010.11.005) solve voxel
+elasticity on a GPU with 27-point products and Galerkin multigrid.
+[Amir et al. (2014)](https://doi.org/10.1007/s00158-013-1015-5) use multigrid
+as a preconditioner in topology optimization.
+[Wu et al. (2016)](https://doi.org/10.1109/TVCG.2015.2502588) and
+[Träff et al. (2023)](https://doi.org/10.1016/j.cma.2023.116043) take this to
+large designs on GPUs.
+
 ## On a GPU
 
 A GPU request selects matrix-free CUDA. Install the GPU extra with `python -m pip install ".[gpu]"` on a
