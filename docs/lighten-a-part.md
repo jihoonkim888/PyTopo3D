@@ -20,7 +20,7 @@ The picture comes from a 2 mm grid. The code below uses 4 mm to finish
 sooner, so its arm comes out rougher and its pin seat thicker.
 
 ```sh
-python -m pip install "pytopo3d[cad]" cadquery manifold3d
+python -m pip install "pytopo3d[cad]" cadquery
 ```
 
 ## Start with the part
@@ -74,51 +74,36 @@ print(result.info["stop_reason"], topo.evaluate(problem, result)["flags"])
 Go on if it prints `converged []`. A flag names a check that failed, such as
 a lost load path. See [output checks](verification/output-quality.md).
 
-## Cut it to the drawn shape
+`result.draw()` shows the design in a notebook, and
+`result.draw().save("bracket.png")` writes a picture.
+
+## Save the part
 
 The raw surface follows the grid, so a 6.6 mm hole on a 4 mm grid comes out
-wrong. Let the design run a little past the part, then cut it once with the
-original.
+wrong. Save the design as a part instead. It is cut once with the original, so
+every face and hole that the design reaches has its drawn size.
 
 ```python
-import numpy as np
-import trimesh
-from scipy.ndimage import distance_transform_edt
-
-def as_mesh(solid):
-    cq.exporters.export(solid, "solid.stl", tolerance=0.02)
-    return trimesh.load("solid.stl")
-
-# Two more cells on every side. Cells outside the part copy the nearest one inside.
-inside = np.pad(part.inside, 2)
-nearest = distance_transform_edt(~inside, return_distances=False, return_indices=True)
-rough = topo.voxel_to_stl(np.pad(result.density, 2)[tuple(nearest)], smooth_mesh=False)
-rough.vertices = (rough.vertices - 2) * part.pitch + part.origin  # cells to mm
-
-original = cq.importers.importStep("bracket.step")
-light = trimesh.boolean.intersection([rough, as_mesh(original)], engine="manifold")
-light.export("bracket-light.stl")
+result.export_part("bracket-light.stl")
+print(result.summary("bracket-light.stl", g_per_cm3=2.7))  # aluminum
 ```
 
-Every face and hole that the design reaches now has its drawn size. The other
-surfaces show the cells of the grid, and a finer `pitch` makes them smaller.
+```text
+bracket-light.stl: one closed piece, 132 × 80 × 80 mm
 
-## Compare before and after
+                          original   this design
+volume                     297 cm³       156 cm³
+weight                       803 g         421 g
+sag along the load      0.00813 mm     0.0201 mm
+largest movement        0.00995 mm     0.0236 mm
 
-```python
-before = topo.evaluate(problem, part.inside.astype(float))["physical"]["compliance"]
-print("volume", as_mesh(original).volume, light.volume)     # mm³
-print("sag", before / 490, result.info["compliance"] / 490)  # mm under the load
+No material lies outside the original part, so every hole is open to its drawn size.
+Movements come from the 4 mm grid. Strength is not checked.
 ```
 
-| | Original | Lighter |
-|---|---:|---:|
-| Volume | 297 cm³ | 156 cm³ |
-| Sag under 50 kg | 0.008 mm | 0.020 mm |
-
-For one load, compliance divided by the force is the sag under that load. Both
-values come from the 4 mm grid. They say nothing about strength. Check the
-final file in a separate analysis before you load it.
+The other surfaces show the cells of the grid. A finer `pitch` makes these
+smaller. The sag is the movement of the pin under the 50 kg. It says nothing
+about strength. Check the final file in a separate analysis before you load it.
 
 ## Start from an STL file
 
@@ -147,8 +132,7 @@ problem.fix(part.faces("ymin", where=screws))
 
 STL has no units, so check the size first. If `load_stl` stops with
 `STL crosses cell centres`, change the pitch a little, say from 2.5 to 2.4.
-To cut the result as above, use `trimesh.load("mount.stl")` in place of
-`as_mesh(original)`, and leave out the line that reads the STEP file.
+Save the result in the same way. It is cut with the STL file.
 
 ## Stiffer with the same material
 

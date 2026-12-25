@@ -72,7 +72,7 @@ def test_lighten_a_part(follow):
     pytest.importorskip("cadquery")
     pytest.importorskip("manifold3d")
     names = follow("lighten-a-part.md", updates=12)
-    light, original = names["light"], names["as_mesh"](names["original"])
+    light, original = trimesh.load("bracket-light.stl"), names["part"].part
     assert light.is_volume and light.volume < 0.75 * original.volume
     # The four bolt holes keep their 3.3 mm radius on a 4 mm grid.
     for y in (-30, 30):
