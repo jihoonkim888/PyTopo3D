@@ -66,8 +66,9 @@ def test_gpu_defaults_and_archived_settings(tmp_path):
     pinned = topo.OptimizationSettings.load(path)
     assert pinned.matrix_free is True
     assert replace(pinned, use_gpu=False, matrix_free=None) == cpu
+    # 0.6.1 wrote null for its CPU default, which was a direct solver.
     path.write_text('{"use_gpu": false, "matrix_free": null}')
-    assert topo.OptimizationSettings.load(path).matrix_free is None
+    assert topo.OptimizationSettings.load(path).matrix_free is False
     path.write_text('{"use_gpu": true}')
     legacy = topo.OptimizationSettings.load(path)
     assert legacy.matrix_free is False and legacy.convergence_steps == 1

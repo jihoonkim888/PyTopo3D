@@ -54,9 +54,10 @@ class OptimizationSettings:
         if not isinstance(record, dict):
             raise ValueError("Expected a settings object")
         record.setdefault("convergence_steps", 1)
-        # Saved GPU runs predating the selector used assembled CuPy.
-        if record.get("use_gpu"):
-            record.setdefault("matrix_free", False)
+        # Files without a choice are older than the matrix-free default of their device.
+        if not record.get("use_gpu") and record.get("matrix_free") is None:
+            record["matrix_free"] = False
+        record.setdefault("matrix_free", False)
         return cls(**record)
 
 

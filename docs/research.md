@@ -11,9 +11,10 @@ solver on the CPU set `matrix_free=False`. For matrix-free CUDA, pass
 `compare`. For assembled CUDA, also set `matrix_free=False` on each call.
 These evaluation calls default to CPU even for GPU-generated results.
 Save `settings.to_dict()` to JSON to record the selected backend and
-load the file with `topo.OptimizationSettings.load(path)`. When changing
-devices, use `dataclasses.replace(settings, use_gpu=True, matrix_free=None)`,
-since a saved `matrix_free=False` stays in force.
+load the file with `topo.OptimizationSettings.load(path)`. A saved
+`matrix_free=False` stays in force on another device. Go back to the default
+with `dataclasses.replace(settings, use_gpu=True, matrix_free=None)`, or with
+`use_gpu=False` for the CPU.
 The evaluation and STL APIs accept roundoff up to 1e-12 outside [0, 1]
 and bound these values before checking masks. Larger excursions raise
 `ValueError`. The original array stays unchanged.
@@ -85,7 +86,8 @@ print(checks["grid_verification"], checks["verification"], checks["flags"])
 
 `result.draw()` shows the design on these conditions. For a part from STEP or
 STL, [`result.export_part`](python-api.md#save-a-part) trims the design with the
-part, so that its holes and faces keep their drawn size.
+part, so that its holes and faces keep their drawn size. A problem loaded from
+a file needs the part again as `trim_to`.
 
 Save the JSON and its neighbouring NPZ together under their original
 names. Their fingerprint covers the material, grid, masks and resolved
@@ -102,9 +104,10 @@ A short budget can therefore end with `maxloop` even if the last update
 was small. Read `result.info["stable_steps"]` and `result.info["stop_reason"]`.
 History frequency has no effect. For a saved run, use
 `topo.OptimizationSettings.load("settings.json")`. If the count is
-absent, the loader restores the historical single-update rule. New calls to
-`OptimizationSettings()` use three. See the [stopping study](verification/stopping.md)
-and the
+absent, the loader restores the historical single-update rule. CPU runs saved
+by 0.6.1 or earlier load with `matrix_free=False`, the solver they used. New
+calls to `OptimizationSettings()` use three updates and the matrix-free solver.
+See the [stopping study](verification/stopping.md) and the
 [array reference](python-api.md) for continuation, solver and history.
 
 ## Compare another method
