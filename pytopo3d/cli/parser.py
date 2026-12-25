@@ -17,8 +17,7 @@ def add_gpu_options(parser):
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument(
         "--matrix-free", action="store_true", default=None,
-        help="Never assemble the stiffness matrix. By default the CPU picks the faster "
-        "solver for the grid and CUDA is matrix-free",
+        help="Never assemble the stiffness matrix. This is the default on the CPU and on CUDA",
     )
     backend.add_argument(
         "--assembled", dest="matrix_free", action="store_false", default=None,
@@ -28,8 +27,8 @@ def add_gpu_options(parser):
 
 
 def resolve_gpu_backend(parser, args):
-    """Record the CUDA default explicitly. None on the CPU leaves the choice to the grid."""
-    if args.gpu and args.matrix_free is None:
+    """Record the default explicitly."""
+    if args.matrix_free is None:
         args.matrix_free = True
 
 

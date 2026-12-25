@@ -19,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Result.filtered_density`.
 - Solve large grids on the CPU without assembling the stiffness matrix. The
   [matrix-free solver](docs/matrix-free.md#on-the-cpu) needs only NumPy and
-  SciPy and runs on every platform, including Apple silicon. Request it on
-  any grid with `matrix_free=True` or `--matrix-free`.
+  SciPy and runs on every platform, including Apple silicon.
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`
@@ -35,13 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Pick the CPU solver by the size and shape of the grid. Grids that are
-  expensive to factorize now use the matrix-free solver. In the
+- The CPU now uses the matrix-free solver by default. In the
   [recorded comparisons](docs/verification/cpu-matrix-free.md) no thresholded
   design changed, and one of twelve benchmarks took one update less. Pass
   `matrix_free=False` or `--assembled` for the direct solver.
-- Make PyPardiso optional. Install `pytopo3d[pardiso]` to use it for small
-  grids on x86-64. Without it the download is about a quarter of its size.
+- Make PyPardiso optional. Install `pytopo3d[pardiso]` for a faster direct
+  solver on x86-64. Without it the download is about a quarter of its size.
 - The `cad` extra installs the Open CASCADE kernel alone, which reads STEP.
   It brings 3 packages instead of more than 30. Install `cadquery` yourself
   to draw a part in Python.

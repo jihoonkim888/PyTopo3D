@@ -18,9 +18,8 @@ from .utils.export import voxel_to_stl
 class OptimizationSettings:
     """Set rmin=R/domain.pitch for world radius R. CPU is the default.
 
-    matrix_free=None picks the faster solver for the grid on the CPU and the
-    matrix-free solver on CUDA. False assembles the stiffness matrix and True
-    never does. When switching devices, set matrix_free=None in dataclasses.replace.
+    By default neither device assembles the stiffness matrix. matrix_free=False
+    selects a direct solver on the CPU and assembled CUDA on a GPU.
     """
 
     rmin: float = 1.5
@@ -39,12 +38,12 @@ class OptimizationSettings:
     matrix_free: bool | None = None
 
     def to_dict(self):
-        """Pin the CUDA solver for replay. An automatic choice on the CPU stays open."""
+        """Name the solver that None selects, so that a replay does not depend on the default."""
         record = asdict(self)
         for key in ("use_gpu", "matrix_free"):
             if isinstance(record[key], np.bool_):
                 record[key] = bool(record[key])
-        if self.use_gpu and self.matrix_free is None:
+        if self.matrix_free is None:
             record["matrix_free"] = True
         return record
 

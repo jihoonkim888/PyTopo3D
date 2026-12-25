@@ -125,12 +125,12 @@ jobs:
           assert platform.machine() == "arm64"
           problem, settings = topo.benchmark("mbb")
           result = topo.optimize(problem, settings)
-          assert result.info["solver"].startswith("SciPy")
+          assert "matrix-free" in result.info["solver"]
           assert result.info["stop_reason"] == "converged"
           assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
           for name in ("design.png", "design.html"):
               assert result.draw().save(name).stat().st_size > 20_000
-          # A larger grid picks the matrix-free solver. Compare it with the direct one.
+          # Compare the default solver with SciPy, the only direct one here.
           problem = topo.Problem.from_cells(topo.Box(16, 12, 12), volume_fraction=0.35)
           new, direct = (
               topo.optimize(
@@ -138,7 +138,7 @@ jobs:
               )
               for choice in (None, False)
           )
-          assert "matrix-free" in new.info["solver"]
+          assert direct.info["solver"].startswith("SciPy")
           np.testing.assert_allclose(new.density, direct.density, atol=1e-6)
           PY
 

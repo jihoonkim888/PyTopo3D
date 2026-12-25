@@ -60,15 +60,6 @@ def _factor_work(shape):
     return 3 * a * b * c * (3 * a * b) ** 2
 
 
-def beats_direct(shape, direct_solver):
-    """Whether multigrid should replace a direct solver for this grid.
-
-    Small and slender grids factorize quickly and stay direct. The limits come
-    from the timings in docs/verification/cpu-matrix-free.md.
-    """
-    return _factor_work(shape) > (1e9 if "Pardiso" in direct_solver else 1e8)
-
-
 class Cone:
     """Distance-weighted filter sum by FFT. The padding keeps wrapped weights out."""
 

@@ -86,8 +86,12 @@ def test_scatter_and_equilibrium():
         assert value == pytest.approx(c, rel=1e-8)
 
 
-def test_three_updates_and_saved_objectives():
-    out, hist = top3d(**CASE, preserve_loads=False, save_history=True, history_frequency=1)
+@pytest.mark.parametrize("matrix_free", [None, False])
+def test_three_updates_and_saved_objectives(matrix_free):
+    out, hist = top3d(
+        **CASE, preserve_loads=False, save_history=True, history_frequency=1,
+        matrix_free=matrix_free,
+    )
     coords = np.array(list(np.ndindex(out.shape)))
     H = np.maximum(0, 1.6 - np.linalg.norm(coords[:, None] - coords[None, :], axis=2))
     A = H / H.sum(axis=1)[:, None]

@@ -5,17 +5,15 @@ repository root. The [migration guide](verification/migration.md) covers
 stopping and STL defaults. See the [quickstart](quickstart.md) for the
 array API.
 
-On the CPU the size and shape of the grid decide between a direct and a
-matrix-free solver. Set `matrix_free=False` or `True` to decide yourself.
-For matrix-free CUDA, pass `use_gpu=True` to
-`OptimizationSettings` and to each call to `evaluate` or `compare`.
-For assembled CUDA, also set `matrix_free=False` on each call.
+The default solver never assembles the stiffness matrix. For a direct
+solver on the CPU set `matrix_free=False`. For matrix-free CUDA, pass
+`use_gpu=True` to `OptimizationSettings` and to each call to `evaluate` or
+`compare`. For assembled CUDA, also set `matrix_free=False` on each call.
 These evaluation calls default to CPU even for GPU-generated results.
 Save `settings.to_dict()` to JSON to record the selected backend and
 load the file with `topo.OptimizationSettings.load(path)`. When changing
-devices, use `dataclasses.replace(settings, use_gpu=False, matrix_free=None)`
-for CPU or set `use_gpu=True, matrix_free=None` for the default GPU solver.
-A saved `matrix_free=False` stays in force on the CPU and selects the direct solver.
+devices, use `dataclasses.replace(settings, use_gpu=True, matrix_free=None)`,
+since a saved `matrix_free=False` stays in force.
 The evaluation and STL APIs accept roundoff up to 1e-12 outside [0, 1]
 and bound these values before checking masks. Larger excursions raise
 `ValueError`. The original array stays unchanged.

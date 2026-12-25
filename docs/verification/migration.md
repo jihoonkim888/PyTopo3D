@@ -2,9 +2,8 @@
 
 ## From 0.6.1 to the next release
 
-- The CPU no longer always uses a direct solver. For grids that are expensive
-  to factorize, `matrix_free=None` now selects a
-  [matrix-free solver](../matrix-free.md#on-the-cpu). In the
+- The CPU no longer uses a direct solver by default. `matrix_free=None` now
+  selects a [matrix-free solver](../matrix-free.md#on-the-cpu). In the
   [recorded comparisons](cpu-matrix-free.md) no thresholded design changed, and
   one of twelve benchmarks took one update less. To repeat an earlier CPU run
   with the same arithmetic, pass `matrix_free=False` or `--assembled`.
@@ -14,9 +13,11 @@
   for CPU runs, where it now names the direct solver. It used to load as `None`.
   When you move such settings to a GPU, `replace(settings, use_gpu=True,
   matrix_free=None)` selects the default CUDA solver.
-- PyPardiso is no longer installed by default. An existing installation is
-  still used for the grids that stay direct. To add it on x86-64, install
+- PyPardiso is no longer installed by default. With `matrix_free=False` an
+  existing installation is still used. To add it on x86-64, install
   `pytopo3d[pardiso]`.
+- `settings.to_dict()` records `matrix_free=true` for the default on the CPU
+  too, so that a replay does not depend on the default of a later release.
 
 ## From 0.5.0 to 0.6.0
 

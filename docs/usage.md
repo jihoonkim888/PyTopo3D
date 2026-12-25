@@ -4,7 +4,7 @@ Run checkout examples from the repository root. See also the [quickstart](quicks
 
 This code performs 3D structural topology optimization using the SIMP (Solid Isotropic Material with Penalization) method. It is designed to be efficient by utilizing:
 
-- A matrix-free multigrid solver for large grids and a direct solver for small ones, on the CPU
+- A matrix-free multigrid solver on the CPU, with a direct solver as an option
 - An optional CUDA solver
 - Support for obstacle regions where no material can be placed
 - Flexible obstacle configuration via JSON files
@@ -384,8 +384,8 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
 
 `--gpu` and `use_gpu=True` select matrix-free H8 and multigrid. Add
 `--assembled` or `matrix_free=False` for the earlier assembled solver.
-Without `--gpu` the grid decides between a direct and a matrix-free CPU
-solver. The same two options, `--assembled` and `--matrix-free`, override it.
+Without `--gpu` the CPU solver is matrix-free as well, and `--assembled`
+selects a direct one.
 Both GPU modes require CuPy and a visible CUDA device. See the [solver comparison](matrix-free.md). The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
 
 ### Experiment Management

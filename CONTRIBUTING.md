@@ -23,7 +23,7 @@ python -m pytest -q
 python examples/01_cantilever.py
 ```
 
-An editable install solves small grids with SciPy. To repeat the suite with
+The tests of the direct solver run on SciPy. To repeat the suite with
 PyPardiso on x86-64, install `-e ".[pardiso]"` in a second environment. For
 CUDA changes follow the [GPU test instructions](tests/gpu/README.md). For
 changes to drawings follow the [browser test instructions](tests/browser/README.md).

@@ -5,30 +5,24 @@ parameters and stopping rule apply to every solver.
 
 | Request | Fine stiffness | Linear solver |
 | --- | --- | --- |
-| Default, small or slender grid | Assembled sparse | Direct, PyPardiso when installed, otherwise SciPy |
-| Default, any other grid | H8 product on the full grid | NumPy conjugate gradients with multigrid |
-| `matrix_free=True` | H8 product on the full grid | NumPy conjugate gradients with multigrid |
-| `matrix_free=False` | Assembled sparse | Direct, as above |
+| Default | H8 product on the full grid | NumPy conjugate gradients with multigrid |
+| `matrix_free=False` | Assembled sparse | Direct, PyPardiso when installed, otherwise SciPy |
 | `use_gpu=True` | H8 stencil on the full grid | CuPy conjugate gradients with multigrid |
 | `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi |
 
-`info["solver"]` names the one that ran. The CLI has `--matrix-free` and
-`--assembled` for the same choices. The matrix-free CPU solver is newer than
-the 0.6.1 package, which always uses a direct solver on the CPU.
+`info["solver"]` names the one that ran. In the CLI, `--assembled` stands for
+`matrix_free=False`. The matrix-free CPU solver is newer than the 0.6.1
+package, which always uses a direct solver on the CPU.
 
 ## On the CPU
 
 Nothing else needs to be installed. The solver uses NumPy and SciPy and runs
 on Linux, macOS and Windows, with or without an Intel processor.
 
-A direct solver is hard to beat on a small grid. Its cost then grows quickly
-with the smallest cross-section, so shape matters as much as size. With
-a ≤ b ≤ c nodes along the three axes, PyTopo3D estimates the work of a
-factorization as `3abc(3ab)²`. Above 1e8 it uses the matrix-free solver instead
-of SciPy, and above 1e9 instead of PyPardiso. A cube switches at 8 and at 12
-cells per side. A beam of two by two cells stays direct at any practical length.
-On x86-64, `python -m pip install "pytopo3d[pardiso]"` adds PyPardiso for the
-grids that stay direct.
+Ask for a direct solver with `matrix_free=False` to check a result with other
+arithmetic or to repeat a run of an earlier release. Its time and memory grow
+quickly with the grid. On x86-64, `python -m pip install "pytopo3d[pardiso]"`
+adds PyPardiso, a much faster direct solver than SciPy.
 
 The product gathers the 24 corner values of every cell, multiplies them by the
 element matrix and adds the forces back. The preconditioner is a V-cycle with

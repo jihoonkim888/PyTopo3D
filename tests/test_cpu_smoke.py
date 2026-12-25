@@ -59,17 +59,19 @@ def test_apply_filter_cpu_runs():
     assert np.allclose(out, x)  # identity filter is a no-op
 
 
-def test_top3d_cpu_end_to_end(small_case):
+@pytest.mark.parametrize("matrix_free", [None, False])
+def test_top3d_cpu_end_to_end(small_case, matrix_free):
     """The full optimization loop must run to completion on CPU (the path #7 broke)."""
-    xPhys = top3d(**small_case)
+    xPhys = top3d(**small_case, matrix_free=matrix_free)
     expected = (small_case["nely"], small_case["nelx"], small_case["nelz"])
     assert xPhys.shape == expected
     assert np.isfinite(xPhys).all()
 
 
-def test_density_bounds_and_volume(small_case):
+@pytest.mark.parametrize("matrix_free", [None, False])
+def test_density_bounds_and_volume(small_case, matrix_free):
     """Physical invariants, independent of platform / BLAS."""
-    xPhys = top3d(**small_case)
+    xPhys = top3d(**small_case, matrix_free=matrix_free)
     assert xPhys.min() >= -1e-9
     assert xPhys.max() <= 1.0 + 1e-9
     # Volume constraint is enforced on the design domain (no obstacles here).

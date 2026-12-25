@@ -589,27 +589,17 @@ def test_overflowing_sensitivities_are_refused():
         spring(0.1, 1.0, radius=0.1, slope=3e307)
 
 
-def test_the_grid_decides_when_nothing_is_requested():
-    """Counts are in cells. Shape matters more, since a slender grid factorizes fast."""
-    for solver, block in (("SciPy spsolve (single-core)", 8), ("PyPardiso (multi-core)", 12)):
-        assert not cpu.beats_direct((block - 1,) * 3, solver)
-        assert cpu.beats_direct((block + 1,) * 3, solver)
-        assert cpu.beats_direct((30, 60, 20), solver)
-        assert not cpu.beats_direct((2, 1000, 2), solver)
-        assert not cpu.beats_direct((3, 24, 4), solver)
-
-
-def test_automatic_choice_and_override():
-    problem = topo.Problem.from_cells(topo.Box(16, 12, 12), volume_fraction=0.35)
-    settings = topo.OptimizationSettings(rmin=2.0, maxloop=2)
+@pytest.mark.parametrize("cells", [(16, 12, 12), (3, 2, 2), (40, 2, 2), (12, 9, 1)])
+def test_the_default_never_assembles(cells):
+    """Also on small and slender grids, which a direct solver factorizes quickly."""
+    problem = topo.Problem.from_cells(topo.Box(*cells), volume_fraction=0.5)
+    settings = topo.OptimizationSettings(maxloop=1)
     names = {
         option: topo.optimize(problem, replace(settings, matrix_free=option)).info["solver"]
         for option in (None, True, False)
     }
     assert names[None] == names[True] == cpu.NAME
     assert "matrix-free" not in names[False]
-    small, settings = topo.benchmark("mbb")
-    assert "matrix-free" not in topo.optimize(small, settings).info["solver"]
 
 
 def test_whole_optimization_matches_the_direct_solver(deep):
