@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cells its width. See [save a part](docs/python-api.md#save-a-part).
 - Print volume, weight and sag of a design next to those of the original with
   `result.summary("part.stl", g_per_cm3=2.7)` or `topo.summary`.
+- Stop a run once more updates hardly help. With `gain_tolerance=0.001` in
+  `OptimizationSettings`, `top3d` or `--gain-tolerance`, a run ends when 50
+  updates lowered the compliance by at most 0.1%. See
+  [stopping on a small gain](docs/verification/stopping.md#stop-on-a-small-gain).
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`

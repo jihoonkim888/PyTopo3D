@@ -88,6 +88,12 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Consecutive final-stage updates within tolx (1 restores the old stopping rule)",
     )
     basic_group.add_argument(
+        "--gain-tolerance",
+        type=float,
+        default=None,
+        help="Also stop when 50 updates improve the compliance by at most this share, such as 0.001",
+    )
+    basic_group.add_argument(
         "--maxloop",
         type=int,
         default=2000,
@@ -240,6 +246,8 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     resolve_gpu_backend(parser, parsed)
     if parsed.convergence_steps < 1:
         parser.error("--convergence-steps must be positive")
+    if parsed.gain_tolerance is not None and not 0 <= parsed.gain_tolerance < 1:
+        parser.error("--gain-tolerance must be from 0 to below 1")
     if (not parsed.output.endswith(".npy") or os.path.basename(parsed.output) != parsed.output
             or parsed.output == "design_space_mask.npy"):
         parser.error("--output must be a .npy filename other than design_space_mask.npy")

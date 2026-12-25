@@ -105,7 +105,7 @@ def verification_summary(report, stop_reason, *, require_stl=False):
         geometry_passed=geometry,
         reanalysis_passed=solved,
         screening_flags=screens,
-        verified=stop_reason == "converged" and geometry and solved and not report["flags"],
+        verified=stop_reason in ("converged", "settled") and geometry and solved and not report["flags"],
     )
 
 

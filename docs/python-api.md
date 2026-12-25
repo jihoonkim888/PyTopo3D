@@ -38,6 +38,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | continuation_interval | Positive update count between stages. Both ramps share the same clock. |
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
+| gain_tolerance, gain_steps | Default None and 50. With `gain_tolerance=0.001` a run also stops once the last 50 updates of the final stage lowered the compliance by at most 0.1%. See [stopping on a small gain](verification/stopping.md#stop-on-a-small-gain). |
 | use_gpu | Default False (CPU). True requires CuPy and a visible CUDA device. The returned density is a NumPy array on both paths. |
 | matrix_free | Default None selects the [matrix-free solver](matrix-free.md) on both devices, like True. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
 
@@ -50,7 +51,7 @@ Both request one final objective evaluation.
 | Field | Interpretation |
 |---|---|
 | solver | Backend actually used. Require "CuPy" for a GPU comparison. |
-| stop_reason | `converged` means the stopping rule was met, including at the last allowed update. `maxloop` means the budget expired first. A completely prescribed design is evaluated at step zero. |
+| stop_reason | `converged` means the stopping rule was met, including at the last allowed update. `settled` means that more updates hardly helped, as set by `gain_tolerance`. `maxloop` means the budget expired first. A completely prescribed design is evaluated at step zero. |
 | stable_steps, convergence_steps | Current and required counts. Both appear in callback states too. The counter is zero at initialization and at stage transitions. Any larger change resets it. |
 | fixed_design | True when prescribed material exhausts the budget. No free update is needed and `stable_steps` stays zero. |
 | iterations, change | Completed updates and final stopping measure. |

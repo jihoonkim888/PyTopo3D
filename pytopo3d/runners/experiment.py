@@ -124,6 +124,7 @@ def execute_optimization(
     continuation_interval=50,
     convergence_steps: int = 3,
     matrix_free: Optional[bool] = None,
+    gain_tolerance: Optional[float] = None,
 ) -> Tuple[np.ndarray, Optional[Dict], float]:
     """
     Run the topology optimization process.
@@ -140,6 +141,7 @@ def execute_optimization(
         support_mask: Optional support mask array (nely, nelx, nelz)
         tolx: Convergence tolerance
         convergence_steps: Required consecutive final-stage updates within tolx
+        gain_tolerance: Also stop when 50 updates improve the compliance by at most this share
         maxloop: Maximum number of iterations
         create_animation: Whether to save optimization history for animation
         animation_frequency: Frequency of saving frames for animation
@@ -188,6 +190,7 @@ def execute_optimization(
         obstacle_mask=combined_obstacle_mask,
         tolx=tolx,
         convergence_steps=convergence_steps,
+        gain_tolerance=gain_tolerance,
         maxloop=maxloop,
         save_history=create_animation,
         history_frequency=animation_frequency,

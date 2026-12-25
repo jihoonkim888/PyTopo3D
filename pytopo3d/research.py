@@ -36,6 +36,8 @@ class OptimizationSettings:
     history_frequency: int = 10
     convergence_steps: int = 3
     matrix_free: bool | None = None
+    gain_tolerance: float | None = None
+    gain_steps: int = 50
 
     def to_dict(self):
         """Name the solver that None selects, so that a replay does not depend on the default."""
