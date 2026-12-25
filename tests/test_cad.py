@@ -3,6 +3,7 @@
 import runpy
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -147,6 +148,19 @@ def test_resolved_bracket_roundtrip(tmp_path):
     problem.save(tmp_path / "bracket.json")
     loaded = topo.Problem.load(tmp_path / "bracket.json")
     assert loaded.fingerprint() == problem.fingerprint()
+
+
+def test_a_shape_brings_its_own_kernel(monkeypatch):
+    """build123d 0.15 makes its shapes with nanocct, while CadQuery and STEP files use OCP."""
+    from pytopo3d.cad import _kernel
+
+    nanocct = types.ModuleType("nanocct")
+    monkeypatch.setitem(sys.modules, "nanocct", nanocct)
+    shape = type("TopoDS_Solid", (), {"__module__": "nanocct.TopoDS"})()
+    assert _kernel(shape) is nanocct
+    assert _kernel(plate().val().wrapped).__name__ == _kernel().__name__ == "OCP"
+    with pytest.raises(TypeError, match="Expected a CadQuery, build123d or OCP solid"):
+        topo.from_cad("bracket.step", pitch=1.0)
 
 
 def test_build123d():
