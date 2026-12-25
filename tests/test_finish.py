@@ -155,6 +155,18 @@ def test_a_loose_shell_around_a_held_block_is_left_out(save):
     np.testing.assert_allclose(mesh.bounds, [[7] * 3, [13] * 3], atol=0.01)
 
 
+def test_a_design_that_nothing_touches_is_reported(save):
+    """Every piece stays in the file, since none is more loose than another."""
+    problem, rho = box_problem(), np.zeros((10, 20, 10))
+    rho[4:7, 8:11, 4:7] = 1
+    mesh, _, told = save(problem, rho)
+    assert told == ["No load or support touches the design"]
+    rho[4:7, 13:15, 4:7] = 1
+    more, _, told = save(problem, rho)
+    assert told == ["No load or support touches the design", "The part is in 2 separate pieces"]
+    assert more.volume > 1.5 * mesh.volume
+
+
 def test_a_warning_names_the_line_that_calls(tmp_path):
     problem = box_problem(8, 4, 4)
     rho = np.ones(problem.domain.shape)
@@ -457,14 +469,26 @@ def test_the_summary_compares_with_the_original(drawn, save):
     assert "outside the original part" in str(report) and "beyond the grid" in str(report)
 
 
+def test_a_part_with_gaps_has_no_volume(drawn):
+    """A CAD kernel can fail to mesh a face. The cells of the grid are still known."""
+    problem = drawn()
+    torn = problem.domain.part.copy()
+    torn.update_faces(np.arange(len(torn.faces)) > 0)
+    problem.domain.part = torn
+    report = topo.summary(problem, problem.domain.inside * 1.0, g_per_cm3=2)
+    assert "volume_cm3" not in report["original"] and report["original"]["sag"] > 0
+    assert "has gaps" in str(report) and str(report).splitlines()[3].split()[1] == "-"
+
+
+@pytest.mark.parametrize("third", [0.4979, 0.4999])
 @pytest.mark.parametrize("box", [True, False])
-def test_a_file_has_the_cells_of_its_density(drawn, save, box):
+def test_a_file_has_the_cells_of_its_density(drawn, save, box, third):
     """The third layer lies just below the cutoff, so its centres almost touch the surface."""
     problem = box_problem() if box else drawn()
     problem.nodal_forces[:] = 0
     problem.nodal_forces[5, -1, 1] = (0, 0, -1)
     rho = np.zeros(problem.domain.shape)
-    rho[:, :, :2], rho[:, :, 2] = 1, 0.4979
+    rho[:, :, :2], rho[:, :, 2] = 1, third
     rho *= problem.domain.inside
     _, path, _ = save(problem, rho)
     thin, full = topo.summary(problem, rho), topo.summary(problem, problem.domain.inside * 1.0)

@@ -224,6 +224,7 @@ def test_build123d():
     assert part.shape == (4, 6, 2)
     np.testing.assert_allclose(part.origin, [-0.3, -0.2, -0.1])
     assert part.faces("ymin").area == pytest.approx(0.12)
+    assert part.part.is_volume and part.part.volume == pytest.approx(0.048)
 
 
 def test_mirrored_solid_preserves_outward_orientation():

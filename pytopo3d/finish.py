@@ -166,8 +166,8 @@ def _contour(domain, density, threshold, shape):
     # them, where drawn faces often lie, and leave cracks. So it runs a hair outside, and no
     # cell comes close to its level, which would leave several points in one place.
     gap = min(1e-3, threshold / 4)
-    level = threshold - gap
-    density = np.where(abs(density - level) < gap, threshold, density)
+    level, empty = threshold - gap, threshold - 2 * gap
+    density = np.where((density > empty) & (density < threshold), empty, density)
     rho, before = _carry(domain, density, level, shape)
     field = np.pad(rho.swapaxes(0, 1), 1).astype(np.float32)
     vertices, faces, *_ = marching_cubes(field, level, gradient_direction="ascent")
@@ -192,9 +192,10 @@ def _held(problem, body):
 def _pieces(problem, mesh):
     """Leave out loose pieces that no load or support touches, and report the others."""
     bodies = _bodies(mesh)[::-1]
-    if len(bodies) < 2:
-        return mesh
-    kept = [m for m in bodies if _held(problem, m)] or bodies[:1]  # at least the largest
+    kept = [m for m in bodies if _held(problem, m)]
+    if not kept:
+        _warn("No load or support touches the design")
+        kept = bodies
     loose = len(bodies) - len(kept)
     if loose:
         count = "1 loose piece" if loose == 1 else f"{loose} loose pieces"
@@ -212,10 +213,10 @@ def export_part(problem, design, path, *, trim_to=None, threshold=0.5):
     Faces and holes of the part that the design reaches come out as drawn. The other
     surfaces show the cells of the grid, so a smaller pitch makes them finer. A grid from
     load_step, from_cad or load_stl trims to the part it was made from, and a Box to its
-    faces. trim_to takes a closed mesh, a CAD solid or a STEP or STL file instead, in the
-    coordinates of the problem. A problem loaded from a file needs it. It can be wider than
-    the grid, which gives a design of one layer of cells its width. Loose pieces that no
-    load or support touches are left out with a warning.
+    faces. trim_to takes a closed mesh or an STL file in the coordinates of the problem, or
+    a CAD solid or STEP file, which are converted to its unit. A problem loaded from a file
+    needs it. It can be wider than the grid, which gives a design of one layer of cells its
+    width. Loose pieces that no load or support touches are left out with a warning.
     """
     from .research import _field
 
@@ -320,9 +321,11 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
     cm3 = {"mm": 1e-3, "cm": 1.0, "m": 1e6}[d.unit]
 
     def column(volume, cells):
-        out = dict(volume_cm3=float(volume * cm3))
-        if g_per_cm3 is not None:
-            out["weight_g"] = out["volume_cm3"] * float(g_per_cm3)
+        out = {}
+        if volume is not None:
+            out["volume_cm3"] = float(volume * cm3)
+            if g_per_cm3 is not None:
+                out["weight_g"] = out["volume_cm3"] * float(g_per_cm3)
         if cells is not None:
             out.update(_response(problem, cells, use_gpu, matrix_free) or {})
         return out
@@ -362,8 +365,10 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
     if mesh is not None:
         out["pieces"] = pieces
     if part is not None:
-        out["original"] = column(part.volume, d.inside)
-        if mesh is not None and part.is_volume:
+        out["original"] = column(part.volume if part.is_volume else None, d.inside)
+        if not part.is_volume:
+            notes.append("The surface of the original part has gaps, so its volume is unknown.")
+        elif mesh is not None:
             rest = trimesh.boolean.difference([mesh, part], engine="manifold")
             beyond = 0.0 if rest.is_empty else max(float(rest.volume), 0.0)
             out["outside_original_cm3"] = beyond * cm3
