@@ -192,7 +192,8 @@ python scripts/compare_top3d.py /path/to/top3d.m --reference-oc
 python scripts/compare_top3d.py /path/to/top3d.m --legacy-stop
 ```
 
-Use the CAD and GPU extras for the full repeat. Use new output directories.
+Use the CAD and GPU extras and `cadquery` for the full repeat. Use new output
+directories.
 The large cases can run independently. Compare against the archived
 bracket by adding `--convergence-steps 1` with a different output path.
 Keep the same backend for replay.

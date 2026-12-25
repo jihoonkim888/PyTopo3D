@@ -141,10 +141,12 @@ assert not rho[~inside].any()
 mesh = topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 ```
 
-The importer tests 64 points in every cell. A cell counts if one of them
-lies inside the surface, which must be closed. Cavities stay empty. A 16 × 4 × 8
-bounding box at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts from the
-mask. Details thinner than a quarter of the pitch can be missed.
+The importer tests 125 points in every cell, from border to border. A cell
+counts if one of them lies in the part, so also if the part only touches it.
+Cavities stay empty. A 16 × 4 × 8 bounding box at pitch 1 gives a 17 × 5 × 9
+grid here. Derive counts from the mask. Details thinner than a quarter of the
+pitch can be missed. An opening wider than a cell in the top or bottom raises
+an error. A missing side wall counts as closed.
 Keep the original mesh, pitch and transform if coordinates matter.
 Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an
@@ -159,30 +161,35 @@ surfaces show the cells of the grid, and a smaller pitch makes them finer.
 newer than the 0.6.1 package.
 
 ```python
-part = topo.load_step("bracket.step", pitch=2)
+import pytopo3d as topo
+
+part = topo.load_step("bracket.step", pitch=4)  # the part of the guide below
 problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
 problem.fix(part.faces("xmin"))
 problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))
 problem.preserve(part.faces("xmin"), depth=12)
 problem.preserve(part.faces(type="cylinder", radius=6), depth=6)
-result = topo.optimize(problem, topo.OptimizationSettings(rmin=3, projection=True))
+settings = topo.OptimizationSettings(rmin=1.5, projection=True, continuation_interval=20)
+result = topo.optimize(problem, settings)
 result.export_part("bracket-light.stl")
 print(result.summary("bracket-light.stl", g_per_cm3=2.7))
 ```
 
-For a density array use `topo.export_part(problem, density, path)` and
-`topo.summary(problem, path)`.
+[The guide](lighten-a-part.md#start-with-the-part) makes `bracket.step`. An
+existing file is not overwritten. For a density array use
+`topo.export_part(problem, density, path)` and `topo.summary(problem, path)`.
 
 | Argument of export_part | Meaning |
 |---|---|
-| trim_to | The shape to trim with, as a closed trimesh mesh, a CAD solid or the path of a STEP or STL file, in the coordinates of the problem. By default a grid from `load_step`, `from_cad` or `load_stl` uses its own part and a full box its faces. A problem loaded from a file needs it. It may be wider than the grid, which gives a design of one layer of cells its width. |
+| trim_to | The shape to trim with, as a closed trimesh mesh, a CAD solid or the path of a STEP or STL file, in the coordinates of the problem. By default a grid from `load_step`, `from_cad` or `load_stl` uses its own part and a `Box` its faces. A problem loaded from a file has lost its part and needs it again. It may be wider than the grid, which gives a design of one layer of cells its width. |
 | threshold | Density at which material begins, 0.5 by default. |
 
 Keep at least two cells around a hole. The outer border of a kept region
 follows the grid, so a ring of one cell can come out thinner than drawn.
 Excluded passages follow the grid too. To cut them exactly, pass the part
 without these passages as `trim_to`. Loose pieces that no load or support
-touches are left out with a warning.
+touches are left out with a warning. Another warning appears if the drawn part
+touches itself along a line, since an STL file cannot be closed there.
 
 `summary` returns a dict that prints as a table.
 
@@ -190,7 +197,7 @@ touches are left out with a warning.
 |---|---|
 | design, original | `volume_cm3`, `weight_g` with `g_per_cm3`, `sag`, `largest_movement`, `largest_movement_at` and `solver`. The original is the part that the grid came from. |
 | pieces, outside_original_cm3 | Separate bodies in the file and what lies outside the original. |
-| missing_kept_cells | Cells of `problem.preserve` without material. |
+| missing_kept_cells | Reserved cells without material, including those that a load reserves. |
 | notes | The sentences below the table. |
 
 `sag` is the movement of the loaded places along the load, averaged by force.

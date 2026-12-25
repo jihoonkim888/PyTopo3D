@@ -63,7 +63,8 @@ final fields. Neither the binary work nor connectivity has a target here.
 From a source checkout using Python 3.12.3 and the CPU test dependencies,
 install the optional FEM packages. The measured runs used SciPy's
 `spsolve` with no PyPardiso installed, NumPy 2.5.5, SciPy 1.18.1 and
-Trimesh 5.2.5. A full package install can select PyPardiso instead.
+Trimesh 5.2.5. The script now uses the default matrix-free solver and
+stays within the same limits.
 
 ```bash
 python -m pip install scikit-fem==12.0.2 tetgen==0.8.4

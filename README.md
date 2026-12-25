@@ -51,7 +51,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 python -m pip install pytopo3d==0.6.1
 ```
 
-On ARM machines, including Apple silicon Macs, the CPU solver is SciPy instead of PyPardiso and is much slower. Start with a grid of a few thousand cells.
+In 0.6.1, ARM machines, including Apple silicon Macs, use SciPy instead of PyPardiso on the CPU, which is much slower. Start with a grid of a few thousand cells.
 
 For the CLI and example scripts, clone the repository and run `python -m pip install .` from its root.
 

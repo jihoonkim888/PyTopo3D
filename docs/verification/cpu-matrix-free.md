@@ -32,7 +32,7 @@ medians while the densities change slightly, as during an optimization.
 | 120 × 80 × 1 | 9,600 | not run | 236 | 298 |
 | 60 × 40 × 2 | 4,800 | 749 | 91 | 52 |
 
-The matrix-free solver was faster than SciPy on every grid here. On plates of
+The matrix-free solver was faster on every grid that SciPy ran. On plates of
 one cell and on one slender beam it took up to 26% longer than PyPardiso on four
 threads.
 
