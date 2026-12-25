@@ -141,8 +141,10 @@ assert not rho[~inside].any()
 mesh = topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 ```
 
-The importer samples and fills a surface. A 16 × 4 × 8 bounding box
-at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts from the mask.
+The importer tests 64 points in every cell. A cell counts if one of them
+lies inside the surface, which must be closed. Cavities stay empty. A 16 × 4 × 8
+bounding box at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts from the
+mask. Details thinner than a quarter of the pitch can be missed.
 Keep the original mesh, pitch and transform if coordinates matter.
 Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an

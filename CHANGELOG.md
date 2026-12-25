@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It brings 3 packages instead of more than 30. Install `cadquery` yourself
   to draw a part in Python.
 - Take every conda package from conda-forge in `environment.yml`.
+- `stl_to_design_space` and `--design-space-stl` test 64 points in every cell.
+  A round or slanted part loses cells that it only grazes. An open surface
+  raises an error. See [migration](docs/verification/migration.md).
 - Keep a stored `matrix_free=false` when loading CPU settings. It now selects
   the direct solver. See [migration](docs/verification/migration.md).
 - The CLI draws its PNG files and the GIF in the new way. File names and
@@ -65,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Show every line of a solve once in Google Colab, and in other notebooks
   after `logging.basicConfig()`.
+- Leave closed cavities of an STL design space empty. They were filled with
+  material.
 - Read parts of build123d 0.13 and later. These use newer Open CASCADE
   bindings, which `from_cad` and `load_step` rejected.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`

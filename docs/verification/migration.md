@@ -18,6 +18,12 @@
   `pytopo3d[pardiso]`.
 - `settings.to_dict()` records `matrix_free=true` for the default on the CPU
   too, so that a replay does not depend on the default of a later release.
+- `topo.stl_to_design_space` and `--design-space-stl` now test 64 points in
+  every cell instead of marking the cells that the surface touches and filling
+  between them. Closed cavities stay empty. The examples and tests of this
+  repository keep all their cells. A round or slanted part loses cells that it
+  only grazes, 4% for a ball of 20.6 mm at 1 mm pitch. An open surface raises an
+  error where it could return a shell of cells before.
 
 ## From 0.5.0 to 0.6.0
 
@@ -38,8 +44,8 @@
   use `--smooth-stl`. Boundary interpolation still requires smoothing off.
   This changes the exported file and may change CLI verification outcomes.
   Changing the export option alone leaves the optimized densities unchanged.
-- Use `topo.stl_to_design_space` for the old surface-touch voxelization.
-  The new `topo.load_stl` samples centres from the minimum bounding corner.
+- `topo.stl_to_design_space` keeps the old grid, which also counts cells that
+  the part covers in part. The new `topo.load_stl` samples centres from the minimum bounding corner.
   These methods can produce different grids, volumes and supports. Avoid
   mixing an earlier mask or density with a new grid.
 - Grid checks now flag a change in sampled occupancy when the original
