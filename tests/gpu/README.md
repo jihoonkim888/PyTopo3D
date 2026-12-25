@@ -11,6 +11,9 @@ FFT filter against direct distances, directional restraints, coarse
 operators on odd grids, high Poisson ratios and rejection of a false
 solver success. See [measurements](../../docs/matrix-free.md).
 
+`test_nodal_parity.py` compares explicit nodal loads and the movement that
+`topo.summary` reports with the CPU.
+
 `test_initial_guess.py` compares state zero from another design with the
 CPU, reconnects a design cut in two on both solvers, and refines copies
 of the converged 72 × 72 × 12 Rotor. The last test solves Rotor first.

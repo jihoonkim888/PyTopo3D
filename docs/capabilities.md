@@ -18,6 +18,7 @@ Step-by-step guides: [make a STEP or STL part lighter](lighten-a-part.md),
 | Start from STL | Voxelize the design region and exclude its complement | [Perforated beam](../examples/05_optimize_stl.py) |
 | Use an NVIDIA GPU | CUDA with CuPy, checked against CPU | [Three updates](../examples/06_gpu.py) |
 | Extract geometry | Marching cubes in grid coordinates | [STL export](../examples/07_export_stl.py) |
+| Save a part with its drawn holes and faces, its weight and its sag | Trim the design with the STEP or STL part, compare it with the original | [Save a part](python-api.md#save-a-part) |
 | Check conditions before a solve and show a design | Loads, supports, passages and the design in one picture | [Drawing](drawing.md) |
 | Combine a custom STL, forces and supports | Voxelize first, then locate fixed and loaded cells | [Bracket study](../examples/08_bracket.py) |
 | Explore several load paths | Distribute one vertical load over several patches | [Vault, canopy and bridge](../examples/09_load_paths.py) |

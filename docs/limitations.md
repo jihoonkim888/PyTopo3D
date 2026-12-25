@@ -41,6 +41,11 @@
   in its problem file. Earlier array exports use grid coordinates. TPMS
   infill and shells do not preserve optimized volume or stiffness.
   A closed mesh alone gives no guarantee of printability or performance.
+- **Saved parts.** `export_part` gives the drawn size to the faces and holes
+  that the design reaches. The outer borders of kept regions, excluded
+  passages and all new surfaces follow the grid. A curved face is saved as
+  flat triangles, within 1/200 of the pitch for a CAD part. `summary` bends
+  whole cells and does not check strength.
 - **Pictures.** `topo.draw` ends the surface at the faces of the design
   space, where the exported STL can end half a cell further in. On a
   12 × 4 × 6 grid the drawn cantilever encloses 113 cells and its STL 77.

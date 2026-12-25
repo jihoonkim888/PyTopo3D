@@ -94,6 +94,18 @@ class Result:
     def export_stl(self, path, **kwargs):
         return export_stl(self.problem, self, path, **kwargs)
 
+    def export_part(self, path, **options):
+        """Save this design trimmed with the drawn part. See topo.export_part for the options."""
+        from .finish import export_part
+
+        return export_part(self.problem, self, path, **options)
+
+    def summary(self, path=None, **options):
+        """Weight and movement of a saved file or of this design. See topo.summary for the options."""
+        from .finish import summary
+
+        return summary(self.problem, self if path is None else path, **options)
+
     def draw(self, **options):
         """Draw this design on its problem. See topo.draw for the options."""
         from .drawing import draw

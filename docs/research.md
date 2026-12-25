@@ -83,7 +83,9 @@ checks = topo.evaluate(replay, result, stl_path="beam.stl")
 print(checks["grid_verification"], checks["verification"], checks["flags"])
 ```
 
-`result.draw()` shows the design on these conditions.
+`result.draw()` shows the design on these conditions. For a part from STEP or
+STL, [`result.export_part`](python-api.md#save-a-part) trims the design with the
+part, so that its holes and faces keep their drawn size.
 
 Save the JSON and its neighbouring NPZ together under their original
 names. Their fingerprint covers the material, grid, masks and resolved

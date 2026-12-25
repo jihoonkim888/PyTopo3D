@@ -1,0 +1,360 @@
+"""Parts trimmed with the drawn shape, and what they weigh and how far they give."""
+
+import json
+import warnings
+
+import numpy as np
+import pytest
+import trimesh
+from scipy.ndimage import gaussian_filter
+
+import pytopo3d as topo
+from pytopo3d.finish import _short
+
+warnings.filterwarnings("ignore", message="Setting the shape", category=DeprecationWarning)
+
+
+def boolean(kind, *meshes):
+    return getattr(trimesh.boolean, kind)(list(meshes), engine="manifold")
+
+
+def rod(radius, start, end, sections=64):
+    return trimesh.creation.cylinder(radius, segment=[start, end], sections=sections)
+
+
+def plate():
+    """40 x 24 x 9 with two holes along z, away from the origin."""
+    body = trimesh.creation.box(bounds=[[0, 0, 0], [40, 24, 9]])
+    holes = [rod(r, (x, 12, -1), (x, 12, 10)) for x, r in ((8, 3.3), (31, 4.1))]
+    return boolean("difference", body, *holes).apply_translation((100, -30, 7))
+
+
+@pytest.fixture
+def drawn(tmp_path):
+    """Read the plate as a problem that is held on the left and pulled down on the right."""
+
+    def read(pitch=1.7):
+        path = tmp_path / f"plate-{pitch}.stl"
+        plate().export(path)
+        part = topo.load_stl(path, pitch=pitch)
+        problem = topo.Problem(part, volume_fraction=0.9)
+        problem.fix(part.faces("xmin"))
+        problem.force(part.faces("xmax"), total=(0, 0, -10), preserve=False)
+        return problem
+
+    return read
+
+
+@pytest.fixture
+def save(tmp_path):
+    """Save a design and check what holds for every part. Returns mesh, file and warnings."""
+    count = 0
+
+    def run(problem, density, **options):
+        nonlocal count
+        count += 1
+        path = tmp_path / f"part-{count}.stl"
+        with warnings.catch_warnings(record=True) as told:
+            warnings.simplefilter("always", UserWarning)
+            mesh = topo.export_part(problem, density, path, **options)
+        assert mesh.is_volume and trimesh.load(path).is_volume
+        return mesh, path, [str(w.message) for w in told if w.category is UserWarning]
+
+    return run
+
+
+def box_problem(x=20, y=10, z=10):
+    box = topo.Box(x, y, z)
+    problem = topo.Problem(box, volume_fraction=0.9)
+    problem.fix(box.faces("xmin"))
+    problem.force(box.faces("xmax"), total=(0, 0, -1), preserve=False)
+    return problem
+
+
+# The part -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pitch", [3.1, 1.7, 1.3])
+def test_a_full_design_is_the_drawn_part(drawn, save, pitch):
+    problem = drawn(pitch)
+    mesh, _, told = save(problem, problem.domain.inside.astype(float))
+    assert not told
+    assert mesh.volume == pytest.approx(plate().volume, rel=2e-4)
+    np.testing.assert_allclose(mesh.bounds, plate().bounds, atol=1e-4)
+
+
+@pytest.mark.parametrize("pitch", [3.1, 1.7])
+def test_kept_faces_and_holes_are_exact(drawn, save, pitch):
+    problem = drawn(pitch)
+    x = problem.domain.origin[0] + (np.indices(problem.domain.shape)[1] + 0.5) * pitch
+    rho = np.where(x < 116, 1.0, 0.0) * problem.domain.inside
+    rho[:, :, :2] = problem.domain.inside[:, :, :2]
+    mesh, _, _ = save(problem, rho)
+    # The left part is full, so it must be the drawn one. Nothing may lie outside.
+    left = trimesh.creation.box(bounds=[[99, -31, 6], [114, 0, 20]])
+    full, new = boolean("intersection", plate(), left), boolean("intersection", mesh, left)
+    assert new.volume == pytest.approx(full.volume, rel=2e-4)
+    assert boolean("difference", mesh, plate()).volume < 1e-6 * full.volume
+
+
+def test_only_the_density_decides(drawn, save):
+    """The list of kept cells steers the solver. The file must not depend on it."""
+    problem, other = drawn(), drawn()
+    problem.solid_mask[:4, :6] = problem.domain.inside[:4, :6]
+    rho = np.where(problem.solid_mask, 1.0, 0.3) * problem.domain.inside
+    rho[:, 3:, 1] = problem.domain.inside[:, 3:, 1]
+    first, second = save(problem, rho)[1], save(other, rho)[1]
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_loose_pieces_are_left_out_and_cavities_stay(save):
+    problem = box_problem()
+    rho = np.zeros(problem.domain.shape)
+    rho[:3] = 1
+    rho[7:9, 8:11, 7:9] = 1  # nothing touches this crumb
+    problem.solid_mask[8, 9, 8] = True  # not even if a cell of it should be kept
+    mesh, _, told = save(problem, rho)
+    assert told == ["Left out 1 loose piece of 9.17 mm³ that no load or support touches"]
+    assert mesh.bounds[1, 1] < 4
+    rho = np.ones(problem.domain.shape)
+    rho[3:7, 5:15, 3:7] = 0
+    mesh, _, told = save(problem, rho)
+    assert not told and 1800 < mesh.volume < 1870
+
+
+def test_a_cavity_goes_with_the_piece_around_it(save):
+    """A loose frame runs around a held block. Both have a cavity in the box of the frame."""
+    problem = topo.Problem(topo.Box(20, 20, 9), volume_fraction=0.9)
+    problem.fixed_dofs[10, 10, 9] = True
+    problem.nodal_forces[10, 11, 9] = (0, 0, -1)
+    rho = np.zeros(problem.domain.shape)
+    rho[1:19, 1:19, 1:8] = 1
+    rho[5:15, 5:15] = 0
+    rho[6:14, 6:14] = 1
+    solid = rho.copy()
+    rho[2:4, 6:14, 3:6] = 0  # in the frame
+    rho[8:12, 8:12, 3:6] = 0  # in the block
+    mesh, _, told = save(problem, rho)
+    assert len(told) == 1 and told[0].startswith("Left out 1 loose piece")
+    solid[:, :5] = solid[:, 15:] = solid[:5] = solid[15:] = 0
+    full, _, _ = save(problem, solid)
+    np.testing.assert_allclose(mesh.bounds, full.bounds)
+    assert mesh.volume == pytest.approx(full.volume - 4 * 4 * 3, abs=6)
+    assert sorted(m.volume > 0 for m in mesh.split(only_watertight=False)) == [False, True]
+
+
+@pytest.mark.parametrize("node", [(5, 20, 5), (5, 16, 5)])
+def test_a_load_far_from_every_corner_holds_a_piece(save, node):
+    """In the middle of a large face, and deep inside."""
+    problem = topo.Problem(topo.Box(20, 10, 10), volume_fraction=0.9)
+    problem.fix(problem.domain.faces("xmin"))
+    problem.nodal_forces[node] = (0, 0, -1)
+    rho = np.ones(problem.domain.shape)
+    rho[:, 7:11] = 0
+    mesh, _, told = save(problem, rho)
+    assert told == ["The part is in 2 separate pieces"]
+    assert mesh.body_count == 2
+
+
+def test_samples_on_the_cutoff_leave_no_gap(save):
+    problem = box_problem()
+    rho = np.ones(problem.domain.shape)
+    rho[2:8, 5:15, 2:8] = 0.5
+    rho[4, 7:9, 4] = 0
+    save(problem, rho)
+
+
+def test_trim_to_gives_one_layer_its_width(save, tmp_path):
+    layer = topo.Box(20, 1, 10, origin=(0, 14, 0))
+    problem = topo.Problem(layer, volume_fraction=0.9)
+    problem.fix(layer.faces("xmin"))
+    problem.force(layer.faces("xmax"), total=(0, 0, -1), preserve=False)
+    block = trimesh.creation.box(bounds=[[0, 0, 0], [20, 30, 10]])
+    block = boolean("difference", block, rod(1.7, (-1, 15, 5), (8, 15, 5)))
+    mesh, _, _ = save(problem, np.ones(layer.shape), trim_to=block)
+    assert mesh.volume == pytest.approx(block.volume, rel=1e-4)
+    block.export(tmp_path / "block.stl")
+    again, _, _ = save(problem, np.ones(layer.shape), trim_to=tmp_path / "block.stl")
+    assert again.volume == pytest.approx(block.volume, rel=1e-4)
+
+
+def test_a_wrong_shape_is_noticed(save):
+    problem = box_problem()
+    full = np.ones(problem.domain.shape)
+    inch = trimesh.creation.box(extents=(0.8, 0.4, 0.4))
+    with pytest.raises(ValueError, match="Check its place and unit"):
+        save(problem, full, trim_to=inch)
+    half = topo.Problem(np.indices((10, 20, 10))[1] < 10, volume_fraction=0.9)
+    with pytest.raises(ValueError, match="Pass it as trim_to"):
+        save(half, half.domain.inside.astype(float))
+    with pytest.raises(ValueError, match="1000 cells that the grid leaves out"):
+        save(half, half.domain.inside.astype(float), trim_to=trimesh.creation.box(bounds=problem.domain.bounds))
+    hall = trimesh.creation.box(bounds=[[-9e3, 0, 0], [9e3, 9e3, 9e3]])
+    with pytest.raises(ValueError, match="far larger"):
+        save(problem, full, trim_to=hall)
+    sheet = trimesh.Trimesh([[0, 0, 0], [9, 0, 0], [0, 9, 0]], [[0, 1, 2]])
+    with pytest.raises(ValueError, match="one closed surface"):
+        save(problem, full, trim_to=sheet)
+
+
+def test_a_reloaded_problem_needs_the_part_again(drawn, save, tmp_path):
+    problem = drawn()
+    problem.save(tmp_path / "plate.json")
+    loaded, rho = topo.Problem.load(tmp_path / "plate.json"), problem.domain.inside.astype(float)
+    assert loaded.domain.part is None and problem.domain.part.is_volume
+    with pytest.raises(ValueError, match="trim_to"):
+        save(loaded, rho)
+    mesh, _, _ = save(loaded, rho, trim_to=tmp_path / "plate-1.7.stl")
+    assert mesh.volume == pytest.approx(plate().volume, rel=2e-4)
+
+
+def test_what_export_part_refuses(tmp_path):
+    problem = box_problem()
+    full = np.ones(problem.domain.shape)
+    with pytest.raises(ValueError, match="as .stl"):
+        topo.export_part(problem, full, tmp_path / "part.step")
+    with pytest.raises(ValueError, match="threshold"):
+        topo.export_part(problem, full, tmp_path / "part.stl", threshold=1)
+    with pytest.raises(ValueError, match="no material"):
+        topo.export_part(problem, 0.2 * full, tmp_path / "part.stl")
+    assert not list(tmp_path.iterdir())
+    half = np.where(np.indices(full.shape)[1] < 10, 1.0, 0.0)
+    low = topo.export_part(problem, half, tmp_path / "low.stl", threshold=1e-4)
+    assert 1000 < low.volume < 1101
+    topo.export_part(problem, full, tmp_path / "part.stl")
+    with pytest.raises(FileExistsError):
+        topo.export_part(problem, full, tmp_path / "part.stl")
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_random_parts(save, tmp_path, seed):
+    """Turned bodies with holes, any pitch, and densities with and without a projection."""
+    g = np.random.default_rng(seed)
+    size = g.uniform(20, 50, 3)
+    body = trimesh.creation.box(bounds=[[0, 0, 0], size])
+    turned = trimesh.creation.box(extents=g.uniform(10, 40, 3))
+    turned.apply_transform(trimesh.transformations.random_rotation_matrix(g.random(3)))
+    body = boolean("union", body, turned.apply_translation(size * g.uniform(0.2, 0.8, 3)))
+    axis = int(g.integers(3))
+    ends = np.tile(size * g.uniform(0.3, 0.7, 3), (2, 1))
+    ends[:, axis] = -99, 199
+    body = boolean("difference", body, rod(g.uniform(1.5, 5), *ends))
+    body.apply_translation(g.uniform(-50, 50, 3)).export(tmp_path / "body.stl")
+    part = topo.load_stl(tmp_path / "body.stl", pitch=g.uniform(1.7, 4.5))
+    rho = gaussian_filter(g.random(part.shape), g.uniform(0.6, 2.5))
+    rho = (rho - rho.min()) / np.ptp(rho)
+    if seed % 2:
+        rho = np.clip(0.5 + np.tanh(16 * (rho - np.median(rho))) / 2, 0, 1)
+    problem = topo.Problem(part, volume_fraction=1.0)
+    problem.fixed_dofs[0] = True
+    problem.nodal_forces[-1, ..., 2] = -1
+    mesh, _, _ = save(problem, rho * part.inside)
+    assert boolean("difference", mesh, body).volume < 1e-6 * body.volume
+
+
+# What it weighs and how far it gives --------------------------------------------------
+
+
+def bar(force=(100.0, 0, 0)):
+    """20 x 4 x 4 mm that only stretches, since the Poisson ratio is zero."""
+    box = topo.Box(20, 4, 4, pitch=2)
+    problem = topo.Problem(box, volume_fraction=0.9, material=topo.Material(1000, 0.0))
+    problem.fix(box.faces("xmin"), axes="x")
+    problem.fix(box.faces("ymin"), axes="y")
+    problem.fix(box.faces("zmin"), axes="z")
+    problem.force(box.faces("xmax"), total=force, preserve=False)
+    return problem
+
+
+@pytest.mark.parametrize("matrix_free", [None, False])
+def test_a_stretched_bar(tmp_path, matrix_free):
+    problem = bar()
+    path = tmp_path / "bar.stl"
+    topo.export_part(problem, np.ones(problem.domain.shape), path)
+    report = topo.summary(problem, path, g_per_cm3=2.5, matrix_free=matrix_free)
+    longer = 100 * 20 / (1000 * 16)
+    assert report["design"]["sag"] == pytest.approx(longer, rel=1e-7)
+    assert report["design"]["largest_movement"] == pytest.approx(longer, rel=1e-7)
+    assert report["design"]["largest_movement_at"][0] == 20
+    assert report["design"]["volume_cm3"] == pytest.approx(0.32)
+    assert report["design"]["weight_g"] == pytest.approx(0.8)
+    assert "original" not in report and report["pieces"] == 1
+    json.dumps(report)
+    # Half of the length at a density below the cutoff leaves nothing that holds the load.
+    rho = np.ones(problem.domain.shape)
+    rho[:, 5:] = 0.4
+    report = topo.summary(problem, rho, matrix_free=matrix_free)
+    assert report["notes"] == ["The design does not carry the load to a support."]
+    assert set(report["design"]) == {"volume_cm3"}
+
+
+def test_a_sag_needs_one_direction():
+    problem = bar()
+    problem.nodal_forces[0, 5, 0] = (0, 3, 0)
+    report = topo.summary(problem, np.ones(problem.domain.shape))
+    assert "sag" not in report["design"] and report["design"]["largest_movement"] > 0
+
+
+@pytest.mark.parametrize("matrix_free", [True, False])
+def test_the_movement_does_the_work(matrix_free):
+    """F.u is the compliance, for the solver's own numbering of the nodes."""
+    from pytopo3d.core.optimizer import _boundary, _evaluator
+
+    problem = box_problem(6, 4, 5)
+    problem.nodal_forces[1, 3, 2] = (0.3, -0.7, 0.4)
+    d = problem.domain
+    _, _, ndof, F, free, _ = _boundary(
+        *d.dimensions, None, None, None, None,
+        nodal_forces=problem.nodal_forces, fixed_dofs=problem.fixed_dofs,
+    )
+    ev, _ = _evaluator(
+        d.shape, 1.0, np.zeros(d.shape, bool), None, ndof, F, free, False, matrix_free=matrix_free
+    )
+    rho = 0.2 + 0.8 * np.random.default_rng(3).random(d.shape)
+    work = ev.evaluate(rho, 3.0)[0]
+    u = ev.displacement()
+    assert u.shape == problem.nodal_forces.shape
+    assert (u * problem.nodal_forces).sum() == pytest.approx(work, rel=1e-8)
+    assert not u[problem.fixed_dofs].any()
+
+
+def test_the_summary_compares_with_the_original(drawn, save):
+    problem = drawn()
+    x = np.indices(problem.domain.shape)[1]
+    rho = problem.domain.inside * np.where((x < 6) | (x == x.max()), 1.0, 0.0)
+    rho[:, :, :2] = problem.domain.inside[:, :, :2]  # a floor joins both ends
+    problem.solid_mask[:, :, 3] = problem.domain.inside[:, :, 3]
+    mesh, path, _ = save(problem, rho)
+    report = topo.summary(problem, path, g_per_cm3=2)
+    assert report["original"]["volume_cm3"] == pytest.approx(plate().volume / 1000)
+    assert report["design"]["volume_cm3"] == pytest.approx(mesh.volume / 1000)
+    assert report["design"]["sag"] > 1.5 * report["original"]["sag"]
+    assert report["outside_original_cm3"] < 1e-9
+    missing = np.count_nonzero(problem.solid_mask & (rho == 0))
+    assert report["missing_kept_cells"] == missing > 0
+    text = str(report)
+    assert text.splitlines()[0].startswith(f"{path.name}: one closed piece, 40 × 24 × 9 mm")
+    assert f"{missing} of the {problem.solid_mask.sum()} cells to keep are empty." in text
+    assert "every hole is open to its drawn size" in text and "the 1.7 mm grid" in text
+    thick = mesh.copy()
+    thick.apply_translation((0, 0, -0.5))
+    thick.export(path.with_name("moved.stl"))
+    report = topo.summary(problem, path.with_name("moved.stl"))
+    assert report["outside_original_cm3"] > 0.1 and "sag" not in report["design"]
+    assert "outside the original part" in str(report) and "beyond the grid" in str(report)
+
+
+def test_result_shortcuts(tmp_path):
+    problem = box_problem(8, 4, 4)
+    result = topo.optimize(problem, topo.OptimizationSettings(maxloop=2))
+    mesh = result.export_part(tmp_path / "part.stl", threshold=0.4)
+    assert mesh.is_volume
+    assert "one closed piece" in str(result.summary(tmp_path / "part.stl", g_per_cm3=1.24))
+    assert "density of at least 0.5" in str(result.summary())
+    with pytest.raises(ValueError, match="positive"):
+        result.summary(g_per_cm3=0)
+
+
+def test_numbers_are_short():
+    values = [0, 1234.5, 156.5, 0.8126, 0.0081347, 3.2e-9]
+    assert [_short(v) for v in values] == ["0", "1,234", "156", "0.813", "0.00813", "3.2e-09"]

@@ -150,6 +150,55 @@ Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an
 example that supplies both arrays. An STL cannot specify supports or loads.
 
+## Save a part
+
+`export_part` saves a design as an STL trimmed with the part it came from.
+Every face and hole that the design reaches comes out as drawn. The other
+surfaces show the cells of the grid, and a smaller pitch makes them finer.
+`summary` weighs the file and bends it under the load of the problem. Both are
+newer than the 0.6.1 package.
+
+```python
+part = topo.load_step("bracket.step", pitch=2)
+problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
+problem.fix(part.faces("xmin"))
+problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))
+problem.preserve(part.faces("xmin"), depth=12)
+problem.preserve(part.faces(type="cylinder", radius=6), depth=6)
+result = topo.optimize(problem, topo.OptimizationSettings(rmin=3, projection=True))
+result.export_part("bracket-light.stl")
+print(result.summary("bracket-light.stl", g_per_cm3=2.7))
+```
+
+For a density array use `topo.export_part(problem, density, path)` and
+`topo.summary(problem, path)`.
+
+| Argument of export_part | Meaning |
+|---|---|
+| trim_to | The shape to trim with, as a closed trimesh mesh, a CAD solid or the path of a STEP or STL file, in the coordinates of the problem. By default a grid from `load_step`, `from_cad` or `load_stl` uses its own part and a full box its faces. A problem loaded from a file needs it. It may be wider than the grid, which gives a design of one layer of cells its width. |
+| threshold | Density at which material begins, 0.5 by default. |
+
+Keep at least two cells around a hole. The outer border of a kept region
+follows the grid, so a ring of one cell can come out thinner than drawn.
+Excluded passages follow the grid too. To cut them exactly, pass the part
+without these passages as `trim_to`. Loose pieces that no load or support
+touches are left out with a warning.
+
+`summary` returns a dict that prints as a table.
+
+| Key | Meaning |
+|---|---|
+| design, original | `volume_cm3`, `weight_g` with `g_per_cm3`, `sag`, `largest_movement`, `largest_movement_at` and `solver`. The original is the part that the grid came from. |
+| pieces, outside_original_cm3 | Separate bodies in the file and what lies outside the original. |
+| missing_kept_cells | Cells of `problem.preserve` without material. |
+| notes | The sentences below the table. |
+
+`sag` is the movement of the loaded places along the load, averaged by force.
+It is absent if the forces point in different directions. The analysis takes
+every cell of the problem as full or empty. It says nothing about strength.
+`topo.evaluate(..., stl_path=...)` compares an STL with the cells. A trimmed part
+differs from them along its faces on purpose, so check it with `summary`.
+
 ## Boundary-preserving STL export
 
 For a projected solution, use the beta that produced the returned field.

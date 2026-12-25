@@ -627,6 +627,10 @@ class MatrixFreeEvaluator(DensityEvaluator):
         self.residual = self.system.residual
         return energy.transpose(1, 2, 0)
 
+    def displacement(self):
+        ny, nx, nz = self.shape
+        return self.system.previous.reshape(3, nz + 1, ny + 1, nx + 1).transpose(2, 3, 1, 0)
+
     def evaluate(self, xPhys, penal, projection_derivative=None):
         # Cells without material cannot grow and masked cells do not change. Neither counts.
         count = ~self.obstacle_mask & (xPhys > 0)

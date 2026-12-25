@@ -84,3 +84,4 @@ def test_collapsed_triangles_do_not_open_a_surface(tmp_path):
     soup.export(tmp_path / "block.stl")
     grid = topo.load_stl(tmp_path / "block.stl", pitch=0.9)
     assert grid.inside.sum() == 7 * 4 * 3
+    assert grid.part.is_volume and grid.part.volume == pytest.approx(72)

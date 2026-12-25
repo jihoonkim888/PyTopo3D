@@ -5,6 +5,7 @@ from .core.optimizer import top3d
 from .core.preservation import resolve_solid_mask
 from .core.quality import assess_design, inspect_stl, verification_summary
 from .drawing import Drawing, draw
+from .finish import export_part, summary
 from .geometry import Box, Grid, Surface, load_stl
 from .problem import Material, Problem
 from .research import (
@@ -52,6 +53,7 @@ __all__ = [
     "compare",
     "draw",
     "evaluate",
+    "export_part",
     "export_stl",
     "from_cad",
     "inspect_stl",
@@ -60,6 +62,7 @@ __all__ = [
     "optimize",
     "resolve_solid_mask",
     "stl_to_design_space",
+    "summary",
     "top3d",
     "verification_summary",
     "voxel_to_stl",

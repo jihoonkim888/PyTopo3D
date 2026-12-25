@@ -33,6 +33,7 @@ dependencies = [
     "plotly",
     "tqdm",
     "trimesh",
+    "manifold3d>=2.3",
     "psutil",
 ]
 requires-python = ">=3.10"

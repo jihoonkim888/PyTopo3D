@@ -276,3 +276,8 @@ class MatrixFreeEvaluator(DensityEvaluator):
             modulus, self.load_scale / self.stiffness_scale
         )
         return energy
+
+    def displacement(self):
+        s = self.system
+        u = cp.asnumpy(s.previous.reshape((3,) + s.ss)[s.sl])  # without the halo
+        return u.transpose(2, 3, 1, 0) * (self.load_scale / self.stiffness_scale)

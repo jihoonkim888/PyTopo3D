@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Solve large grids on the CPU without assembling the stiffness matrix. The
   [matrix-free solver](docs/matrix-free.md#on-the-cpu) needs only NumPy and
   SciPy and runs on every platform, including Apple silicon.
+- Save a design as a part with `result.export_part("part.stl")` or
+  `topo.export_part`. It is trimmed with the STEP or STL part it came from, so
+  the holes and faces that it reaches have their drawn size on every grid.
+  `trim_to` takes another shape, for example to give a design of one layer of
+  cells its width. See [save a part](docs/python-api.md#save-a-part).
+- Print volume, weight and sag of a design next to those of the original with
+  `result.summary("part.stl", g_per_cm3=2.7)` or `topo.summary`.
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`
@@ -43,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `cad` extra installs the Open CASCADE kernel alone, which reads STEP.
   It brings 3 packages instead of more than 30. Install `cadquery` yourself
   to draw a part in Python.
+- `manifold3d` is a new required package of about 1 MB. It trims parts and has
+  builds for x86-64 and ARM on Linux, macOS and Windows.
 - Take every conda package from conda-forge in `environment.yml`.
 - `stl_to_design_space` and `--design-space-stl` test 64 points in every cell.
   A round or slanted part loses cells that it only grazes. An open surface

@@ -56,6 +56,19 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
   domain for `preserve` or `exclude`. The second solid must use the same
   native mm frame. The design cannot grow into the sampled bore voids.
 
+## Save the part
+
+```python
+result = topo.optimize(problem, topo.OptimizationSettings(projection=True))
+result.export_part("bracket-light.stl")
+print(result.summary("bracket-light.stl", g_per_cm3=7.85))
+```
+
+The design is trimmed once with the solid. The bores and faces that it
+reaches have their drawn size, whatever the pitch. `summary` prints the
+volume, the weight and the sag next to those of the original. See
+[save a part](python-api.md#save-a-part) for the details.
+
 ## Why compare two mounting regions?
 
 At 1 mm pitch the bracket has 1,008 available cells. The material budget

@@ -29,6 +29,7 @@ Flat layout — the package and its packaging files both live at the repo root:
   - `cli/` — argument parsing (`parser.py`)
   - `preprocessing/` — geometry / design-space loading
   - `runners/` — experiment setup / orchestration (`experiment.py`, the path `main.py` actually uses)
+  - `finish.py` — `topo.export_part` and `topo.summary`. The surface is contoured once from the density and trimmed once with the drawn part. Nothing moves it before or afterwards, and only the density decides, not the list of kept cells.
   - `drawing/` — `topo.draw`: conditions as marks (`conditions.py`), outlines and surfaces (`outline.py`, `surface.py`), files (`picture.py`), the notebook and HTML (`page.py`, `view.js`). `picture.py` and `view.js` draw the same picture, so a change of a width or a rule belongs in both.
   - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `release_notice`, results manager, logger
   - `visualization/` — replaced by `drawing/`, to be removed in the release after 0.7.0
@@ -73,6 +74,7 @@ pytest          # from the repo root
 - `test_matrix_free_cpu.py` — the matrix-free CPU solver against assembled matrices and hand-computed cases
 - `test_packaging.py` — package discovery finds `pytopo3d` (regression for issue #6)
 - `test_stl_orientation.py` — STL axis-convention round-trip
+- `test_finish.py` — parts from `export_part` against the drawn shape, and `summary` against a bar with a known answer. `test_stl_fill.py` covers STL design spaces.
 - `test_drawing_conditions.py`, `test_drawing.py` — marks that `topo.draw` reads from a problem, and its shapes and files. No test compares pixels with a stored picture.
 - `tests/browser/` — the viewer in Chromium and JupyterLab. **Not part of CI** — run it after a change to `drawing/` (see `tests/browser/README.md`).
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).

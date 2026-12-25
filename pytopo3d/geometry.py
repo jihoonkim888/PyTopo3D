@@ -84,7 +84,13 @@ class Surface:
 
 
 class Grid:
-    """A voxel domain. Origin is the minimum corner of cell [0, 0, 0]."""
+    """A voxel domain. Origin is the minimum corner of cell [0, 0, 0].
+
+    part is the closed surface that load_step, from_cad or load_stl sampled, as a
+    trimesh mesh in the coordinates of the domain. Other grids have none.
+    """
+
+    part = None
 
     def __init__(self, inside, origin=(0, 0, 0), pitch=1.0, unit="mm"):
         self.origin, self.pitch, self.unit = _frame(origin, pitch, unit)
@@ -154,7 +160,7 @@ def load_stl(path, *, pitch, unit="mm"):
     """Voxelize a closed STL with its original translation. STL has no intrinsic unit."""
     import trimesh
 
-    from .utils.stl_sampling import sample_stl
+    from .utils.stl_sampling import drop_collapsed, sample_stl
 
     pitch = _positive(pitch, "pitch")
     mesh = trimesh.load_mesh(path, file_type="stl", process=False)
@@ -170,4 +176,6 @@ def load_stl(path, *, pitch, unit="mm"):
     inside, stats = sample_stl(path, (ny, nx, nz), stl_origin=origin, pitch=pitch)
     if stats["ambiguous_centres"]:
         raise ValueError("STL crosses cell centres. Choose a different pitch")
-    return Grid(inside, origin, pitch, unit)
+    grid = Grid(inside, origin, pitch, unit)
+    grid.part = drop_collapsed(trimesh.Trimesh(mesh.vertices, mesh.faces))
+    return grid

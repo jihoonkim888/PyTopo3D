@@ -150,6 +150,46 @@ def test_resolved_bracket_roundtrip(tmp_path):
     assert loaded.fingerprint() == problem.fingerprint()
 
 
+@pytest.mark.parametrize("unit, mm", [("mm", 1), ("cm", 10)])
+def test_a_step_part_comes_out_as_drawn(tmp_path, unit, mm):
+    """Bores of 2 mm radius on a grid of 1.3 mm, from every kind of drawing."""
+    path = tmp_path / "plate.step"
+    plate().val().exportStep(str(path))
+    part = topo.load_step(path, pitch=1.3 / mm, unit=unit)
+    problem = topo.Problem(part, volume_fraction=1.0)
+    problem.fix(part.faces("xmin"))
+    problem.force(part.faces(radius=2 / mm, point=(1 / mm - 2 / mm, 7 / mm, 2 / mm)), total=(0, 0, -1))
+    exact = plate().val().Volume() / mm**3
+    assert part.part.is_volume and part.part.volume == pytest.approx(exact, rel=1e-3)
+    for i, drawing in enumerate((None, path, plate())):
+        file = tmp_path / f"part-{i}.stl"
+        mesh = topo.export_part(problem, part.inside.astype(float), file, trim_to=drawing)
+        assert mesh.volume == pytest.approx(exact, rel=1e-3)
+        x, y, _ = mesh.vertices.T * mm
+        for centre in (-9, 1):
+            r = np.hypot(x - centre, y - 7)
+            assert r.min() == pytest.approx(2, abs=0.01)
+    report = topo.summary(problem, file, g_per_cm3=7.8)
+    assert report["design"]["volume_cm3"] == pytest.approx(plate().val().Volume() / 1000, rel=1e-3)
+    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-6)
+
+
+@pytest.mark.parametrize("name", ["sphere", "cone", "fillets", "hollow"])
+def test_poles_and_tips_leave_a_closed_surface(tmp_path, name):
+    """The kernel meshes them with triangles that have two corners in one place."""
+    box = cq.Workplane("XY").box(12, 10, 8)
+    solid = {
+        "sphere": cq.Workplane("XY").sphere(5),
+        "cone": cq.Workplane("XY").add(cq.Solid.makeCone(5, 0, 9)),
+        "fillets": box.edges().fillet(2),
+        "hollow": box.cut(cq.Workplane("XY").sphere(3)),
+    }[name]
+    part = topo.from_cad(solid, pitch=1.1).part
+    assert part.is_volume and part.volume == pytest.approx(solid.val().Volume(), rel=2e-3)
+    cq.exporters.export(solid, str(tmp_path / "part.stl"))
+    assert topo.load_stl(tmp_path / "part.stl", pitch=1.1).part.is_volume
+
+
 def test_a_shape_brings_its_own_kernel(monkeypatch):
     """build123d 0.15 makes its shapes with nanocct, while CadQuery and STEP files use OCP."""
     from pytopo3d.cad import _kernel

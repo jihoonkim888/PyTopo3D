@@ -1,11 +1,13 @@
 """Optional Open CASCADE adapter for a single solid and its boundary faces."""
 
+from functools import cached_property
 from importlib import import_module
 from pathlib import Path
 
 import numpy as np
 
 from .geometry import Grid, Surface, _frame, _positive, _xyz
+from .utils.stl_sampling import drop_collapsed
 
 _MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 _BINDINGS = "OCP", "nanocct"  # CadQuery uses the first, build123d the second since 0.15
@@ -67,8 +69,43 @@ def _solid(shape):
     return raw
 
 
-def load_step(path, *, pitch, unit="mm"):
-    """Read one STEP solid. Coordinates and pitch are expressed in the requested unit."""
+def surface_mesh(shape, *, unit, tolerance):
+    """One closed trimesh mesh of a solid. Curves stay within the tolerance and 0.1 rad."""
+    import trimesh
+
+    solid, scale = _solid(shape), _MM[unit]
+    oc = _kernel(solid)
+    oc.BRepMesh.BRepMesh_IncrementalMesh(solid, tolerance * scale, False, 0.1, True)
+    points, faces, count = [], [], 0
+    for face in _faces(solid):
+        place = oc.TopLoc.TopLoc_Location()
+        mesh = oc.BRep.BRep_Tool.Triangulation_s(face, place)
+        if mesh is None:
+            raise ValueError("The CAD kernel could not mesh a face of the solid")
+        move = place.Transformation()
+        points += [_coords(mesh.Node(i + 1).Transformed(move)) for i in range(mesh.NbNodes())]
+        corners = np.array([mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())])
+        turn = -1 if face.Orientation() == oc.TopAbs.TopAbs_REVERSED else 1
+        faces.append(corners.reshape(-1, 3)[:, ::turn] - 1 + count)
+        count = len(points)
+    return drop_collapsed(trimesh.Trimesh(np.array(points) / scale, np.concatenate(faces)))
+
+
+def _faces(solid):
+    """The faces of a solid with their own type."""
+    oc = _kernel(solid)
+    # OCP 7.9 renamed Face_s to Face, and nanocct has it in the module. CadQuery adds
+    # the old alias on import, but reading a STEP file must work without importing it.
+    casts = getattr(oc.TopoDS, "TopoDS", oc.TopoDS)
+    cast = getattr(casts, "Face_s", None) or casts.Face
+    explorer = oc.TopExp.TopExp_Explorer(solid, oc.TopAbs.TopAbs_FACE)
+    while explorer.More():
+        yield cast(explorer.Current())
+        explorer.Next()
+
+
+def read_step(path):
+    """The one solid of a STEP file, in millimetres."""
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(path)
@@ -79,7 +116,12 @@ def load_step(path, *, pitch, unit="mm"):
     reader.SetSystemLengthUnit(1.0)  # OCCT transfers the file's declared units to mm.
     if reader.NbRootsForTransfer() != 1 or reader.TransferRoots() != 1 or reader.NbShapes() != 1:
         raise ValueError("Expected one transferable STEP shape")
-    return from_cad(reader.OneShape(), pitch=pitch, unit=unit)
+    return reader.OneShape()
+
+
+def load_step(path, *, pitch, unit="mm"):
+    """Read one STEP solid. Coordinates and pitch are expressed in the requested unit."""
+    return from_cad(read_step(path), pitch=pitch, unit=unit)
 
 
 def from_cad(shape, *, pitch, unit="mm"):
@@ -184,15 +226,13 @@ class CADGrid(Grid):
         dims = tuple(int(np.ceil(d - 1e-10)) for d in (self._hi - self._lo) / step)
         inside = _sample(solid, dims, self._lo, step)
         super().__init__(inside, self._lo / self._scale, pitch, unit)
-        self._faces = []
-        explorer = oc.TopExp.TopExp_Explorer(solid, oc.TopAbs.TopAbs_FACE)
-        # OCP 7.9 renamed Face_s to Face, and nanocct has it in the module. CadQuery adds
-        # the old alias on import, but reading a STEP file must work without importing it.
-        casts = getattr(oc.TopoDS, "TopoDS", oc.TopoDS)
-        cast_face = getattr(casts, "Face_s", None) or casts.Face
-        while explorer.More():
-            self._faces.append(_Face(cast_face(explorer.Current())))
-            explorer.Next()
+        self._solid = solid
+        self._faces = [_Face(face) for face in _faces(solid)]
+
+    @cached_property
+    def part(self):
+        """The solid as a closed mesh in the coordinates of the domain."""
+        return surface_mesh(self._solid, unit=self.unit, tolerance=self.pitch / 200)
 
     def mask(self, shape):
         """Select cells in this domain also inside another CAD solid (native mm)."""
