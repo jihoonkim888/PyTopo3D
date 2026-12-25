@@ -18,12 +18,14 @@
   `pytopo3d[pardiso]`.
 - `settings.to_dict()` records `matrix_free=true` for the default on the CPU
   too, so that a replay does not depend on the default of a later release.
-- `topo.stl_to_design_space` and `--design-space-stl` now test 64 points in
-  every cell instead of marking the cells that the surface touches and filling
-  between them. Closed cavities stay empty. The examples and tests of this
-  repository keep all their cells. A round or slanted part loses cells that it
-  only grazes, 4% for a ball of 20.6 mm at 1 mm pitch. An open surface raises an
-  error where it could return a shell of cells before.
+- `topo.stl_to_design_space` and `--design-space-stl` now test 125 points in
+  every cell instead of marking cells along the surface and filling between
+  them. Closed cavities stay empty. All cells of `examples/beam.stl` and of the
+  bracket in example 08 are the same. A round or slanted part gains cells that it
+  only touches at a corner, 3% for a ball of 20.6 mm at 1 mm pitch and 0.8% for
+  `examples/quality/pedestal.stl` at pitch 2. The grid keeps its size unless only
+  a sharp tip reaches into its last layer. An opening wider than a cell in the
+  top or bottom raises an error where only a shell of cells came back before.
 
 ## From 0.5.0 to 0.6.0
 

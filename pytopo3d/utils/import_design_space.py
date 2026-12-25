@@ -12,10 +12,12 @@ import os
 import numpy as np
 
 from .later import Later
-from .stl_sampling import occupied
+from .release_notice import warn_once
+from .stl_sampling import windings
 
 trimesh = Later("trimesh")
-POINTS = 4  # per voxel and axis
+STEPS = 4  # between the points of a voxel along each axis
+TOUCH = 1e-6  # of a voxel. A surface on the border counts for both sides
 
 
 def import_stl(stl_file: str) -> trimesh.Trimesh:
@@ -49,14 +51,14 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     Convert a mesh to a voxel representation.
     Resolution is determined entirely by the mesh and the pitch value.
 
-    A cell belongs to the body if one of 4 x 4 x 4 points spread over it lies inside.
-    Closed cavities stay empty, and bodies may overlap. Anything thinner than a
-    quarter of the pitch can fall between the points.
+    A cell belongs to the body if one of 5 x 5 x 5 points in it lies inside. They reach
+    from border to border, so a cell also counts if the body just touches it. Closed
+    cavities stay empty, and bodies may overlap. Openings narrower than a cell do no harm.
 
     Parameters
     ----------
     mesh : trimesh.Trimesh
-        The mesh to voxelize. Its surface must be closed.
+        The mesh to voxelize.
     pitch : float
         The distance between voxel centers (smaller values create finer detail).
 
@@ -72,25 +74,36 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     print(f"Mesh extents: {mesh_extents}")
     print(f"Mesh bounds: {mesh.bounds}")
 
-    # Voxel centers lie at whole multiples of the pitch.
+    # Voxel centers lie at whole multiples of the pitch. Measure from the corner of the grid.
     low = np.round(mesh.bounds[0] / pitch).astype(int)
-    shape = np.round(mesh.bounds[1] / pitch).astype(int) - low + 1
+    nx, ny, nz = np.round(mesh.bounds[1] / pitch).astype(int) - low + 1
     triangles = mesh.triangles / pitch - (low - 0.5)
-    inside = np.zeros(shape, dtype=bool)
-    places = (np.arange(POINTS) + 0.5) / POINTS - 0.5
+    inside = np.zeros((nx, ny, nz), dtype=bool)
+    readable = np.zeros((nx, ny), dtype=bool)
+    places = np.arange(STEPS + 1) / STEPS
+    places[[0, -1]] += -TOUCH, TOUCH
     for x in places:
         for y in places:
-            columns = (triangles - [x, y, 0]) * [1, 1, POINTS]
-            try:
-                hit = occupied(columns, (*shape[:2], shape[2] * POINTS))
-            except ValueError as exc:
-                raise ValueError(
-                    "The STL surface is open, or some of its faces point the wrong way. "
-                    "Repair it in a CAD or mesh program"
-                ) from exc
-            inside |= hit.swapaxes(0, 1).reshape(*shape, POINTS).any(axis=-1)
+            for side in (-1, 1):
+                # Points along z at every step, all moved down or all moved up by a hair.
+                lines = (triangles - [x - 0.5, y - 0.5, side * TOUCH]) * [1, 1, STEPS] + [0, 0, 0.5]
+                winding = windings(lines, (nx, ny, STEPS * nz + 1), 1e-8)
+                closed = winding[:, :, -1] == 0
+                hit = (winding[:, :, :-1] != 0) & closed[:, :, None]
+                hit = hit[:, :, :-1] if side < 0 else hit[:, :, 1:]
+                inside |= hit.reshape(nx, ny, nz, STEPS).any(axis=-1)
+                readable |= closed
+    if not readable.all():
+        raise ValueError(
+            "The STL surface is open, or some of its faces point the wrong way. "
+            "Repair it in a CAD or mesh program"
+        )
     if not inside.any():
         raise ValueError("The STL is thinner than a quarter of the pitch. Use a smaller pitch")
+    # No point of the outermost layer lies inside if only a sharp tip reaches into it.
+    for axis in range(3):
+        used = np.flatnonzero(inside.any(axis=tuple({0, 1, 2} - {axis})))
+        inside = inside.take(np.arange(used[0], used[-1] + 1), axis=axis)
 
     print(f"Voxel grid shape: {inside.shape}")
     print(f"Voxel grid resolution determined by mesh and pitch: {inside.shape}")
@@ -120,6 +133,7 @@ def stl_to_design_space(
     np.ndarray
         Boolean array where True values represent the design space.
     """
+    warn_once("stl_cells")
     # Import the STL file
     mesh = import_stl(stl_file)
 

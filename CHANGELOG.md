@@ -53,9 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `manifold3d` is a new required package of about 1 MB. It trims parts and has
   builds for x86-64 and ARM on Linux, macOS and Windows.
 - Take every conda package from conda-forge in `environment.yml`.
-- `stl_to_design_space` and `--design-space-stl` test 64 points in every cell.
-  A round or slanted part loses cells that it only grazes. An open surface
-  raises an error. See [migration](docs/verification/migration.md).
+- `stl_to_design_space` and `--design-space-stl` count every cell that the part
+  touches. A round or slanted part gains a few cells. See
+  [migration](docs/verification/migration.md).
 - Keep a stored `matrix_free=false` when loading CPU settings. It now selects
   the direct solver. See [migration](docs/verification/migration.md).
 - The CLI draws its PNG files and the GIF in the new way. File names and

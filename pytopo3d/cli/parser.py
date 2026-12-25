@@ -260,8 +260,8 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
             parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
     if parsed.smooth_stl is None:
         if parsed.export_stl and not parsed.preserve_boundaries:
-            from pytopo3d.utils.release_notice import warn_060_once
-            warn_060_once("export")
+            from pytopo3d.utils.release_notice import warn_once
+            warn_once("export")
         parsed.smooth_stl = False
     return parsed
 

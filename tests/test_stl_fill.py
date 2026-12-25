@@ -36,6 +36,27 @@ def test_the_examples_keep_their_cells(cells):
     assert cells(blank).sum() == 20_488
 
 
+def test_a_block_fills_every_layer_of_its_grid(cells):
+    """Its faces may lie anywhere in the last cell and even on the border of one."""
+    g = np.random.default_rng(0)
+    for size, move in zip(g.uniform(6, 30, (40, 3)), g.uniform(-9, 9, (40, 3))):
+        block = trimesh.creation.box(size).apply_translation(move)
+        assert cells(block, pitch=2.0).all()
+    odd = cells(box(7))
+    assert odd.shape == (9, 9, 9) and odd.all()
+
+
+def test_a_sharp_tip_leaves_no_empty_layer(cells):
+    """The default support and load need cells at both ends of the grid."""
+    g = np.random.default_rng(1)
+    for _ in range(40):
+        turned = trimesh.creation.box(g.uniform(8, 24, 3))
+        turned.apply_transform(trimesh.transformations.random_rotation_matrix(g.random(3)))
+        grid = cells(turned.apply_translation(g.uniform(-9, 9, 3)), pitch=2.0)
+        for axis in range(3):
+            assert grid.any(axis=tuple({0, 1, 2} - {axis})).all()
+
+
 def test_a_closed_cavity_stays_empty(cells):
     hole = box(8)
     hole.invert()
@@ -56,15 +77,24 @@ def test_bodies_may_overlap_or_be_inside_out(cells):
     np.testing.assert_array_equal(cells(turned), cells(box(14)))
 
 
-def test_an_open_surface_is_refused(cells):
+def test_an_opening_wider_than_a_cell_is_refused(cells):
     lid_missing = box(20)
     lid_missing.update_faces(lid_missing.face_normals[:, 2] < 0.5)
     with pytest.raises(ValueError, match="open"):
         cells(lid_missing)
 
 
+def test_a_small_opening_does_no_harm(cells):
+    """One lost triangle at the top of a ball, about half a cell wide."""
+    ball = trimesh.creation.icosphere(subdivisions=4, radius=10.3)
+    torn = ball.copy()
+    torn.update_faces(np.arange(len(ball.faces)) != ball.triangles_center[:, 2].argmax())
+    assert not torn.is_watertight
+    np.testing.assert_array_equal(cells(torn, pitch=2.0), cells(ball, pitch=2.0))
+
+
 def test_material_between_the_points_is_not_lost_silently(cells):
-    sheet = trimesh.creation.box((30, 20, 0.1))
+    sheet = trimesh.creation.box((30, 20, 0.1)).apply_translation((0, 0, 0.12))
     with pytest.raises(ValueError, match="smaller pitch"):
         cells(sheet)
     assert cells(sheet, pitch=0.2).any()

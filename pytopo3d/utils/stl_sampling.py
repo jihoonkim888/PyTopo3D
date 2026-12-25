@@ -11,11 +11,11 @@ trimesh = Later("trimesh")
 SHIFTS = 1e-8, 1.7e-8, 2.9e-8, 4.3e-8  # a ray through an edge can miss both of its triangles
 
 
-def _scan(triangles, shape, shift, *, overlap=False):
-    """Count signed crossings along z, using each triangle's projected bounds.
+def windings(triangles, shape, shift):
+    """Count signed crossings along z below every centre, using each triangle's projected bounds.
 
-    With overlap, bodies that lie in one another count as one, and a body may be
-    inside out.
+    The array is [x, y, z]. One more entry along z counts all crossings of a line, which add
+    up to zero unless it passes an opening in the surface.
     """
     nx, ny, nz = shape
     offset = np.array([0.5 + shift, 0.5 + shift * 0.61803398875])
@@ -45,20 +45,26 @@ def _scan(triangles, shape, shift, *, overlap=False):
         z = a[hit, 2] + r[hit] * u[hit, 2] + s[hit] * v[hit, 2]
         iz = np.clip(np.ceil(z - 0.5 - shift).astype(int), 0, nz)
         np.add.at(crossings, (ix[hit], iy[hit], iz), -np.sign(det[hit]).astype(int))
-    winding = crossings.cumsum(axis=2)
+    return crossings.cumsum(axis=2)
+
+
+def _scan(triangles, shape, shift, *, overlap=False):
+    """Cells [y, x, z] whose centre lies in a closed surface.
+
+    With overlap, bodies that lie in one another count as one, and a body may be
+    inside out.
+    """
+    winding = windings(triangles, shape, shift)
     if np.any(winding[:, :, -1]) or not overlap and (winding.min() < 0 or winding.max() > 1):
         raise ValueError("Inconsistent STL crossings on the sampling grid")
     return (winding[:, :, :-1] != 0).swapaxes(0, 1)
 
 
-def occupied(triangles, shape, side=1):
-    """Cells [y, x, z] whose centre lies in a closed surface given in cells.
-
-    side is 1 or -1. Centres on the surface can differ between the two.
-    """
+def occupied(triangles, shape):
+    """Cells [y, x, z] whose centre lies in a closed surface given in cells."""
     for shift in SHIFTS:
         try:
-            return _scan(triangles, shape, side * shift, overlap=True)
+            return _scan(triangles, shape, shift, overlap=True)
         except ValueError as exc:
             error = exc
     raise error
