@@ -12,6 +12,7 @@ from .core.physical import _physical_density, unproject
 from .core.quality import assess_design, verification_summary
 from .problem import Problem
 from .utils.export import voxel_to_stl
+from .utils.stl_sampling import sample_stl
 
 
 @dataclass(frozen=True)
@@ -103,11 +104,23 @@ class Result:
 
         return export_part(self.problem, self, path, **options)
 
+    def stress(self, case=None, **options):
+        """Von Mises stress at the nodes [y, x, z] of this design. See topo.stress."""
+        from .finish import stress
+
+        return stress(self.problem, self, case=case, **options)
+
     def summary(self, path=None, **options):
         """Weight and movement of a saved file or of this design. See topo.summary for the options."""
         from .finish import summary
 
-        return summary(self.problem, self if path is None else path, **options)
+        out = summary(self.problem, self if path is None else path, **options)
+        ends = {
+            "maxloop": f"The run stopped after {self.info['iterations']} updates, before the design had settled.",
+            "infeasible": "The design does not meet all of its limits.",
+        }
+        out["notes"] += [ends[reason] for reason in (self.info["stop_reason"],) if reason in ends]
+        return out
 
     def draw(self, **options):
         """Draw this design on its problem. See topo.draw for the options."""
@@ -125,9 +138,9 @@ class EvaluationReport(dict):
     """JSON-compatible assessment. External candidates have no optimization status."""
 
 
-def _boundary(problem):
+def _boundary(problem, forces=None):
     return {
-        "nodal_forces": problem.nodal_forces,
+        "nodal_forces": problem.nodal_forces if forces is None else forces,
         "fixed_dofs": problem.fixed_dofs,
         "obstacle_mask": problem.obstacle_mask,
         "solid_mask": problem.solid_mask,
@@ -135,8 +148,59 @@ def _boundary(problem):
     }
 
 
-def _physics(problem):
-    return dict(**_boundary(problem), **asdict(problem.material), volfrac=problem.volume_fraction)
+def _physics(problem, forces=None, volume_fraction=None):
+    fraction = problem.volume_fraction if volume_fraction is None else volume_fraction
+    return dict(**_boundary(problem, forces), **problem.material._elastic, volfrac=fraction)
+
+
+def _assess(problem, rho, **options):
+    """Assess a design in every load case and put the hardest case first.
+
+    The lightest design has no volume to aim for, so its copies are compared with its own.
+    """
+    fraction = problem.volume_fraction
+    if fraction is None:
+        fraction = 1.0 if rho is None else float(rho[~problem.obstacle_mask].mean())
+    if problem._weight_per_volume is not None:
+        options["body_force"] = problem._weight_per_volume
+    reports = {
+        name: assess_design(rho, **options, **_physics(problem, forces, fraction))
+        for name, forces in problem.cases.items()
+    }
+    if len(reports) == 1:
+        return next(iter(reports.values()))
+    main = "stl" if rho is None else "physical"
+    # A case that the design does not carry at all is harder than any other.
+    hardest = max(
+        reports, key=lambda name: reports[name][main].get("compliance") or (0.0 if rho is not None else np.inf)
+    )
+    unsolved = [n for n, r in reports.items() if any(r[k]["status"] != "solved" for k in ("binary", "stl") if k in r)]
+    hardest = unsolved[0] if unsolved else hardest
+    report = dict(reports[hardest], hardest_case=hardest)
+    report["flags"] = list(dict.fromkeys(flag for r in reports.values() for flag in r["flags"]))
+    report["cases"] = {
+        name: {part: r[part] for part in ("physical", "binary", "stl") if part in r} for name, r in reports.items()
+    }
+    return report
+
+
+def _limits_after(problem, report, cells, kind, penal, matrix_free):
+    """What the limits say about the design as solid cells."""
+    from .core.general import Model
+
+    if not (problem._limits or problem._own_limits) or cells is None:
+        return
+    model = Model(problem, OptimizationSettings(rmin=1.0, matrix_free=matrix_free))
+    if all(case.get(kind, {}).get("status") == "solved" for case in report.get("cases", {"": report}).values()):
+        limits = model.report(cells.astype(float), penal)[2]
+        broken = [li for li in limits if li["name"] != "volume" and li["value"] > 1.02 * li["at_most"]]
+    else:  # the solid cells do not carry the load
+        limits = broken = [
+            {"name": li.name, "value": None, "at_most": li.at_most, "met": False} for li in model.limits
+        ]
+    report["limits"] = limits
+    if broken:
+        report["flags"].append(f"{kind}.limits")
 
 
 def optimize(problem, settings=None, *, initial_guess=None, callback=None):
@@ -149,7 +213,15 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
         raise TypeError("Pass result.filtered_density as initial_guess")
     settings = OptimizationSettings() if settings is None else settings
     problem.validate()
+    problem._check_goal()
     ident = problem.fingerprint()
+    if not problem._classic:
+        from .core.general import optimize_general
+
+        density, info = optimize_general(problem, settings, initial_guess=initial_guess, callback=callback)
+        if problem.fingerprint() != ident:
+            raise ValueError("Problem changed during optimization")
+        return Result(problem, density, info, settings, ident)
     density, info = top3d(
         *problem.domain.dimensions,
         disp_thres=0.5,
@@ -205,7 +277,7 @@ def _check_mesh_volume(problem, report):
     if "mesh_volume" not in stl:
         return
     mesh_cells = stl["mesh_volume"]
-    budget = problem.budget
+    budget = report["target_fraction"] * int(np.count_nonzero(~problem.obstacle_mask))
     stl.update(
         enclosed_volume=mesh_cells * problem.domain.pitch**3,
         target_volume=budget * problem.domain.pitch**3,
@@ -230,15 +302,22 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
             raise ValueError("Supply one STL path")
         output["source"] = "stl"
         output.update(
-            assess_design(
+            _assess(
+                problem,
                 None,
                 threshold=threshold,
                 stl_path=design,
                 stl_origin=d.origin,
                 use_gpu=use_gpu, matrix_free=matrix_free,
-                **_physics(problem),
             )
         )
+        cells = None
+        if output["stl"]["status"] != "invalid_mesh":
+            cells = sample_stl(design, d.shape, threshold=threshold, stl_origin=d.origin, pitch=d.pitch)[0]
+        _limits_after(problem, output, cells, "stl", 3.0, matrix_free)
+        if problem.volume_fraction is None:  # there is no volume to compare the file with
+            output["flags"] = [flag for flag in output["flags"] if flag != "stl.volume"]
+            return output
         _check_mesh_volume(problem, output)
         return output
 
@@ -260,16 +339,17 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
         )
         return output
     output.update(
-        assess_design(
+        _assess(
+            problem,
             rho,
             threshold=threshold,
             stl_path=stl_path,
             stl_origin=d.origin,
             penal=power if penal is None else penal,
             use_gpu=use_gpu, matrix_free=matrix_free,
-            **_physics(problem),
         )
     )
+    _limits_after(problem, output, rho >= threshold, "binary", output["penal"], matrix_free)
     if isinstance(design, Result) and stl_path is not None:
         output["grid_verification"] = verification_summary(
             output, design.info["stop_reason"], require_stl=True

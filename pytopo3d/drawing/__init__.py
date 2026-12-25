@@ -17,7 +17,7 @@ from .surface import Run, Shape, contour_step, shape
 THEMES = ("auto", "light", "dark")
 
 
-def draw(problem, design=None, *, info=None, view=(-55, 28), theme="auto"):
+def draw(problem, design=None, *, info=None, view=(-55, 28), theme="auto", case=None):
     """Draw the loads, supports and passages of a problem, and a design if there is one.
 
     The Drawing shows itself in a notebook, where it turns under the pointer. Anywhere
@@ -27,7 +27,8 @@ def draw(problem, design=None, *, info=None, view=(-55, 28), theme="auto"):
     design is a Result or a physical density array [y, x, z]. For an array from top3d
     pass its info as well. A saved history adds a replay to the notebook, the page and
     the GIF. view is the azimuth and elevation of the viewer in degrees. An automatic
-    theme follows the notebook or the browser. Pictures are then light.
+    theme follows the notebook or the browser. Pictures are then light. case shows the
+    loads of one load case alone, with those that always act.
 
     The surface runs between the cell centres at a density of 0.5 and ends at the faces
     of the design space. The exported STL ends up to half a cell further in and encloses
@@ -44,7 +45,7 @@ def draw(problem, design=None, *, info=None, view=(-55, 28), theme="auto"):
     elif design is None and info is not None:
         raise ValueError("info describes a design. Pass the density as well")
     density = None if design is None else _field(problem, design)
-    return Drawing(problem, density, info=info, view=view, theme=theme)
+    return Drawing(problem, density, info=info, view=view, theme=theme, case=case)
 
 
 class Drawing:
@@ -53,7 +54,7 @@ class Drawing:
     Display it as the last line of a notebook cell or save it as .png, .html or .gif.
     """
 
-    def __init__(self, problem, density=None, *, info=None, view=(-55, 28), theme="auto", level=0.5):
+    def __init__(self, problem, density=None, *, info=None, view=(-55, 28), theme="auto", level=0.5, case=None):
         if theme not in THEMES:
             raise ValueError(f"theme must be one of {', '.join(THEMES)}")
         self._view = tuple(float(a) for a in view)
@@ -61,7 +62,7 @@ class Drawing:
             raise ValueError("view needs an azimuth and an elevation from -90 to 90 degrees")
         _check_arrays(problem)
         self._theme = theme
-        self._conditions = read(problem)
+        self._conditions = read(problem, case)
         info = info or {}
         # Keep what the drawing needs. Later changes to the problem or the array do not reach it.
         states, updates, betas = _history(info, density)
@@ -190,7 +191,7 @@ def _check_arrays(problem):
     ):
         if np.shape(getattr(problem, name)) != expected:
             raise ValueError(f"Invalid {name} array")
-    if not np.isfinite(problem.nodal_forces).all():
+    if not all(np.isfinite(f).all() for f in problem.cases.values()):
         raise ValueError("Expected finite forces")
 
 
@@ -222,6 +223,10 @@ def _describe(problem, density, info, available):
     else:
         cells = f"{available:,} free cells"
     if density is None:
+        if problem._own_goal:
+            return f"{problem._own_goal[1]} in {cells}"
+        if problem.volume_fraction is None:
+            return f"as light as possible in {cells}"
         return f"up to {100 * problem.volume_fraction:.3g}% of {cells}"
     share = float(density[~problem.obstacle_mask].mean()) if available else 0.0
     text = f"{100 * share:.3g}% of {cells}"

@@ -132,6 +132,19 @@ def incident_nodes(elements: np.ndarray) -> np.ndarray:
     return nodes
 
 
+def body_forces(density: np.ndarray, per_volume: np.ndarray, pitch: float) -> np.ndarray:
+    """Nodal forces [y, x, z, component] of a force on every unit of volume, such as the weight.
+
+    Each corner of a cell takes an eighth of what acts on it, times its density.
+    """
+    density = np.asarray(density, float)
+    forces = np.zeros(tuple(n + 1 for n in density.shape) + (3,))
+    share = density[..., None] * per_volume * pitch**3 / 8
+    for corner in np.ndindex(2, 2, 2):
+        forces[tuple(slice(i, None if i else -1) for i in corner)] += share
+    return forces
+
+
 def build_supports(
     nelx: int,
     nely: int,

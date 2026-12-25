@@ -401,7 +401,7 @@ def test_what_export_part_refuses(tmp_path):
     problem = box_problem()
     full = np.ones(problem.domain.shape)
     with pytest.raises(ValueError, match="as .stl"):
-        topo.export_part(problem, full, tmp_path / "part.step")
+        topo.export_part(problem, full, tmp_path / "part.obj")
     with pytest.raises(ValueError, match="threshold"):
         topo.export_part(problem, full, tmp_path / "part.stl", threshold=1)
     with pytest.raises(ValueError, match="no material"):

@@ -7,6 +7,7 @@ import numpy as np
 from pytopo3d.core.optimizer import _boundary, _evaluator, _resolve_backend
 from pytopo3d.core.connectivity import _connectivity, _interfaces
 from pytopo3d.core.physical import _physical_density
+from pytopo3d.utils.assembly import body_forces
 from pytopo3d.utils.stl_sampling import sample_stl
 
 
@@ -141,6 +142,7 @@ def assess_design(
     poisson_ratio=0.3,
     pitch=1.0,
     stl_origin=None,
+    body_force=None,
 ):
     """Return JSON-safe diagnostics for a physical field, binary cells and optional STL.
 
@@ -151,6 +153,9 @@ def assess_design(
     Supply pitch in consistent material units. Without stl_origin any STL
     remains in grid coordinates. With stl_origin=(x,y,z), the STL uses world
     coordinates and the same pitch. Mesh diagnostics remain in grid units.
+
+    body_force is a force (x, y, z) on every unit of volume of the material, such as its
+    weight. It acts on top of the other loads.
 
     With density=None, provide stl_path and at least one grid-shaped load,
     support or mask array. This assesses the imported cells once, with no
@@ -175,10 +180,21 @@ def assess_design(
         rho = _physical_density(density).astype(float, copy=False)
         shape = rho.shape
     ny, nx, nz = shape
+    acting = nodal_forces
+    if body_force is not None:  # it is enough as the only load
+        body_force = np.asarray(body_force, float)
+        if body_force.shape != (3,) or not np.isfinite(body_force).all():
+            raise ValueError("body_force must hold three finite numbers")
+        if force_field is not None:
+            raise ValueError("Next to a body_force give the other loads as nodal_forces")
+        full = np.ones(shape) if obstacle_mask is None else (~obstacle_mask).astype(float)
+        acting = body_forces(full, body_force, pitch) + (0.0 if nodal_forces is None else nodal_forces)
     obstacle, size, ndof, force, free, fixed = _boundary(
         nx, ny, nz, obstacle_mask, force_field, support_mask, solid_mask,
-        nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
+        nodal_forces=acting, fixed_dofs=fixed_dofs,
     )
+    if body_force is not None:
+        force = np.zeros_like(force) if nodal_forces is None else nodal_forces.transpose(2, 1, 0, 3).ravel().astype(float)
     interfaces = _interfaces(shape, free, fixed, force, nodal_support=fixed_dofs is not None)
     target = float(volfrac * size)
     flags = []
@@ -189,10 +205,13 @@ def assess_design(
 
     def solve(field):
         nonlocal ev
-        if ev is None:
+        if ev is None or body_force is not None:
+            loads = force
+            if body_force is not None:
+                loads = force + body_forces(field, body_force, pitch).transpose(2, 1, 0, 3).ravel()
             # rmin=1 is the identity. Avoid FE assembly for rejected imports.
             ev, report["solver"] = _evaluator(
-                shape, 1.0, obstacle, None, ndof, force, free, use_gpu,
+                shape, 1.0, obstacle, None, ndof, loads, free, use_gpu,
                 young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch,
                 matrix_free=matrix_free,
             )
