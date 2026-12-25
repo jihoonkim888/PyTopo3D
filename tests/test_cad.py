@@ -174,6 +174,21 @@ def test_a_step_part_comes_out_as_drawn(tmp_path, unit, mm):
     assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-6)
 
 
+def test_a_slanted_face_through_cell_centres_loses_nothing(tmp_path):
+    """The file rounds its corners, which must not decide about the cells on the face."""
+    corners = [(0, 0), (4, 0), (4, 16), (24, 36), (40, 36), (40, 40), (0, 40)]
+    brace = cq.Workplane("XZ").polyline(corners).close().extrude(-12).translate((53.1, 19.9, -44.0))
+    part = topo.from_cad(brace, pitch=2.0)
+    problem = topo.Problem(part, volume_fraction=1.0)
+    problem.fix(part.faces("xmin"))
+    problem.force(part.faces("xmax"), total=(0, 0, -100))
+    problem.preserve(part.inside)
+    topo.export_part(problem, part.inside.astype(float), tmp_path / "part.stl")
+    report = topo.summary(problem, tmp_path / "part.stl")
+    assert report["missing_kept_cells"] == 0
+    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-9)
+
+
 @pytest.mark.parametrize("name", ["sphere", "cone", "fillets", "hollow"])
 def test_poles_and_tips_leave_a_closed_surface(tmp_path, name):
     """The kernel meshes them with triangles that have two corners in one place."""

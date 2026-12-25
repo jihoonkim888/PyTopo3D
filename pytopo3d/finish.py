@@ -4,7 +4,7 @@ The density is carried past the edge of the grid, contoured once and trimmed onc
 the drawn shape. Every face and hole that the design reaches is then the drawn one.
 """
 
-import warnings
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +12,8 @@ from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
 from .core.connectivity import _connectivity, _interfaces
-from .core.optimizer import _boundary, _evaluator
+from .core.optimizer import _boundary, _evaluator, _warn
+from .geometry import Box
 from .utils.assembly import incident_nodes
 from .utils.later import Later
 from .utils.stl_sampling import drop_collapsed, occupied
@@ -20,9 +21,43 @@ from .utils.stl_sampling import drop_collapsed, occupied
 trimesh = Later("trimesh")
 MARGIN = 2  # cells around the shape, so that no edge of the contour is left on it
 MOST_CELLS = 2e8  # of the enlarged grid, which then takes about 6 GB
+NEAR = 0.01  # cells. Rounding and the facets of round faces reach this far from a surface
 
 
 # The part -----------------------------------------------------------------------------
+
+
+def _bodies(mesh):
+    """The separate bodies of a closed mesh, smallest first, each with its own cavities."""
+    shells = sorted(mesh.split(only_watertight=False, repair=False), key=lambda m: abs(m.volume))
+    bodies = [[m] for m in shells if m.volume > 0]
+    for hole in (m for m in shells if m.volume < 0):
+        around = [b for b in bodies if b[0].volume > -hole.volume and _surrounds(b[0], hole.vertices[0])]
+        if around:
+            around[0].append(hole)
+        elif -hole.volume > 1e-9 * mesh.volume:
+            raise ValueError("A body of the surface is inside out. Repair it in a CAD or mesh program")
+    return [trimesh.util.concatenate(b) if len(b) > 1 else b[0] for b in bodies]
+
+
+def _surrounds(mesh, point):
+    """Whether a point lies in a closed surface, by the solid angles of its triangles."""
+    a, b, c = np.moveaxis(mesh.triangles - point, 1, 0)
+    la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
+    ab, bc, ca = ((v * w).sum(1) for v, w in ((a, b), (b, c), (c, a)))
+    turns = np.arctan2((a * np.cross(b, c)).sum(1), la * lb * lc + ab * lc + bc * la + ca * lb)
+    return abs(turns.sum()) > np.pi  # 2 pi inside and 0 outside
+
+
+def _joined(mesh):
+    """A closed mesh whose bodies do not overlap, and their number."""
+    bodies = _bodies(mesh)
+    low, high = np.moveaxis([m.bounds for m in bodies], 1, 0)
+    meet = (low[:, None] <= high).all(-1)
+    if (meet & meet.T).sum() > len(bodies):  # some boxes meet, not only each with itself
+        mesh = trimesh.boolean.union(bodies, engine="manifold")
+        bodies = _bodies(mesh)
+    return mesh, len(bodies)
 
 
 def _closed(shape, domain):
@@ -41,7 +76,7 @@ def _closed(shape, domain):
         shape = surface_mesh(shape, unit=domain.unit, tolerance=domain.pitch / 200)
     if not shape.is_volume:
         raise ValueError("trim_to must be one closed surface that faces outwards")
-    return shape
+    return _joined(shape)[0]
 
 
 def _shape(domain, trim_to):
@@ -53,20 +88,26 @@ def _shape(domain, trim_to):
                     "The surface of the CAD part has gaps. Save it as STL in a CAD program "
                     "and pass the file as trim_to"
                 )
-            return domain.part
-        if domain.inside.all():
+            return _joined(domain.part)[0]
+        if isinstance(domain, Box):
             return trimesh.creation.box(bounds=domain.bounds)
-        raise ValueError("This grid does not know the part it was made from. Pass it as trim_to")
+        raise ValueError(
+            "This grid does not know the part it was made from. Pass the part as trim_to, or "
+            "trimesh.creation.box(bounds=problem.domain.bounds) for a plain block"
+        )
     shape = _closed(trim_to, domain)
     # Another unit or another place shows in the cells. The shape may cut into the grid and
     # reach beyond it, but between the two it must not hold cells that the grid leaves out.
-    cells, sure = _cells(shape, domain)
-    share = np.count_nonzero(cells & domain.inside) / np.count_nonzero(domain.inside)
+    if (shape.extents / domain.pitch > np.array(domain.dimensions) + 2).all():
+        raise ValueError("trim_to is larger than the grid along x, y and z. Check its unit")
+    inside, near = _cells(shape, domain)
+    share = np.count_nonzero((inside | near) & domain.inside) / np.count_nonzero(domain.inside)
     if share < 0.5:
         raise ValueError(
             f"trim_to covers {100 * share:.0f}% of the cells of the grid. Check its place and unit"
         )
-    extra = np.count_nonzero(cells & sure & ~domain.inside)
+    # The facets of another file of the same part can lie some way beside its round faces.
+    extra = np.count_nonzero(_cells(shape, domain, 0.2)[0] & ~domain.inside)
     if extra:
         raise ValueError(
             f"trim_to holds {extra} cells that the grid leaves out. "
@@ -75,14 +116,21 @@ def _shape(domain, trim_to):
     return shape
 
 
-def _cells(mesh, domain):
-    """Cells whose centre lies in a mesh, and those whose centre does not lie on its surface."""
+def _cells(mesh, domain, reach=NEAR):
+    """Cells whose centre lies in a mesh, and those whose centre lies about on its surface.
+
+    The mesh is moved by reach along the four diagonals of a cell, both ways. A centre on
+    the surface is then inside for some of them, whatever the direction of the surface.
+    """
     triangles = (mesh.triangles - domain.origin) / domain.pitch
-    one, other = (occupied(triangles, domain.dimensions, side) for side in (1, -1))
-    return one | other, one == other
+    ways = np.array([[1, 1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]]) * reach
+    count = np.zeros(domain.shape, np.uint8)
+    for way in (*ways, *-ways):
+        count += occupied(triangles + way, domain.dimensions)
+    return count == 8, (count > 0) & (count < 8)
 
 
-def _carry(domain, density, threshold, shape):
+def _carry(domain, density, level, shape):
     """The density on a larger grid, and the number of cells added in front.
 
     A cell outside the part takes the density of the nearest cell of the part. Of several at
@@ -95,7 +143,7 @@ def _carry(domain, density, threshold, shape):
         raise ValueError("trim_to is far larger than the grid. Check its unit")
     pads = [(before[i], after[i]) for i in (1, 0, 2)]
     rho, inside = np.pad(density, pads), np.pad(domain.inside, pads)
-    full = inside & (rho > threshold)
+    full = inside & (rho > level)
     if not full.any():
         raise ValueError("The design has no material at this threshold")
     far, near = distance_transform_edt(~inside, return_indices=True)
@@ -106,70 +154,48 @@ def _carry(domain, density, threshold, shape):
 def _contour(domain, density, threshold, shape):
     from skimage.measure import marching_cubes
 
-    rho, before = _carry(domain, density, threshold, shape)
-    field, level = np.pad(rho.swapaxes(0, 1), 1).astype(np.float32), np.float32(threshold)
-    # A sample on the level leaves a crack, and one very close to it several points in one place.
-    gap = np.float32(min(1e-3, threshold / 2))
-    field[abs(field - level) < gap] = level + gap
+    # Halfway between a full and an empty cell the surface would run along the face between
+    # them, where drawn faces often lie, and leave cracks. So it runs a hair outside, and no
+    # cell comes close to its level, which would leave several points in one place.
+    gap = min(1e-3, threshold / 4)
+    level = threshold - gap
+    density = np.where(abs(density - level) < gap, threshold, density)
+    rho, before = _carry(domain, density, level, shape)
+    field = np.pad(rho.swapaxes(0, 1), 1).astype(np.float32)
     vertices, faces, *_ = marching_cubes(field, level, gradient_direction="ascent")
     vertices = (vertices.astype(float) - 0.5 - before) * domain.pitch + domain.origin
     return trimesh.Trimesh(vertices, faces, process=False)
 
 
-def _held(problem, piece):
-    """Whether a load or a support acts on a piece, inside it or within a cell of its surface."""
+def _held(problem, body):
+    """Whether a load or a support acts on a body, inside it or within a cell of its corners."""
     d = problem.domain
     acting = problem.fixed_dofs.any(-1) | problem.nodal_forces.any(-1)
     nodes = np.argwhere(acting)[:, [1, 0, 2]]
-    low, high = (piece.bounds - d.origin) / d.pitch
+    low, high = (body.bounds - d.origin) / d.pitch
     nodes = nodes[((nodes >= low - 1) & (nodes <= high + 1)).all(1)]
     if not len(nodes):
         return False
-    near = cKDTree(d.origin + nodes * d.pitch)
-    if near.query(piece.vertices)[0].min() <= d.pitch:
+    if cKDTree(d.origin + nodes * d.pitch).query(body.vertices)[0].min() <= d.pitch:
         return True
-    # A flat face can be larger than a cell without a vertex in it.
-    points, _ = trimesh.remesh.subdivide_to_size(piece.vertices, piece.faces, d.pitch, max_iter=60)
-    if near.query(points)[0].min() <= d.pitch:
-        return True
-    return bool((incident_nodes(_cells(piece, d)[0]) & acting).any())
-
-
-def _surrounds(mesh, point):
-    """Whether a point lies in a closed surface, by the solid angles of its triangles."""
-    a, b, c = np.moveaxis(mesh.triangles - point, 1, 0)
-    la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
-    ab, bc, ca = ((v * w).sum(1) for v, w in ((a, b), (b, c), (c, a)))
-    turns = np.arctan2((a * np.cross(b, c)).sum(1), la * lb * lc + ab * lc + bc * la + ca * lb)
-    return abs(turns.sum()) > np.pi  # 2 pi inside and 0 outside
+    inside, near = _cells(body, d)
+    return bool((incident_nodes(inside | near) & acting).any())
 
 
 def _pieces(problem, mesh):
     """Leave out loose pieces that no load or support touches, and report the others."""
-    shells = mesh.split(only_watertight=False, repair=False)
-    solids = sorted((m for m in shells if m.volume > 0), key=lambda m: -m.volume)
-    if len(solids) < 2:
+    bodies = _bodies(mesh)[::-1]
+    if len(bodies) < 2:
         return mesh
-    loose = [m for m in solids if not _held(problem, m)]
-    if len(loose) == len(solids):
-        del loose[0]  # keep the largest
-    left = len(solids) - len(loose)
+    kept = [m for m in bodies if _held(problem, m)] or bodies[:1]  # at least the largest
+    loose = len(bodies) - len(kept)
     if loose:
-        count = "1 loose piece" if len(loose) == 1 else f"{len(loose)} loose pieces"
-        amount = _short(sum(m.volume for m in loose))
-        warnings.warn(
-            f"Left out {count} of {amount} {problem.domain.unit}³ that no load or support touches",
-            stacklevel=4,
-        )
-        # The walls of a cavity go with the piece around it.
-        gone = {id(m) for m in loose}
-        mesh = trimesh.util.concatenate([
-            m for m in shells
-            if id(m) not in gone
-            and not (m.volume < 0 and any(_surrounds(s, m.vertices[0]) for s in loose))
-        ])
-    if left > 1:
-        warnings.warn(f"The part is in {left} separate pieces", stacklevel=4)
+        count = "1 loose piece" if loose == 1 else f"{loose} loose pieces"
+        amount = _short(sum(m.volume for m in bodies) - sum(m.volume for m in kept))
+        _warn(f"Left out {count} of {amount} {problem.domain.unit}³ that no load or support touches")
+        mesh = trimesh.util.concatenate(kept)
+    if len(kept) > 1:
+        _warn(f"The part is in {len(kept)} separate pieces")
     return mesh
 
 
@@ -178,11 +204,11 @@ def export_part(problem, design, path, *, trim_to=None, threshold=0.5):
 
     Faces and holes of the part that the design reaches come out as drawn. The other
     surfaces show the cells of the grid, so a smaller pitch makes them finer. A grid from
-    load_step, from_cad or load_stl trims to the part it was made from, and a box to its
+    load_step, from_cad or load_stl trims to the part it was made from, and a Box to its
     faces. trim_to takes a closed mesh, a CAD solid or a STEP or STL file instead, in the
-    coordinates of the problem. It can be wider than the grid, which gives a design of one
-    layer of cells its width. Loose pieces that no load or support touches are left out
-    with a warning.
+    coordinates of the problem. A problem loaded from a file needs it. It can be wider than
+    the grid, which gives a design of one layer of cells its width. Loose pieces that no
+    load or support touches are left out with a warning.
     """
     from .research import _field
 
@@ -197,8 +223,11 @@ def export_part(problem, design, path, *, trim_to=None, threshold=0.5):
     if mesh.is_empty:
         raise ValueError("Nothing of the design lies in the shape to trim to")
     mesh = _pieces(problem, mesh)
+    data = mesh.export(file_type="stl")
     with Path(path).open("xb") as f:
-        f.write(mesh.export(file_type="stl"))
+        f.write(data)
+    if not trimesh.load(BytesIO(data), file_type="stl").is_volume:
+        _warn("The part touches itself along a line. Other programs may call the file open there")
     return mesh
 
 
@@ -295,16 +324,16 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
         mesh = drop_collapsed(trimesh.load_mesh(design))
         if not mesh.is_volume:
             raise ValueError("Expected a closed STL")
-        shells = mesh.split(only_watertight=False, repair=False)
-        volume, pieces = mesh.volume, sum(m.volume > 0 for m in shells)
+        mesh, pieces = _joined(mesh)
+        volume = mesh.volume
         size = " × ".join(f"{s:.4g}" for s in mesh.extents)
         count = "one closed piece" if pieces == 1 else f"{pieces} separate pieces"
         title = f"{Path(design).name}: {count}, {size} {d.unit}"
         low, high = (mesh.bounds - d.bounds) / d.pitch
         cells = None
         if (low > -1e-3).all() and (high < 1e-3).all():
-            cells, sure = _cells(mesh, d)
-            cells &= sure | d.inside  # a centre on a drawn face counts as the grid counted it
+            cells, near = _cells(mesh, d)
+            cells |= near & d.inside  # a centre on a drawn face counts as the grid counted it
         else:
             notes.append(
                 "The file reaches beyond the grid. Pass a problem of its size to see the sag."
@@ -315,14 +344,16 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
 
     out = Summary(title=title, unit=d.unit, notes=notes, design=column(volume, cells))
     if mesh is not None:
-        out["pieces"] = int(pieces)
+        out["pieces"] = pieces
     if d.part is not None:
-        out["original"] = column(d.part.volume, d.inside)
-        if mesh is not None:
-            rest = trimesh.boolean.difference([mesh, d.part], engine="manifold")
+        closed = d.part.is_volume
+        part = _joined(d.part)[0] if closed else d.part
+        out["original"] = column(part.volume, d.inside)
+        if mesh is not None and closed:
+            rest = trimesh.boolean.difference([mesh, part], engine="manifold")
             beyond = 0.0 if rest.is_empty else max(float(rest.volume), 0.0)
             out["outside_original_cm3"] = beyond * cm3
-            if beyond > 1e-6 * d.part.volume:
+            if beyond > 1e-6 * part.volume:
                 notes.append(
                     f"{_short(beyond * cm3)} cm³ lies outside the original part. "
                     "Some of its holes or faces have changed."
