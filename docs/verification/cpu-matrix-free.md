@@ -3,9 +3,9 @@
 These measurements compare the [matrix-free CPU solver](../matrix-free.md#on-the-cpu)
 with the direct solvers and with the recorded benchmark designs. The solver is
 newer than the 0.6.1 package. Everything ran under Python 3.12, NumPy 2.5.5 and
-SciPy 1.18.1. Apart from the timings on [Apple silicon](#apple-silicon), all of
-it ran on one x86-64 Linux desktop. PyPardiso was 0.4.7 and used four threads
-where noted. Every other run there used one thread.
+SciPy 1.18.1. Apart from the timings on an [Apple M3](#apple-m3), all of it ran
+on one x86-64 Linux desktop. PyPardiso was 0.4.7 and used four threads where
+noted. Every other run there used one thread.
 
 ## Time per evaluation
 
@@ -49,10 +49,11 @@ The 40 × 16 × 16 mm [cantilever](gpu-performance.md#cantilever) at 1 mm pitch 
 The final densities differ by less than 4e-10 in every cell. At 5.3 s per
 evaluation SciPy would need about 37 minutes.
 
-## Apple silicon
+## Apple M3
 
-One Mac timed evaluations in the same way, on one thread. PyPardiso has no ARM
-build, so SciPy is the only direct solver there.
+A MacBook Air with an Apple M3 chip and 16 GB of memory timed evaluations in the
+same way, on one thread. PyPardiso has no ARM build, so SciPy is the only direct
+solver there.
 
 | Grid | Cells | SciPy (ms) | Matrix-free (ms) |
 |---|---:|---:|---:|
@@ -64,7 +65,7 @@ build, so SciPy is the only direct solver there.
 
 With the default number of threads the beam above took 35 s for the same 415
 updates and reached a compliance of 10.66254670603. The
-[tests of the solver](../../tests/test_matrix_free_cpu.py) passed on that Mac.
+[tests of the solver](../../tests/test_matrix_free_cpu.py) passed on it as well.
 
 ## Packaged benchmarks
 
@@ -133,8 +134,8 @@ the packages take about 160 MiB of it.
 
 ## Limits
 
-- Other ARM processors and Windows were not timed. CI runs the tests on Linux
-  and compares both solvers on a hosted Mac.
+- Other Apple chips, other ARM processors and Windows were not timed. CI runs
+  the tests on Linux and compares both solvers on a hosted Mac.
 - One solve runs on one core. More BLAS threads change little. To use more
   cores, run independent problems side by side.
 - Poisson's ratios near 0.5 take more iterations. On the finished Pedestal a

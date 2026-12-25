@@ -50,8 +50,7 @@ target. The solver then accepts the rounding level. If it reaches neither, it
 stops with an error that suggests `matrix_free=False`.
 
 See [accuracy, timings and memory](verification/cpu-matrix-free.md) against the
-direct solvers and the recorded CUDA designs, with timings on an Apple silicon
-Mac.
+direct solvers and the recorded CUDA designs, with timings on an Apple M3.
 
 ## On a GPU
 
