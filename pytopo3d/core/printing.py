@@ -1,0 +1,118 @@
+"""Let every layer rest on the one below it.
+
+The filter of M. Langelaar, Topology optimization of 3D self-supporting structures for
+additive manufacturing, Additive Manufacturing 12 (2016) 60-70. From the plate upwards
+a cell becomes the smaller of its own density and the largest density among the five
+cells that can carry it. Both choices are smooth, so the filter has a gradient.
+"""
+
+import numpy as np
+
+SHARP = 40.0  # exponent of the smooth maximum
+ROUND = 1e-4  # width of the smooth minimum
+# Carriers of 0.5 let at most 0.5 stand on them, also after the rounding of the minimum. A
+# cell that counts as solid therefore always has one below it that does.
+EXPONENT = (np.log(5) + SHARP * np.log(0.5)) / np.log(0.5 / (1 + np.sqrt(ROUND)))
+AXES = {"x": 1, "y": 0, "z": 2}  # storage axis of a direction in [y, x, z] arrays
+
+
+def _carriers(layer):
+    """The densities of the cell below and its four neighbours. Nothing carries beyond the edge."""
+    five = np.zeros((5, *layer.shape))
+    five[0] = layer
+    five[1, 1:], five[2, :-1] = layer[:-1], layer[1:]
+    five[3, :, 1:], five[4, :, :-1] = layer[:, :-1], layer[:, 1:]
+    return five
+
+
+def _largest(layer):
+    """Smooth maximum of the carriers of every cell and its derivatives in them."""
+    five = _carriers(layer)
+    top = np.maximum(five.max(axis=0), 1e-30)
+    u = (five / top) ** (SHARP - 1)
+    total = (u * five / top).sum(axis=0)
+    total = np.maximum(total, 1e-30)
+    value = top ** (SHARP / EXPONENT) * total ** (1 / EXPONENT)
+    return value, SHARP / EXPONENT * top ** (SHARP / EXPONENT - 1) * total ** (1 / EXPONENT - 1) * u
+
+
+def smaller(a, b):
+    """A smooth version of the smaller of two densities, and its derivatives in both."""
+    gap = a - b
+    root = np.sqrt(gap * gap + ROUND)
+    value = np.clip(0.5 * (a + b - root + np.sqrt(ROUND)), 0.0, 1.0)
+    inside = (value > 0) & (value < 1)
+    return value, 0.5 * (1 - gap / root) * inside, 0.5 * (1 + gap / root) * inside
+
+
+class PrintFilter:
+    """Turn densities into what a printer can build along a direction such as "+z".
+
+    void and solid mark cells that keep a density of 0 and 1, whatever lies below them.
+    """
+
+    def __init__(self, up, void, solid):
+        self.axis, self.down = AXES[up[1]], up[0] == "-"
+        self.void, self.solid = self._turn(void), self._turn(solid)
+
+    def _turn(self, a):
+        """View with the layers last, from the plate upwards."""
+        a = np.moveaxis(a, self.axis, 2)
+        return a[:, :, ::-1] if self.down else a
+
+    def _back(self, a):
+        return np.moveaxis(a[:, :, ::-1] if self.down else a, 2, self.axis)
+
+    def __call__(self, density):
+        """Return the printed density and what the gradient needs."""
+        given = self._turn(density)
+        printed, tape = given.copy(), []
+        for k in range(1, given.shape[2]):
+            carried, slopes = _largest(printed[:, :, k - 1])
+            layer, own, below = smaller(given[:, :, k], carried)
+            fixed = self.void[:, :, k] | self.solid[:, :, k]
+            layer = np.where(fixed, self.solid[:, :, k], layer)
+            tape.append((np.where(fixed, 0.0, own), np.where(fixed, 0.0, below) * slopes))
+            printed[:, :, k] = layer
+        return self._back(printed), tape
+
+    def pull_back(self, gradient, tape):
+        """Turn a gradient in the printed density into one in the given density."""
+        flow = self._turn(gradient).copy()
+        result = np.empty_like(flow)
+        result[:, :, 0] = 0.0
+        for k in range(flow.shape[2] - 1, 0, -1):
+            own, carried = tape[k - 1]
+            result[:, :, k] = flow[:, :, k] * own
+            share = flow[:, :, k] * carried
+            below = flow[:, :, k - 1]
+            below += share[0]
+            below[:-1] += share[1, 1:]
+            below[1:] += share[2, :-1]
+            below[:, :-1] += share[3, :, 1:]
+            below[:, 1:] += share[4, :, :-1]
+        result[:, :, 0] = flow[:, :, 0]
+        return self._back(result)
+
+
+def unsupported(cells, up="+z"):
+    """Cells of a design that would be printed in mid-air, with nothing to rest on."""
+    cells = np.asarray(cells, bool)
+    turn = PrintFilter(up, cells, cells)._turn
+    layers = turn(cells)
+    loose = np.zeros_like(layers)
+    for k in range(1, layers.shape[2]):
+        loose[:, :, k] = layers[:, :, k] & ~_carriers(layers[:, :, k - 1]).any(axis=0)
+    return PrintFilter(up, cells, cells)._back(loose)
+
+
+def support_cells(cells, up="+z"):
+    """Empty cells below those that would be printed in mid-air, down to the next material."""
+    cells = np.asarray(cells, bool)
+    helper = PrintFilter(up, cells, cells)
+    layers, loose = helper._turn(cells), helper._turn(unsupported(cells, up))
+    fill, needed = np.zeros_like(layers), np.zeros(layers.shape[:2], bool)
+    for k in range(layers.shape[2] - 1, -1, -1):
+        fill[:, :, k] = needed & ~layers[:, :, k]
+        needed = (needed & ~layers[:, :, k]) | loose[:, :, k]
+    return helper._back(fill)
