@@ -13,11 +13,11 @@ import numpy as np
 
 from .later import Later
 from .release_notice import warn_once
-from .stl_sampling import windings
+from .stl_sampling import reached
 
 trimesh = Later("trimesh")
-STEPS = 4  # between the points of a voxel along each axis
-EDGE = 1e-3  # of a voxel. The outer points lie this far inside it, so a body that only touches it is out
+LINES = 4  # x 4 lines run through every row of voxels, and four more along its edges
+LEAST = 1e-3  # of a voxel. A body that reaches less far into it only touches it
 
 
 def import_stl(stl_file: str) -> trimesh.Trimesh:
@@ -51,9 +51,11 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     Convert a mesh to a voxel representation.
     Resolution is determined entirely by the mesh and the pitch value.
 
-    A cell belongs to the body if one of 5 x 5 x 5 points in it lies inside. They reach
-    almost from border to border. A cell that the body only touches does not count. Closed
-    cavities stay empty, and bodies may overlap. Openings narrower than a cell do no harm.
+    A cell belongs to the body if one of 20 lines through it along x, y or z runs through
+    the body there. So thin walls count wherever they lie, but a rod thinner than a quarter
+    of a cell can pass between the lines. A cell that the body only touches does not count.
+    Closed cavities stay empty, and bodies may overlap. Openings narrower than a cell do no
+    harm.
 
     Parameters
     ----------
@@ -76,24 +78,19 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
 
     # Voxel centers lie at whole multiples of the pitch. Measure from the corner of the grid.
     low = np.round(mesh.bounds[0] / pitch).astype(int)
-    nx, ny, nz = np.round(mesh.bounds[1] / pitch).astype(int) - low + 1
+    shape = np.round(mesh.bounds[1] / pitch).astype(int) - low + 1
     triangles = mesh.triangles / pitch - (low - 0.5)
-    inside = np.zeros((nx, ny, nz), dtype=bool)
-    readable = np.zeros((nx, ny), dtype=bool)
-    places = np.arange(STEPS + 1) / STEPS
-    places[[0, -1]] += EDGE, -EDGE
-    for x in places:
-        for y in places:
-            for side in (-1, 1):
-                # Points along z at every step, all moved down or all moved up by a hair.
-                lines = (triangles - [x - 0.5, y - 0.5, side * EDGE]) * [1, 1, STEPS] + [0, 0, 0.5]
-                winding = windings(lines, (nx, ny, STEPS * nz + 1), 1e-8)
-                closed = winding[:, :, -1] == 0
-                hit = (winding[:, :, :-1] != 0) & closed[:, :, None]
-                hit = hit[:, :, 1:] if side < 0 else hit[:, :, :-1]
-                inside |= hit.reshape(nx, ny, nz, STEPS).any(axis=-1)
-                readable |= closed
-    if not readable.all():
+    inside = np.zeros(shape, dtype=bool)
+    edge = 0.5 - LEAST
+    for order in ([1, 2, 0], [2, 0, 1], [0, 1, 2]):  # lines along x, y and z
+        turned = triangles[:, :, order]
+        cells, readable = reached(turned, shape[order], LINES, LEAST)
+        for corner in ([edge, edge, 0], [edge, -edge, 0], [-edge, edge, 0], [-edge, -edge, 0]):
+            more, closed = reached(turned + corner, shape[order], 1, LEAST)
+            cells |= more
+            readable |= closed
+        inside |= cells.transpose(np.argsort(order))
+    if not readable.all():  # along z
         raise ValueError(
             "The STL surface is open, or some of its faces point the wrong way. "
             "Repair it in a CAD or mesh program"

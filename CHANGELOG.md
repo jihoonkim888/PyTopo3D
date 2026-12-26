@@ -18,10 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to draw a part in Python.
 - PyPardiso is optional. Install `pytopo3d[pardiso]` for a faster direct
   solver on x86-64. Without it the download is about a quarter of its size.
-- `stl_to_design_space` and `--design-space-stl` test 125 points in every cell. A
-  round or slanted part gains a few cells. A face on the border of two cells no
-  longer adds a layer beyond it, so a grid can be a cell smaller than before.
-  See [migration](docs/verification/migration.md).
+- `stl_to_design_space` and `--design-space-stl` count every cell that the part
+  reaches into. A round or slanted part gains a few cells. A face on the border
+  of two cells no longer adds a layer beyond it, so a grid can be a cell smaller
+  than before. See [migration](docs/verification/migration.md).
 - `OptimizationSettings.load` selects the direct solver for saved CPU runs of
   earlier versions, which used it. `settings.to_dict()` writes
   `matrix_free=true` for the new default. See
@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read STL files of filleted and spherical parts with `load_stl`. CAD programs
   write triangles with two corners in one place there, and these counted as
   gaps in the surface.
+- Read STL files whose bodies overlap with `load_stl`. They count as one.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
 - Read parts of build123d 0.13 and later. It moved to OCP 8 in 0.13 and to

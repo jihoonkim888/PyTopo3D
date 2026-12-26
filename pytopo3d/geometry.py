@@ -157,7 +157,10 @@ class Box(Grid):
 
 
 def load_stl(path, *, pitch, unit="mm"):
-    """Voxelize a closed STL with its original translation. STL has no intrinsic unit."""
+    """Voxelize a closed STL with its original translation. STL has no intrinsic unit.
+
+    Bodies of one file may overlap and count as one.
+    """
     import trimesh
 
     from .utils.stl_sampling import drop_collapsed, sample_stl
@@ -173,7 +176,7 @@ def load_stl(path, *, pitch, unit="mm"):
     if not np.isfinite(rounding).all() or (rounding >= pitch).any():
         raise ValueError("Grid pitch is too small for the STL coordinates")
     nx, ny, nz = np.maximum(1, np.ceil((mesh.extents - rounding) / pitch)).astype(int)
-    inside, stats = sample_stl(path, (ny, nx, nz), stl_origin=origin, pitch=pitch)
+    inside, stats = sample_stl(path, (ny, nx, nz), stl_origin=origin, pitch=pitch, overlap=True)
     if stats["ambiguous_centres"]:
         raise ValueError("STL crosses cell centres. Choose a different pitch")
     grid = Grid(inside, origin, pitch, unit)

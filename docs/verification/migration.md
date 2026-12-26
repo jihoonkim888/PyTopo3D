@@ -21,7 +21,7 @@
   `python -m pip install "pytopo3d[cad]" cadquery`.
 - `settings.to_dict()` records `matrix_free=true` for the default on the CPU
   too, so that a replay does not depend on the default of a later release.
-- `topo.stl_to_design_space` and `--design-space-stl` now test 125 points in
+- `topo.stl_to_design_space` and `--design-space-stl` now send lines through
   every cell instead of marking cells along the surface and filling between
   them. Closed cavities stay empty. All cells of `examples/beam.stl` and of the
   bracket in example 08 are the same. A round or slanted part gains cells that it

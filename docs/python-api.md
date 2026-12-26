@@ -141,13 +141,13 @@ assert not rho[~inside].any()
 mesh = topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 ```
 
-The importer tests 125 points in every cell. A cell counts if one of them lies
-in the part, so also if the part fills only some of it. Cavities stay empty.
-The cells are centered at whole multiples of the pitch, so a 16 × 4 × 8 bounding
-box at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts from the mask.
-Details thinner than a quarter of the pitch can be missed. An opening wider than
-a cell in the top or bottom raises an error. A missing side wall counts as
-closed.
+The importer sends 20 lines through every cell along each axis. A cell counts if
+one of them passes through the part there, so also if the part fills only some of
+it. Thin walls stay, but a rod thinner than a quarter of the pitch can be missed.
+Cavities stay empty. The cells are centered at whole multiples of the pitch, so a
+16 × 4 × 8 bounding box at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts
+from the mask. An opening wider than a cell in the top or bottom raises an error.
+A missing side wall counts as closed.
 Keep the original mesh, pitch and transform if coordinates matter.
 Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an

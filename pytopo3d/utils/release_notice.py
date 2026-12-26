@@ -17,7 +17,7 @@ _CHANGES = {
     # Retire this one in 0.8.0.
     "stl_cells": (
         "0.7.0",
-        "tests points in every cell of an STL design space and leaves closed cavities empty. "
+        "counts every cell that an STL design space reaches into and leaves closed cavities empty. "
         "A mask can differ from that of an earlier version. See the migration notes.",
     ),
 }

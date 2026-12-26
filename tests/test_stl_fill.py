@@ -8,6 +8,7 @@ import pytest
 import trimesh
 
 import pytopo3d as topo
+from pytopo3d.utils import stl_sampling
 from pytopo3d.utils.import_design_space import stl_to_design_space
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -114,11 +115,36 @@ def test_a_small_opening_does_no_harm(cells):
     np.testing.assert_array_equal(cells(torn, pitch=2.0), cells(ball, pitch=2.0))
 
 
-def test_material_between_the_points_is_not_lost_silently(cells):
-    sheet = trimesh.creation.box((30, 20, 0.1)).apply_translation((0, 0, 0.12))
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_a_thin_wall_is_never_lost(cells, axis):
+    """Alone, next to a block and as a fin on it, at any place between two centres."""
+    block = trimesh.creation.box(bounds=[[-4] * 3, [4] * 3])
+    for place in (0.01, 0.12, 0.31, 0.47, 0.62):
+        low, high = np.array([-9.0] * 3), np.array([9.0] * 3)
+        low[axis], high[axis] = place, place + 0.02
+        wall = trimesh.creation.box(bounds=[low, high])
+        assert cells(wall).sum() == 19**2
+        joined = trimesh.boolean.union([block, wall], engine="manifold")
+        for grid in (cells(joined), cells(block, wall)):
+            assert grid.shape == tuple(np.where(np.arange(3) == (1, 0, 2)[axis], 9, 19))
+            assert grid.sum() == 9**3 + 19**2 - 9**2
+
+
+def test_a_needle_between_the_lines_is_refused(cells):
+    needle = trimesh.creation.box((30, 0.1, 0.1)).apply_translation((0, 0.26, 0.26))
     with pytest.raises(ValueError, match="smaller pitch"):
-        cells(sheet)
-    assert cells(sheet, pitch=0.2).any()
+        cells(needle)
+    assert cells(needle, pitch=0.2).any()
+
+
+def test_long_triangles_are_read_in_pieces(cells, monkeypatch):
+    """The sides of a turned rod are long and thin, with wide bounds around them."""
+    rod = trimesh.creation.cylinder(3.3, height=24, sections=60)
+    rod.apply_transform(trimesh.transformations.rotation_matrix(0.7, [1, 1, 0]))
+    whole = cells(rod)
+    assert rod.volume < whole.sum() < 2 * rod.volume
+    monkeypatch.setattr(stl_sampling, "BLOCK", 100)
+    np.testing.assert_array_equal(cells(rod), whole)
 
 
 def test_invert_gives_the_other_cells(cells):
