@@ -18,6 +18,7 @@ from pytopo3d.core.physical import DensityMap, _physical_density, initial_value,
 from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
 from pytopo3d.utils.filter import HAS_CUPY, build_filter
+from pytopo3d.utils.release_notice import warn_once
 from pytopo3d.utils.logger import get_logger
 from pytopo3d.utils.oc_update import optimality_criteria_update
 from pytopo3d.utils.solver import get_solver
@@ -317,6 +318,8 @@ def top3d(
         nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask,
         nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
+    if matrix_free is None and not use_gpu:
+        warn_once("cpu_solver")
     solid_mask = resolve_solid_mask(
         shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
         obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,

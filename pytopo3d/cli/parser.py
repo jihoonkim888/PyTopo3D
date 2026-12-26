@@ -8,6 +8,8 @@ import math
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from pytopo3d.utils.release_notice import warn_once
+
 
 def add_gpu_options(parser):
     parser.add_argument(
@@ -29,6 +31,8 @@ def add_gpu_options(parser):
 def resolve_gpu_backend(parser, args):
     """Record the default explicitly."""
     if args.matrix_free is None:
+        if not args.gpu:
+            warn_once("cpu_solver")
         args.matrix_free = True
 
 

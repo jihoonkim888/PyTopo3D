@@ -3,7 +3,12 @@
 import warnings
 
 _CHANGES = {
-    # Retire this one in 0.8.0.
+    # Retire these two in 0.8.0.
+    "cpu_solver": (
+        "0.7.0",
+        "uses a new CPU solver by default. Nothing needs to change. To repeat a run of an "
+        "earlier version, pass matrix_free=False or --assembled.",
+    ),
     "stl_cells": (
         "0.7.0",
         "counts every cell that an STL design space reaches into and leaves closed cavities empty. "
