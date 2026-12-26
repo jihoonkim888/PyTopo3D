@@ -40,19 +40,22 @@ requires-python = ">=3.10"
 [project.optional-dependencies]
 # The kernel that reads STEP. CadQuery, which draws parts in Python, is a separate install.
 cad = ["cadquery-ocp>=7.9,<9"]
-validation = ["scikit-fem>=11", "tetgen>=0.6"]
 # A faster direct solver for matrix_free=False. It needs Intel MKL, which has no ARM wheels.
 pardiso = ["pypardiso; platform_machine == 'x86_64' or platform_machine == 'AMD64'"]
-dev = [
-    "jupyter",
-    "jupyterlab",
-]
 gpu = [
     # The [ctk] extra bundles the CUDA toolkit (libraries + headers) as wheels, so GPU
     # acceleration works without a separate system CUDA install. For CUDA 11.x, use
     # cupy-cuda11x[ctk] instead.
     "cupy-cuda12x[ctk]",
 ]
+
+# Tools for a checkout. The installed package never uses them, so they are not extras.
+# Install a group from the repository root with pip 25.1 or later, for example with
+# `python -m pip install . --group validation`. No group is named dev, since uv installs
+# that one without being asked.
+[dependency-groups]
+notebooks = ["jupyter", "jupyterlab"]
+validation = ["scikit-fem>=11", "tetgen>=0.6"]
 
 [project.urls]
 "Homepage" = "https://github.com/jihoonkim888/PyTopo3D"

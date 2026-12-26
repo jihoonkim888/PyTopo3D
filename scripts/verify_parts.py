@@ -3,9 +3,9 @@
 The bracket is the one of docs/lighten-a-part.md. Each run solves it at one pitch and prints a
 JSON record. --finer repeats the analysis of the saved part on a finer grid. --tets repeats it
 with quadratic tetrahedra that fill the saved surface, an analysis without any grid.
---random saves random parts instead and needs neither CAD nor the validation extra.
+--random saves random parts instead and needs neither CAD nor the validation group.
 
-    python -m pip install -e ".[cad,validation]" cadquery
+    python -m pip install -e ".[cad]" --group validation cadquery  # pip 25.1 or later
     python scripts/verify_parts.py --pitch 4 --out parts-4 --finer 1 --tets
     python scripts/verify_parts.py --random 400
 """

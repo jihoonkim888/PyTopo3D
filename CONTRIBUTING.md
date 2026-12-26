@@ -24,7 +24,9 @@ python examples/01_cantilever.py
 ```
 
 The tests of the direct solver run on SciPy. To repeat the suite with
-PyPardiso on x86-64, install `-e ".[pardiso]"` in a second environment. For
+PyPardiso on x86-64, install `-e ".[pardiso]"` in a second environment. The
+comparison with scikit-fem is skipped unless it is installed. Run
+`python -m pip install --group validation` with pip 25.1 or later. For
 CUDA changes follow the [GPU test instructions](tests/gpu/README.md). For
 changes to drawings follow the [browser test instructions](tests/browser/README.md).
 Document any skipped checks and verify the reported backend.

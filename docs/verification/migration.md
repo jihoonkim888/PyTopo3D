@@ -1,5 +1,13 @@
 # Migration notes
 
+## From 0.7.0 to the next release
+
+- The extras `pytopo3d[dev]` and `pytopo3d[validation]` no longer exist. pip only
+  warns about that and goes on without their packages. In a checkout, use pip 25.1
+  or later and run `python -m pip install . --group notebooks` for Jupyter, or
+  `python -m pip install . --group validation` for scikit-fem and TetGen. Anywhere
+  else, install `jupyterlab`, or `scikit-fem` and `tetgen`, by name.
+
 ## From 0.6.1 to 0.7.0
 
 - The CPU no longer uses a direct solver by default. `matrix_free=None` now
