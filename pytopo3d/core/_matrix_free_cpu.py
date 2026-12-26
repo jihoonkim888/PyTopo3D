@@ -9,6 +9,11 @@ The hot loops avoid threaded BLAS. Waking its threads for thousands of small
 products costs far more than the arithmetic.
 """
 
+import copy
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import scipy.fft
 import scipy.ndimage
@@ -52,6 +57,15 @@ CONTACTS = 2**17  # corners of strained cells per step of K Z, about 80 MB
 # all touch, the iteration has to find their motions by itself.
 MAX_COUPLING = 2e6
 EPS = np.finfo(float).eps
+STRICT = dict(over="raise", divide="raise", invalid="raise")
+
+
+def _threads():
+    """How many loads to solve at once. Schedulers and users limit it as they limit BLAS."""
+    asked = os.environ.get("OMP_NUM_THREADS", "").split(",")[0]
+    if asked.isdigit() and int(asked) > 0:
+        return int(asked)
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
 def _factor_work(shape):
@@ -146,6 +160,9 @@ def _rigid_modes(xyz):
     modes[:, 0, 4], modes[:, 2, 4] = z, -x
     modes[:, 0, 5], modes[:, 1, 5] = -y, x
     return modes
+
+
+ROTATIONS = _rigid_modes(CORNERS[:, ::-1].astype(float)).reshape(24, 6)[:, 3:]
 
 
 def _piece_motions(xyz, piece, count):
@@ -280,12 +297,7 @@ class H8System:
         self.K = np.ascontiguousarray(K, dtype=float)
         self.free = np.asarray(free, dtype=bool).ravel().copy()
         self.fixed = np.flatnonzero(~self.free)
-        self.F = np.where(self.free, np.asarray(F, dtype=float).ravel(), 0.0)
-        self.peak = np.max(np.abs(self.F))
-        if not 0 < self.peak < np.inf:
-            raise ValueError("Matrix-free elasticity requires a finite load on a free component")
-        self.b = self.F / self.peak
-        self.previous = None
+        self._load(F)
 
         count = self.F.size // 3
         self.nodal_free = self.free.reshape(3, -1).T
@@ -308,12 +320,28 @@ class H8System:
         self.layer = self.shape[1] * self.shape[2]
         height = min(self.shape[0], max(1, SLAB // self.layer))
         self.slabs = [(a, min(a + height, self.shape[0])) for a in range(0, self.shape[0], height)]
-        self.buffers = np.empty((2, 24 * height * self.layer))
+        self._work = threading.local()  # two arrays for every thread, see _buffers
+
+    @property
+    def _buffers(self):
+        if not hasattr(self._work, "arrays"):
+            height = self.slabs[0][1] - self.slabs[0][0]
+            self._work.arrays = np.empty((2, 24 * height * self.layer))
+        return self._work.arrays
+
+    def _load(self, F, start=None):
+        """Set the forces and the displacement to start from."""
+        self.F = np.where(self.free, np.asarray(F, dtype=float).ravel(), 0.0)
+        self.peak = np.max(np.abs(self.F))
+        if not 0 < self.peak < np.inf:
+            raise ValueError("Matrix-free elasticity requires a finite load on a free component")
+        self.b = self.F / self.peak
+        self.previous = start
 
     def _gather(self, x, a, b):
         """Corner values of the cells in layers a to b, as a (24, cells) work array."""
         x = x[:, a : b + 1]
-        v = self.buffers[0, : 24 * (b - a) * self.layer].reshape((8, 3, b - a) + self.shape[1:])
+        v = self._buffers[0, : 24 * (b - a) * self.layer].reshape((8, 3, b - a) + self.shape[1:])
         for corner, view in zip(v, VIEWS):
             corner[:] = x[(slice(None),) + view]
         return v.reshape(24, -1)
@@ -325,7 +353,7 @@ class H8System:
         y = np.zeros(self.grid)
         for a, b in self.slabs:
             v = self._gather(x, a, b)
-            f = _product(K, v, self.buffers[1, : v.size].reshape(v.shape))
+            f = _product(K, v, self._buffers[1, : v.size].reshape(v.shape))
             f *= E[a:b].ravel()
             part = y[:, a : b + 1]
             for corner, view in zip(f.reshape((8, 3, b - a) + self.shape[1:]), VIEWS):
@@ -459,22 +487,27 @@ class H8System:
             return None
         return Z, KZ, splu(coupling, permc_spec="MMD_AT_PLUS_A").solve
 
-    def _energy(self, u):
-        """u_e' K u_e per cell."""
-        u = u.reshape(self.grid)
-        rotations = _rigid_modes(CORNERS[:, ::-1].astype(float)).reshape(24, 6)[:, 3:]
+    def _strained(self, u, a, b):
+        """Corner values in the layers a to b without the rigid motion of each cell."""
+        v = self._gather(u.reshape(self.grid), a, b)
+        # Take out the motion of the first corner and three edge rotations.
+        # Strain does not change and large displacements no longer cancel.
+        corners = v.reshape(8, 3, -1)
+        corners[1:] -= corners[0]
+        corners[0] = 0
+        turn = v[[11, 5, 4]]
+        turn[1] *= -1
+        v -= _product(ROTATIONS, turn, np.empty_like(v))
+        return v
+
+    def _energy(self, u, other=None):
+        """u_e' K v_e per cell, where v is u unless there is another field."""
         energy = np.empty(self.shape)
         for a, b in self.slabs:
-            v = self._gather(u, a, b)
-            # Take out the motion of the first corner and three edge rotations.
-            # Strain does not change and large displacements no longer cancel.
-            corners = v.reshape(8, 3, -1)
-            corners[1:] -= corners[0]
-            corners[0] = 0
-            turn = v[[11, 5, 4]]
-            turn[1] *= -1
-            v -= _product(rotations, turn, np.empty_like(v))
+            v = self._strained(u, a, b)
             f = _product(self.K, v, np.empty_like(v))
+            if other is not None:
+                v = self._strained(other, a, b)
             energy[a:b] = np.einsum("ij,ij->j", v, f).reshape(energy[a:b].shape)
         return energy
 
@@ -486,24 +519,62 @@ class H8System:
         the returned displacement) and iterations. The previous displacement is
         the starting point.
         """
+        return self._guarded(lambda shared: self._solve(shared, weight), E)
+
+    def respond(self, E, loads, starts):
+        """Displacements under several loads on the same moduli, as flat fields.
+
+        starts holds a displacement to begin from for each load, or None. residual is
+        then the largest of all loads and iterations their sum. The loads share the
+        processors, unless OMP_NUM_THREADS says otherwise. That changes no digit.
+        """
+        if len(loads) != len(starts):
+            raise ValueError("Pass one start for every load")
+
+        def each(shared):
+            def one(load, start):
+                if not np.any(np.ravel(load)[self.free]):
+                    return np.zeros(self.free.size), 0.0, 0
+                own = copy.copy(self)  # its own load and result on the same grid
+                with np.errstate(**STRICT):  # holds for one thread only
+                    own._load(load, start)
+                    own._solve(shared, None)
+                return own.previous, own.residual, own.iterations
+
+            workers = min(len(loads), _threads())
+            if workers < 2:
+                found = [one(*pair) for pair in zip(loads, starts)]
+            else:
+                with ThreadPoolExecutor(workers) as pool:
+                    found = list(pool.map(one, loads, starts))
+            fields, residuals, iterations = zip(*found)
+            self.residual, self.iterations = max(residuals), sum(iterations)
+            return list(fields)
+
+        return self._guarded(each, E)
+
+    def _guarded(self, work, E):
         E = np.ascontiguousarray(E, dtype=float)
         if E.shape != self.shape or not (E.min() > 0 and np.isfinite(E.max())):
             raise ValueError(f"Expected finite positive moduli of shape {self.shape}")
         try:
-            with np.errstate(over="raise", divide="raise", invalid="raise"):
-                return self._solve(E, weight)
+            with np.errstate(**STRICT):
+                return work(self._share(E))
         except (ArithmeticError, np.linalg.LinAlgError) as exc:
             raise RuntimeError("Matrix-free elasticity left the floating-point range") from exc
 
-    def _solve(self, modulus, weight):
+    def _share(self, modulus):
+        """What all loads on one design have in common."""
         E = modulus / modulus.max()
-        unit = self.peak / modulus.max()
-        b = self.b
         diagonal = self._diagonal(E)
         scale = self.free / diagonal
         largest = diagonal[self.free].max()
-        cycle = self._cycle(E, scale)
-        pieces = self._loose_pieces(E)
+        return modulus, E, scale, largest, self._cycle(E, scale), self._loose_pieces(E)
+
+    def _solve(self, shared, weight):
+        modulus, E, scale, largest, cycle, pieces = shared
+        unit = self.peak / modulus.max()
+        b = self.b
         if pieces is not None:
             Z, KZ, inner = pieces
         load = _dot(b, b), _dot(b, scale * b)
@@ -630,6 +701,15 @@ class MatrixFreeEvaluator(DensityEvaluator):
     def displacement(self):
         ny, nx, nz = self.shape
         return self.system.previous.reshape(3, nz + 1, ny + 1, nx + 1).transpose(2, 3, 1, 0)
+
+    def respond(self, modulus, loads, starts):
+        starts = [None if u is None else np.ravel(u) for u in starts]
+        fields = self.system.respond(modulus.transpose(2, 0, 1), loads, starts)
+        self.residual = self.system.residual
+        return [u.reshape(self.system.grid) for u in fields]
+
+    def mutual_energy(self, u, v):
+        return self.system._energy(u, None if v is u else v).transpose(1, 2, 0)
 
     def evaluate(self, xPhys, penal, projection_derivative=None):
         # Cells without material cannot grow and masked cells do not change. Neither counts.

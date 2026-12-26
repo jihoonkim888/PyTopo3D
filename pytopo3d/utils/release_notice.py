@@ -14,7 +14,13 @@ _CHANGES = {
         "exports standard STL without smoothing by default. "
         "Use smooth_mesh=True or --smooth-stl for the previous surface treatment.",
     ),
-    # Retire this one in 0.8.0.
+    # Retire these two in 0.8.0.
+    "cad_loads": (
+        "0.7.0",
+        "spreads a load on a slanted or round CAD face, or on one between two planes of the grid, over "
+        "all eight nodes of a cell. The design can differ from that of an earlier version. See "
+        "docs/verification/migration.md.",
+    ),
     "stl_cells": (
         "0.7.0",
         "counts every cell that an STL design space reaches into and leaves closed cavities empty. "

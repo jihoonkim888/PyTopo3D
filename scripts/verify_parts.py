@@ -1,4 +1,4 @@
-"""Check parts from export_part, and the movement that summary reports, on a bracket with bolt holes.
+"""Check parts from export_part, and the displacement that summary reports, on a bracket with bolt holes.
 
 The bracket is the one of docs/lighten-a-part.md. Each run solves it at one pitch and prints a
 JSON record. --finer repeats the analysis of the saved part on a finer grid. --tets repeats it
@@ -92,7 +92,7 @@ def fill(meshes, size):
 
 
 def tetrahedra(meshes, size):
-    """Mean movement of the pin seat along the load, on quadratic tetrahedra."""
+    """Mean displacement of the pin seat along the load, on quadratic tetrahedra."""
     import skfem as fem
     from skfem.models.elasticity import lame_parameters, linear_elasticity
 
@@ -118,8 +118,8 @@ def tetrahedra(meshes, size):
     return {
         "tetrahedra": int(solid.t.shape[1]),
         "volume_cm3": float(basis.dx.sum() / 1000),
-        "sag": float(load @ u / FORCE),
-        "largest_movement": float(move),
+        "deflection": float(load @ u / FORCE),
+        "largest_displacement": float(move),
     }
 
 
@@ -134,7 +134,7 @@ def study(pitch, out, finer, tets):
     raw = result.export_stl(out / "raw.stl")
     part = result.export_part(out / "part.stl")
     np.save(out / "density.npy", result.density)
-    keys = ("volume_cm3", "sag", "largest_movement")
+    keys = ("volume_cm3", "deflection", "largest_displacement")
     report = result.summary(out / "part.stl", g_per_cm3=2.7)
     record = {
         "pitch": pitch,

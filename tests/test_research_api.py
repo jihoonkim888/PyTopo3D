@@ -53,7 +53,7 @@ def test_surface_mismatch_and_pressure():
         topo.Surface(b.nodes, b.weights, b.normals, a.cells)
     with pytest.raises(ValueError, match="areas"):
         topo.Surface(b.nodes, np.zeros_like(b.weights), b.normals, b.cells)
-    with pytest.raises(ValueError, match="incompatible"):
+    with pytest.raises(ValueError, match="another domain"):
         p.fix(topo.Box(12, 4, 6, pitch=2).faces("xmin"))
     p.pressure(a, 5, preserve=False)
     np.testing.assert_allclose(p.resultant()[0], [120, 0, -25])

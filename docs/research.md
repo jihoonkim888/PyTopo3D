@@ -57,7 +57,7 @@ places it half a pitch inward. See the [analytical checks](verification/independ
   `fixed_dofs` and `nodal_forces` have shape (ny+1, nx+1, nz+1, 3).
   Direct edits bypass automatic material pads. Call `problem.validate()`.
 - `problem.pressure(face, 2.5)` acts inward along local normals. Forces
-  superpose into one static case. The applied total includes loads on fixed components that are
+  superpose into one static case unless they [name a case](loads-and-limits.md). The applied total includes loads on fixed components that are
   balanced directly by reactions. Pass `free_only=True` to `resultant` to omit those components.
 - Loads reserve touching cells by default. Pass `preserve=False` to opt
   out. Fixing a support does not reserve material. `preserve` and
@@ -149,6 +149,16 @@ large changes in work, grayness and volume discrepancies. The research
 workflow also flags a closed STL volume more than 2% above or below the
 budget. Underspending a volume limit is feasible. This symmetric screen
 measures comparability. It is an exploratory choice for these examples.
+
+For a part that you want to make, these flags matter most.
+
+| Flag | What it says | What to do |
+|---|---|---|
+| `binary.disconnected` | Cells at a density of 0.5 do not carry a load to a support | Do not use the design. Run it longer, on a finer grid or with more volume |
+| `binary.components` | The cells form pieces without a common face | `export_part` leaves out loose crumbs and says so. Repeat `summary` of the saved file on a finer grid |
+| `binary.limits` | A limit is broken by more than 2% as solid cells | Tighten the limit a little or refine the grid |
+| `physical.gray` | At least 5% of the cells are neither full nor empty | Look at the saved surface. Alone it does no harm |
+| `physical.volume`, `binary.volume`, `stl.volume` | The volume misses the target by more than 2% | Harmless for a part. It only makes comparisons unfair |
 
 Grid work cannot establish actual contact area or continuum performance.
 [Independent FEM](verification/independent-fem.md) demonstrates this distinction.

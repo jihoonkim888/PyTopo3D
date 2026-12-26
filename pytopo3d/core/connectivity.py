@@ -66,9 +66,9 @@ def _nodal_anchors(labels, constraints, anchored):
             anchored[component] = restrains_rigid_motion(constraints[touches])
 
 
-def _connectivity(cells, interfaces):
+def _connectivity(cells, interfaces, structure=None):
     loaded, fixed, patches, patch_count, constraints = interfaces
-    labels, count = ndimage.label(cells)  # six neighbours, no edges or corners
+    labels, count = ndimage.label(cells, structure)  # six neighbours unless told, no edges or corners
     sizes = np.bincount(labels.ravel())[1:]
     anchored = np.zeros(count + 1, dtype=bool)
     contacted = np.zeros(patch_count + 1, dtype=bool)

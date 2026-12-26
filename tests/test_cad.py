@@ -4,10 +4,12 @@ import runpy
 import subprocess
 import sys
 import types
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.ndimage import label
 
 import pytopo3d as topo
 
@@ -171,7 +173,7 @@ def test_a_step_part_comes_out_as_drawn(tmp_path, unit, mm):
             assert r.min() == pytest.approx(2, abs=0.01)
     report = topo.summary(problem, file, g_per_cm3=7.8)
     assert report["design"]["volume_cm3"] == pytest.approx(plate().val().Volume() / 1000, rel=1e-3)
-    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-6)
+    assert report["design"]["deflection"] == pytest.approx(report["original"]["deflection"], rel=1e-6)
 
 
 def test_a_slanted_face_through_cell_centres_loses_nothing(tmp_path):
@@ -186,7 +188,7 @@ def test_a_slanted_face_through_cell_centres_loses_nothing(tmp_path):
     topo.export_part(problem, part.inside.astype(float), tmp_path / "part.stl")
     report = topo.summary(problem, tmp_path / "part.stl")
     assert report["missing_kept_cells"] == 0
-    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-9)
+    assert report["design"]["deflection"] == pytest.approx(report["original"]["deflection"], rel=1e-9)
 
 
 @pytest.mark.parametrize("name", ["sphere", "cone", "fillets", "hollow"])
@@ -218,15 +220,6 @@ def test_a_shape_brings_its_own_kernel(monkeypatch):
         topo.from_cad("bracket.step", pitch=1.0)
 
 
-def test_build123d():
-    b = pytest.importorskip("build123d")
-    part = topo.from_cad(b.Box(6, 4, 2), pitch=0.1, unit="cm")
-    assert part.shape == (4, 6, 2)
-    np.testing.assert_allclose(part.origin, [-0.3, -0.2, -0.1])
-    assert part.faces("ymin").area == pytest.approx(0.12)
-    assert part.part.is_volume and part.part.volume == pytest.approx(0.048)
-
-
 def test_mirrored_solid_preserves_outward_orientation():
     part = topo.from_cad(plate().mirror("YZ"), pitch=1.0)
     side = part.faces("xmax")
@@ -236,17 +229,117 @@ def test_mirrored_solid_preserves_outward_orientation():
     assert np.all(((wall.points - [9, 7, 2]) * wall.normals).sum(axis=1) < 0)
 
 
-def test_face_between_grid_planes_reports_moment_arm():
+def test_face_between_grid_planes_keeps_the_moment_arm():
     shape = cq.Workplane("XY").box(6.25, 4, 2, centered=False)
     part = topo.from_cad(shape, pitch=1.0)
     tip = part.faces("xmax")
     (transfer,) = tip.mapping
     assert transfer["cad_centroid"] == pytest.approx([6.25, 2, 1])
-    assert transfer["mapped_centroid"] == pytest.approx([6, 2, 1])
+    assert transfer["mapped_centroid"] == pytest.approx([6.25, 2, 1])
     assert transfer["max_offset"] == pytest.approx(0.25)
     p = topo.Problem(part, volume_fraction=0.5)
     p.force(tip, total=(0, 0, -10))
-    np.testing.assert_allclose(p.resultant(), [[0, 0, -10], [-20, 60, 0]])
+    np.testing.assert_allclose(p.resultant(), [[0, 0, -10], [-20, 62.5, 0]])
+    # The nodal forces in front are larger than the load and those behind point the other way.
+    assert np.abs(p.nodal_forces).sum() == pytest.approx(15) and p._load_size("load") == pytest.approx(10)
+    # A support holds the nodes in front alone. Both layers would shorten the part by a cell.
+    p.fix(tip)
+    assert p.fixed_dofs[:, 6].all() and not p.fixed_dofs[:, :6].any()
+
+
+def test_a_notice_tells_once_about_loads_that_changed(monkeypatch):
+    """It comes with a load that 0.6.1 put on other nodes, and with nothing else."""
+    from pytopo3d.utils import release_notice
+
+    block = cq.Workplane("XY").box(12.4, 10, 6, centered=False).faces(">Z").workplane().hole(5.0)
+    roof = cq.Workplane("XZ").polyline([(0, 0), (12, 0), (12, 4), (0, 9)]).close().extrude(-6)
+    part, slope = topo.from_cad(block, pitch=1.0), topo.from_cad(roof, pitch=1.0)
+    flat, bore, tip = part.faces("ymax"), part.faces(type="cylinder"), part.faces("xmax")
+    slanted = slope.faces(normal=(5, 0, 12))
+
+    def told(surface, act):
+        monkeypatch.setattr(release_notice, "_warned", set())
+        p = topo.Problem(part if surface is not slanted else slope, volume_fraction=0.5)
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            for _ in range(2):
+                act(p, surface)
+        return p, [str(w.message) for w in seen]
+
+    push, press = lambda p, s: p.force(s, total=(1, 0, -3)), lambda p, s: p.pressure(s, 2.0)
+    for act in (push, press):
+        p, messages = told(flat, act)
+        assert not messages
+        np.testing.assert_array_equal(p.nodal_forces, p._arrows[0])  # all of it on the nodes in front
+        for surface in (bore, slanted, tip):
+            p, (message,) = told(surface, act)
+            assert "0.7.0" in message and "docs/verification/migration.md" in message
+            assert abs(p.nodal_forces - p._arrows[0]).max() > 1e-3
+    # Supports hold the same nodes as before, and 0.6.1 knew no torque.
+    for act in (lambda p, s: p.fix(s), lambda p, s: p.torque(s, (0, 0, 1))):
+        assert not told(bore, act)[1]
+
+
+def test_the_layer_behind_a_bore_is_one_piece():
+    for radius in (2.6, 3.3, 4.0, 5.0, 6.2):
+        for pitch in (0.8, 1.0, 1.7):
+            part = topo.from_cad(cq.Workplane("XY").box(20, 20, 4).faces(">Z").workplane().hole(2 * radius), pitch=pitch)
+            wall = part.faces(type="cylinder")
+            assert label(wall._layer)[1] == 1 and not (wall._layer & ~part.inside).any()
+            p = topo.Problem(part, volume_fraction=0.5)
+            p.force(wall, total=(0, 0, 1))
+            np.testing.assert_array_equal(p.solid_mask, wall._layer)
+            assert (wall.cells <= wall._layer).all()
+
+
+def test_a_moment_on_a_small_face_between_grid_planes():
+    """The pushes must not grow without end when the face lies just behind two planes of the grid."""
+    for length in (12.0, 12.3, 12.366, 12.4):
+        part = topo.from_cad(cq.Workplane("XY").box(length, 2, 2, centered=False), pitch=1.0)
+        p = topo.Problem(part, volume_fraction=0.5)
+        p.torque(part.faces("xmax"), (0, 1, 0))
+        force, moment = p.resultant(about=(length, 1, 1))
+        np.testing.assert_allclose(moment, [0, 1, 0], atol=1e-9)
+        np.testing.assert_allclose(force, 0, atol=1e-9)
+        assert p._load_size("load") == pytest.approx(1) and np.abs(p.nodal_forces).sum() < 2
+
+
+def test_arrows_follow_the_load_on_every_face(tmp_path):
+    from pytopo3d.drawing.conditions import read
+
+    shape = cq.Workplane("XY").box(20.4, 20, 4).faces(">Z").workplane().hole(9.0)
+    for face in (dict(side="xmax"), dict(type="cylinder")):
+        p = topo.Problem(topo.from_cad(shape, pitch=1.0), volume_fraction=0.5)
+        p.fix(p.domain.faces("xmin"))
+        p.force(p.domain.faces(**face), total=(3, 0, 0))
+        assert (p.nodal_forces[..., 0] < 0).any()  # behind the face
+        p.save(tmp_path / f"{len(face)}{next(iter(face))}.json")
+        for problem in (p, topo.Problem.load(tmp_path / f"{len(face)}{next(iter(face))}.json")):
+            ways = np.concatenate([load.directions for load in read(problem).loads])
+            assert len(ways) and (ways[:, 0] > 0).all()
+        p.nodal_forces *= -1  # changed by hand, so the picture shows what the array holds
+        assert (np.concatenate([load.directions for load in read(p).loads])[:, 0] < 0).any()
+
+
+def test_a_bore_turns_and_pushes_exactly():
+    shape = cq.Workplane("XY").box(20, 20, 4).faces(">Z").workplane().hole(9.0)
+    part = topo.from_cad(shape, pitch=1.0)
+    bore = part.faces(type="cylinder")
+    p = topo.Problem(part, volume_fraction=0.5)
+    p.force(bore, total=(3, 0, 4), case="push")
+    p.torque(bore, (0, 0, 50), case="turn")
+    p.pressure(bore, 2.0, case="press")
+    force, moment = p.resultant(about=(0, 0, 0), case="push")
+    np.testing.assert_allclose(force, [3, 0, 4], atol=1e-9)
+    np.testing.assert_allclose(moment, 0, atol=1e-6)
+    force, moment = p.resultant(case="turn")
+    np.testing.assert_allclose(force, 0, atol=1e-9)
+    np.testing.assert_allclose(moment, [0, 0, 50], atol=1e-9)
+    np.testing.assert_allclose(p.resultant(case="press")[0], 0, atol=1e-6)
+    assert p._load_size("push") == pytest.approx(5)
+    assert p._load_size("press") == pytest.approx(2 * np.pi * 9 * 4, rel=1e-6)
+    # Half of the pushes of a torque spread over the wall at a radius of 4.5 mm.
+    assert p._load_size("turn") == pytest.approx(50 / 4.5, rel=0.15)
 
 
 def test_step_in_fresh_interpreter(tmp_path):

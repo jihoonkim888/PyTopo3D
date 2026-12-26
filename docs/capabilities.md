@@ -1,12 +1,15 @@
 # Choosing a problem
 
-PyTopo3D solves **minimum compliance subject to a volume constraint**.
-A single load vector may include many simultaneous forces. All share
-one displacement solve per state. Read the [equations](verification/scope.md)
-and [limitations](limitations.md) before designing a comparison.
+PyTopo3D finds stiff designs under a limit on the volume, or light designs
+under limits on the displacement, for one or several static loads. Read the
+[equations](verification/scope.md) and [limitations](limitations.md) before
+designing a comparison.
 
 Step-by-step guides: [make a STEP or STL part lighter](lighten-a-part.md),
-[design a flat bracket](flat-bracket.md) and
+[design a flat bracket](flat-bracket.md),
+[design for several loads or as light as possible](loads-and-limits.md),
+[design a part that prints without supports](printing.md),
+[check stress](strength.md), [use your own goal](own-goals.md) and
 [create training data](training-data.md).
 
 | Goal | Supported approach | Working example |
@@ -18,7 +21,14 @@ Step-by-step guides: [make a STEP or STL part lighter](lighten-a-part.md),
 | Start from STL | Voxelize the design region and exclude its complement | [Perforated beam](../examples/05_optimize_stl.py) |
 | Use an NVIDIA GPU | CUDA with CuPy, checked against CPU | [Three updates](../examples/06_gpu.py) |
 | Extract geometry | Marching cubes in grid coordinates | [STL export](../examples/07_export_stl.py) |
-| Save a part with its drawn holes and faces, its weight and its sag | Trim the design with the STEP or STL part, compare it with the original | [Save a part](python-api.md#save-a-part) |
+| Save a part with its drawn holes and faces, its weight and its deflection | Trim the design with the STEP or STL part, compare it with the original | [Save a part](python-api.md#save-a-part) |
+| Give loads that act at different times their own cases | Smallest deflection in the worst case, or a weighted sum | [Drone arm](../examples/17_load_cases.py) |
+| Find the lightest part in which no point moves further than a limit | Leave out the volume fraction and add limits | [Loads and limits](loads-and-limits.md#as-light-as-possible) |
+| Count the weight of the design itself, or turn a surface | `gravity` and `torque` | [Loads and limits](loads-and-limits.md#own-weight-and-turning-loads) |
+| Print without supports, leave out thin branches | Layer filter, thinned design, mirror and extrude | [Bracket](../examples/18_printable_part.py) |
+| Estimate the stress and the safety factor | Von Mises stress at the nodes of the solid cells | [Strength](strength.md) |
+| Use another goal or limit | A function that returns a value and its gradient | [Tilt of a face](../examples/19_own_limit.py) |
+| Save a design as STEP | One cut of the drawn part, flat faces elsewhere | [Save a part](python-api.md#save-a-part) |
 | Check conditions before a solve and show a design | Loads, supports, passages and the design in one picture | [Drawing](drawing.md) |
 | Combine a custom STL, forces and supports | Voxelize first, then locate fixed and loaded cells | [Bracket study](../examples/08_bracket.py) |
 | Explore several load paths | Distribute one vertical load over several patches | [Vault, canopy and bridge](../examples/09_load_paths.py) |

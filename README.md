@@ -7,7 +7,7 @@
 </picture>
 </h1>
 
-**3D topology optimization in Python** for research and teaching. Tell PyTopo3D where a part is held and where it is loaded, and it finds a light, stiff shape. Start with a box, an STL mesh or a STEP file. PyTopo3D uses SIMP to minimize compliance within a material budget. Solve on a CPU or an NVIDIA GPU and export an STL mesh for 3D printing or a NumPy array.
+**3D topology optimization in Python** for research and teaching. Tell PyTopo3D where a part is held and where it is loaded, and it finds a light, stiff shape. Start with a box, an STL mesh or a STEP file. PyTopo3D uses SIMP to minimize compliance within a material budget. Solve on a CPU or an NVIDIA GPU and save an STL mesh for 3D printing, a STEP file for a CAD program or a NumPy array.
 
 [Run in Colab](https://colab.research.google.com/github/jihoonkim888/PyTopo3D/blob/main/notebooks/01_hello_topology.ipynb) | [Python API](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/python-api.md) | [Examples](#examples-and-notebooks) | [GPU performance](#gpu-performance) | [Verification](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/results.md) | [Paper](https://arxiv.org/abs/2504.05604)
 
@@ -30,16 +30,20 @@
 
 | I want to | Guide |
 | --- | --- |
-| Make a STEP or STL part lighter | [Lighten a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md) |
+| Make a STEP or STL part lighter and save it as STEP or STL | [Lighten a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md) |
 | Make a part stiffer without adding material | [Stiffen a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md#stiffer-with-the-same-material) |
 | Design a flat bracket that prints without supports | [Flat brackets](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/flat-bracket.md) |
+| Design a part that carries itself while it prints | [Printing](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/printing.md) |
+| Design for several loads, or as light as a limit on the displacement allows | [Loads and limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/loads-and-limits.md) |
+| Check stress and the safety factor | [Strength](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/strength.md) |
+| Use my own goal or limit | [Own goals](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/own-goals.md) |
 | Keep room for screws, cables and tools | [Reserve space](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/industrial.md) |
 | Show how a shape forms, as a GIF | [Draw a design](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/drawing.md) |
 | Create 3D training data for a neural network | [Build a data set](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/training-data.md) |
 | Check a design from another tool under the same loads | [Compare designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/research.md#compare-another-method) |
 | Solve grids with millions of cells on an NVIDIA GPU | [Large grids](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md) |
 
-PyTopo3D finds a stiff shape for one set of loads. It does not check strength, and several load cases need separate runs. Read the [limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md) first.
+PyTopo3D finds stiff and light shapes under static loads. Its stress values are estimates from the grid, and it knows nothing of buckling or fatigue. Saving STEP files and the rows about several loads, limits, printing, strength and own goals need a version newer than 0.6.1. Read the [limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md) first.
 
 ## Quick start
 
@@ -179,7 +183,7 @@ We divided the median assembled time by the median matrix-free time, using one o
 
 ## Scope and verification
 
-[PyTopo3D](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) supports one static load case, linear elasticity and compliance minimization on a regular hexahedral grid. Multiple independent load cases in one optimization, contact, stress constraints, automatic toolpath planning and editable CAD output are [outside this scope](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md).
+[PyTopo3D](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) solves static linear elasticity on a regular hexahedral grid. Contact, stress constraints, automatic toolpath planning and CAD output with editable new surfaces are [outside this scope](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md).
 
 In the [original 30 × 10 × 2 Top3d comparison](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md), 12% of cells differed in density by more than 0.05, above the 2% limit. The 0.6.0 default requires three consecutive updates within tolerance at the final stage. [Both controls passed the same limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/stopping.md) with this rule. Review the [migration guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/migration.md), [independent finite element checks](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/independent-fem.md) and [mesh comparisons](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/research-results.md) before interpreting a result.
 

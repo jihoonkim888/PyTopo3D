@@ -25,7 +25,7 @@ It is a **public** open-source package (published to PyPI, backed by an arXiv pa
 Flat layout — the package and its packaging files both live at the repo root:
 
 - `pytopo3d/` — the importable package
-  - `core/` — the optimizer entry point `top3d` (`optimizer.py`) and compliance
+  - `core/` — `top3d` (`optimizer.py`) minimizes one compliance under one volume with optimality criteria. `general.py` solves every other `Problem` (load cases, limits, own weight, rules for the shape, own goals) with `mma.py`. `shaping.py` and `printing.py` map design variables to densities and back, `stress.py` reads a finished design
   - `cli/` — argument parsing (`parser.py`)
   - `preprocessing/` — geometry / design-space loading
   - `runners/` — experiment setup / orchestration (`experiment.py`, the path `main.py` actually uses)
@@ -72,6 +72,8 @@ pytest          # from the repo root
 - `test_cpu_smoke.py` — a small CPU `top3d` run (regression for issue #7)
 - `test_regression.py` — tolerant golden-master comparison against `tests/data/golden_small_case.npz` (structural: fails if >2% of voxels move materially, not strict elementwise)
 - `test_matrix_free_cpu.py` — the matrix-free CPU solver against assembled matrices and hand-computed cases
+- `test_general.py`, `test_mma.py`, `test_shaping.py`, `test_several_loads.py` — wider problems: gradients by central differences, textbook cases, rules that a design has to keep
+- `test_strength.py`, `test_printability.py`, `test_step_export.py` — what is read from or saved of a finished design
 - `test_packaging.py` — package discovery finds `pytopo3d` (regression for issue #6)
 - `test_stl_orientation.py` — STL axis-convention round-trip
 - `test_finish.py` — parts from `export_part` against the drawn shape, and `summary` against a bar with a known answer. `test_stl_fill.py` covers STL design spaces.
@@ -101,7 +103,7 @@ Breaking it (a stray `or`, a missing guard in a CPU branch) crashes CPU-only run
 ### 3. Determinism / golden master
 `top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The default CPU **solver** is the matrix-free one for every grid. With `matrix_free=False` the solve goes to `utils/solver.py`, which uses `pypardiso.spsolve` whenever `pypardiso` is importable (the `[pardiso]` extra) and scipy `spsolve` otherwise. A test that compares closely with an archived solve must pass `matrix_free=False`. The golden test allows 2% of the cells to move and runs with both solvers. CI deliberately installs deps **without** `pypardiso`, so the golden test with `matrix_free=False` runs on scipy `spsolve` like the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
 
-The matrix-free CPU code avoids threaded BLAS in its loops (`BATCH`, `einsum`). Keep it that way: a pool of threads woken for thousands of small products made it ten times slower on a busy machine.
+Several loads on one design run in Python threads, one solve each (`H8System.respond`). Work arrays that a solve writes to belong to its thread. The matrix-free CPU code avoids threaded BLAS in its loops (`BATCH`, `einsum`). Keep it that way: a pool of threads woken for thousands of small products made it ten times slower on a busy machine.
 
 ### 4. Packaging
 All metadata lives in `pyproject.toml`; `setup.py` is a no-metadata shim (do not duplicate fields into it — setuptools errors on duplicates). Package discovery is explicit (`[tool.setuptools.packages.find] include = ["pytopo3d*"]`) because of the flat layout; without it the build ships an **empty** package (issue #6).

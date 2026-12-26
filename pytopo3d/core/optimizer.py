@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import sys
 import warnings
+from collections import deque
 from numbers import Integral, Real
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
@@ -251,6 +252,8 @@ def top3d(
     pitch: float = 1.0,
     callback: Optional[Callable[[dict], None]] = None,
     initial_guess: Optional[np.ndarray] = None,
+    gain_tolerance: float | None = None,
+    gain_steps: int = 50,
 ) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """Solve a single load case, returning physical density indexed [y, x, z].
 
@@ -260,6 +263,10 @@ def top3d(
     must satisfy change <= tolx for convergence_steps consecutive updates
     in the final continuation stage. Use 1 for the previous stopping rule.
     stable_steps records the current streak, independent of history sampling.
+    gain_tolerance=0.001 also stops a design whose compliance fell by at most
+    0.1% over the last gain_steps updates of the final stage and is as close to the
+    lowest of that stage. The reason is then "settled". The layout can still move.
+    None, the default, never does this.
     fixed_design means the prescribed material exhausts the budget, so a
     zero-update solution has stable_steps=0 even when converged. Only
     save_history retains density snapshots. solid_mask reserves material within
@@ -285,7 +292,7 @@ def top3d(
     """
     for name, value in dict(
         nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency,
-        convergence_steps=convergence_steps,
+        convergence_steps=convergence_steps, gain_steps=gain_steps,
     ).items():
         if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
             raise ValueError(f"{name} must be a positive integer")
@@ -298,6 +305,10 @@ def top3d(
         raise ValueError("Require 0 < volfrac <= 1, penal >= 1 and rmin > 0")
     if tolx < 0 or not 0 <= disp_thres <= 1:
         raise ValueError("Require tolx >= 0 and 0 <= disp_thres <= 1")
+    if gain_tolerance is not None and not (
+        isinstance(gain_tolerance, Real) and not isinstance(gain_tolerance, bool) and 0 <= gain_tolerance < 1
+    ):
+        raise ValueError("gain_tolerance must be None or a number from 0 to below 1")
     if callback is not None and not callable(callback):
         raise ValueError("callback must be callable")
     if preserve_loads is None:
@@ -385,6 +396,8 @@ def top3d(
         callback=callback,
         convergence_steps=int(convergence_steps),
         guess=guess,
+        gain_tolerance=gain_tolerance,
+        gain_steps=int(gain_steps),
     )
     density = result[0] if return_info or save_history else result
     contact = _connectivity(density >= 0.5, interfaces)
@@ -458,6 +471,8 @@ def _iterate(
     *,
     convergence_steps=3,
     guess=None,
+    gain_tolerance=None,
+    gain_steps=50,
 ):
     """Run OC with a compliance evaluator, including the MBB verification fixture."""
     shape = ev.shape
@@ -499,6 +514,8 @@ def _iterate(
     step = 0
     stable_steps = 0
     change = 0.0 if fixed_design else float("inf")
+    settled, least = False, float("inf")
+    recent = deque(maxlen=gain_steps + 1)  # compliance at the last states of the final stage
     calling_user = False
     try:
         if guess is not None and not fixed_design:
@@ -518,6 +535,14 @@ def _iterate(
             else:
                 c, dc, dv = ev.evaluate(rho, power, derivative)
             volume = float(rho.sum()) / design_nele
+            if gain_tolerance is not None and final_stage:
+                recent.append(c)
+                least = min(least, c)
+                settled = (
+                    not converged and len(recent) > gain_steps
+                    and recent[0] / c - 1 <= gain_tolerance and c / least - 1 <= gain_tolerance
+                )
+                done = done or settled
             logger.info("State %d: Obj=%.8g, Vol=%.6f", step, c, volume)
             if callback is not None:
                 snapshot = dict(
@@ -580,7 +605,7 @@ def _iterate(
             raise
         raise OptimizationError(exc, step, history) from exc
 
-    reason = "converged" if converged else "maxloop"
+    reason = "converged" if converged else "settled" if settled else "maxloop"
     logger.info("Stopped at update %d (%s), change=%.6g", step, reason, change)
     result = cp.asnumpy(rho) if gpu else rho
     if save_history or return_info:
@@ -590,6 +615,8 @@ def _iterate(
             change=change,
             stable_steps=stable_steps,
             convergence_steps=convergence_steps,
+            gain_tolerance=gain_tolerance,
+            gain_steps=gain_steps,
             fixed_design=fixed_design,
             solver=solver_name,
             volume_fraction=volume,

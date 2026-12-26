@@ -33,7 +33,8 @@ class Surface:
     """Area contributions at XYZ grid nodes and adjacent material cells.
 
     A node can occur multiple times, for example along a shared edge. Weights
-    are areas in the domain's squared length unit. Normals point outwards.
+    are areas in the domain's squared length unit. They add up to a positive area.
+    A node behind a curved or slanted face can have a negative one. Normals point outwards.
     """
 
     def __init__(self, nodes, weights, normals, cells, *, origin=(0, 0, 0), pitch=1.0, unit="mm"):
@@ -59,7 +60,7 @@ class Surface:
         if (
             self.weights.shape != (len(self.nodes),)
             or not np.isfinite(self.weights).all()
-            or (self.weights <= 0).any()
+            or not self.weights.all()
             or not 0 < self.weights.sum() < np.inf
         ):
             raise ValueError("Invalid surface areas")
@@ -69,6 +70,14 @@ class Surface:
             raise ValueError("Surface normals must be unit vectors")
         for array in (self.nodes, self.cells, self.weights, self.normals):
             array.setflags(write=False)
+        # The node on the surface that each contribution belongs to, the place where it acts and
+        # the cells that a load reserves. They differ from these only on curved or slanted faces.
+        self._front, self._spots, self._layer = self.nodes, self.points, self.cells
+
+    @property
+    def _reaches_behind(self):
+        """Whether a load also acts on nodes behind the surface, as it did not before 0.7.0."""
+        return bool((self._front != self.nodes).any())
 
     @property
     def area(self):

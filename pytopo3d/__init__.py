@@ -5,8 +5,10 @@ from .core.optimizer import top3d
 from .core.preservation import resolve_solid_mask
 from .core.quality import assess_design, inspect_stl, verification_summary
 from .drawing import Drawing, draw
-from .finish import export_part, summary
+from .finish import export_part, stress, summary
 from .geometry import Box, Grid, Surface, load_stl
+from .materials import materials
+from .printing import printability
 from .problem import Material, Problem
 from .research import (
     EvaluationReport,
@@ -59,9 +61,12 @@ __all__ = [
     "inspect_stl",
     "load_step",
     "load_stl",
+    "materials",
     "optimize",
+    "printability",
     "resolve_solid_mask",
     "stl_to_design_space",
+    "stress",
     "summary",
     "top3d",
     "verification_summary",
