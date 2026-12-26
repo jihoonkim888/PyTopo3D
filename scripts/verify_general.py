@@ -36,7 +36,7 @@ def optimizers():
     for size, fraction in (((16, 6, 6), 0.4), ((24, 8, 12), 0.3), ((30, 4, 15), 0.4)):
         p = cantilever(size, fraction)
         first = topo.optimize(p, GREY)
-        p.limit_movement(1e6)  # never matters, but sends the problem to the other loop
+        p.limit_displacement(1e6)  # never matters, but sends the problem to the other loop
         second = topo.optimize(p, GREY)
         a, b = (r.info["compliance"] for r in (first, second))
         print(f"{size}: OC {a:.4f} in {first.info['iterations']}, MMA {b:.4f} in {second.info['iterations']}, {b / a - 1:+.1%}")
@@ -54,8 +54,8 @@ def arm(pitch=2.5, **options):
 
 def light_arm():
     p = arm()
-    p.limit_movement(0.5, case="flight")
-    p.limit_movement(0.7, case="handling")
+    p.limit_displacement(0.5, case="flight")
+    p.limit_displacement(0.7, case="handling")
     return p
 
 
@@ -65,7 +65,7 @@ ARM = topo.OptimizationSettings(rmin=1.8, projection=True, continuation_interval
 def saved(p, r):
     """The design as solid cells, and its saved part on a grid twice as fine."""
     show = lambda d: ", ".join(
-        f"{k} {c.get('sag', np.nan):.3f}/{c.get('largest_movement', np.nan):.3f}" for k, c in d["cases"].items()
+        f"{k} {c.get('deflection', np.nan):.3f}/{c.get('largest_displacement', np.nan):.3f}" for k, c in d["cases"].items()
     )
     with tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -73,7 +73,7 @@ def saved(p, r):
         mesh = topo.export_part(p, r.density, path)
         fine = topo.summary(arm(1.25, volume_fraction=1.0), path)["design"]
     own = topo.summary(arm(volume_fraction=1.0), r.density)["design"]
-    return f"{mesh.volume * 1.24e-3:.1f} g, sag/largest movement in mm as cells: {show(own)}, saved and 1.25 mm: {show(fine)}"
+    return f"{mesh.volume * 1.24e-3:.1f} g, deflection/largest displacement in mm as cells: {show(own)}, saved and 1.25 mm: {show(fine)}"
 
 
 def cases(names=("worst case", "limits", "flight", "handling", "one case")):
@@ -118,13 +118,13 @@ def light(numbers=range(40)):
         p = problem(1.0)
         full = topo.summary(p, np.ones(p.domain.shape))["design"]["cases"]
         for name, case in full.items():
-            p.limit_movement(room * case["largest_movement"], case=name)
+            p.limit_displacement(room * case["largest_displacement"], case=name)
         r = topo.optimize(p, topo.OptimizationSettings(rmin=rmin, projection=True, continuation_interval=interval, maxloop=900))
         with tempfile.TemporaryDirectory() as folder:
             topo.export_part(p, r.density, Path(folder) / "part.stl")
             fine = topo.summary(problem(0.5, volume_fraction=1.0), Path(folder) / "part.stl")["design"].get("cases", {})
         reached = max(li["value"] / li["at_most"] for li in r.info["limits"])
-        moved = [fine.get(n, {}).get("largest_movement", np.nan) / li["at_most"] for n, li in zip(full, r.info["limits"])]
+        moved = [fine.get(n, {}).get("largest_displacement", np.nan) / li["at_most"] for n, li in zip(full, r.info["limits"])]
         print(f"{i}: {size} cells, {len(full)} loads, {room:g} times the full part, {r.info['stop_reason']} in {r.info['iterations']}, "
               f"volume {r.info['volume_fraction']:.3f}, {reached:.4f} of the limit, saved part {max(moved):.3f}", flush=True)
 
@@ -177,7 +177,7 @@ def thickness():
             p = make()
             p.min_thickness(t)
             r = topo.optimize(p, SHARP)
-            reports = [topo.print_report(p, d.density, thickness=t) for d in (plain, r)]
+            reports = [topo.printability(p, d.density, thickness=t) for d in (plain, r)]
             shares = [x["thin_share"] - x["thin_reserved_share"] for x in reports]
             solid = [topo.evaluate(p, d.density)["binary"].get("compliance") or np.nan for d in (plain, r)]
             print(f"{make.__name__}, {t} cells: {shares[0]:.1%} before, {shares[1]:.1%} after, reserved "
@@ -194,7 +194,7 @@ def supports():
             p = make()
             p.self_supporting(up)
             r = topo.optimize(p, SHARP)
-            volumes = [topo.print_report(p, d.density)["directions"][up]["support_cm3"] * 1000 for d in (plain, r)]
+            volumes = [topo.printability(p, d.density)["directions"][up]["support_cm3"] * 1000 for d in (plain, r)]
             solid = [topo.evaluate(p, d.density)["binary"]["compliance"] for d in (plain, r)]
             print(f"{make.__name__}, {up}: supports {volumes[0]:.0f} and {volumes[1]:.0f} cells, solid compliance "
                   f"{solid[0]:.4g} and {solid[1]:.4g} ({solid[1] / solid[0] - 1:+.0%}), {r.info['iterations']} updates")

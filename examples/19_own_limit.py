@@ -15,7 +15,7 @@ def bracket():
 
 
 def slope_of_the_end(problem):
-    """Weights that turn the movement of the nodes into the slope of the end, in mm per m."""
+    """Weights that turn the displacement of the nodes into the slope of the end, in mm per m."""
     height = np.arange(problem.fixed_dofs.shape[2]) * SPACE.pitch
     height = height - height.mean()
     weights = np.zeros(problem.fixed_dofs.shape)  # [y, x, z, component]

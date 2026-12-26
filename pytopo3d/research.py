@@ -111,7 +111,7 @@ class Result:
         return stress(self.problem, self, case=case, **options)
 
     def summary(self, path=None, **options):
-        """Weight and movement of a saved file or of this design. See topo.summary for the options."""
+        """Weight and displacement of a saved file or of this design. See topo.summary for the options."""
         from .finish import summary
 
         out = summary(self.problem, self if path is None else path, **options)

@@ -462,9 +462,9 @@ def test_a_stretched_bar(tmp_path, matrix_free):
     topo.export_part(problem, np.ones(problem.domain.shape), path)
     report = topo.summary(problem, path, g_per_cm3=2.5, matrix_free=matrix_free)
     longer = 100 * 20 / (1000 * 16)
-    assert report["design"]["sag"] == pytest.approx(longer, rel=1e-7)
-    assert report["design"]["largest_movement"] == pytest.approx(longer, rel=1e-7)
-    assert report["design"]["largest_movement_at"][0] == 20
+    assert report["design"]["deflection"] == pytest.approx(longer, rel=1e-7)
+    assert report["design"]["largest_displacement"] == pytest.approx(longer, rel=1e-7)
+    assert report["design"]["largest_displacement_at"][0] == 20
     assert report["design"]["volume_cm3"] == pytest.approx(0.32)
     assert report["design"]["weight_g"] == pytest.approx(0.8)
     assert "original" not in report and report["pieces"] == 1
@@ -482,14 +482,14 @@ def test_a_face_through_the_centres_counts_whichever_way_it_points(tmp_path):
     beam = topo.Box(80, 10, 10, pitch=2)
     problem = topo.Problem(beam, volume_fraction=0.9, material=topo.Material(2000, 0.3))
     problem.fix(beam.faces("xmin"))
-    sags = []
+    deflections = []
     for low, nodes in ((0, slice(0, 3)), (5, slice(3, 6))):
         path = tmp_path / f"half-{low}.stl"
         trimesh.creation.box(bounds=[[0, 0, low], [80, 10, low + 5]]).export(path)
         problem.nodal_forces[:] = 0
         problem.nodal_forces[:, -1, nodes, 2] = -1 / 18
-        sags.append(topo.summary(problem, path)["design"]["sag"])
-    assert sags[0] == pytest.approx(sags[1])
+        deflections.append(topo.summary(problem, path)["design"]["deflection"])
+    assert deflections[0] == pytest.approx(deflections[1])
 
 
 def test_a_file_far_from_the_origin_still_fits_its_grid(save):
@@ -499,18 +499,18 @@ def test_a_file_far_from_the_origin_still_fits_its_grid(save):
     problem.fix(box.faces("xmin"))
     problem.force(box.faces("xmax"), total=(0, 0, -1))
     _, path, _ = save(problem, np.ones(box.shape))
-    assert "sag" in topo.summary(problem, path)["design"]
+    assert "deflection" in topo.summary(problem, path)["design"]
 
 
 def test_a_sag_needs_one_direction():
     problem = bar()
     problem.nodal_forces[0, 5, 0] = (0, 3, 0)
     report = topo.summary(problem, np.ones(problem.domain.shape))
-    assert "sag" not in report["design"] and report["design"]["largest_movement"] > 0
+    assert "deflection" not in report["design"] and report["design"]["largest_displacement"] > 0
 
 
 @pytest.mark.parametrize("matrix_free", [True, False])
-def test_the_movement_does_the_work(matrix_free):
+def test_the_displacement_does_the_work(matrix_free):
     """F.u is the compliance, for the solver's own numbering of the nodes."""
     from pytopo3d.core.optimizer import _boundary, _evaluator
 
@@ -542,7 +542,7 @@ def test_the_summary_compares_with_the_original(drawn, save):
     report = topo.summary(problem, path, g_per_cm3=2)
     assert report["original"]["volume_cm3"] == pytest.approx(plate().volume / 1000)
     assert report["design"]["volume_cm3"] == pytest.approx(mesh.volume / 1000)
-    assert report["design"]["sag"] > 1.5 * report["original"]["sag"]
+    assert report["design"]["deflection"] > 1.5 * report["original"]["deflection"]
     assert report["outside_original_cm3"] < 1e-8
     missing = np.count_nonzero(problem.solid_mask & (rho == 0))
     assert report["missing_kept_cells"] == missing > 0
@@ -554,12 +554,12 @@ def test_the_summary_compares_with_the_original(drawn, save):
     thick.apply_translation((0, 0, -0.5))
     thick.export(path.with_name("moved.stl"))
     report = topo.summary(problem, path.with_name("moved.stl"))
-    assert report["outside_original_cm3"] > 0.1 and "sag" not in report["design"]
+    assert report["outside_original_cm3"] > 0.1 and "deflection" not in report["design"]
     assert "outside the original part" in str(report) and "beyond the grid" in str(report)
     rho[:, 5:15] = 0
     text = str(topo.summary(problem, rho))
     assert "does not carry the load" in text
-    assert [line.split()[-1] for line in text.splitlines() if line.startswith("sag")] == ["-"]
+    assert [line.split()[-1] for line in text.splitlines() if line.startswith("deflection")] == ["-"]
 
 
 def test_a_part_with_gaps_has_no_volume(drawn):
@@ -569,7 +569,7 @@ def test_a_part_with_gaps_has_no_volume(drawn):
     torn.update_faces(np.arange(len(torn.faces)) > 0)
     problem.domain.part = torn
     report = topo.summary(problem, problem.domain.inside * 1.0, g_per_cm3=2)
-    assert "volume_cm3" not in report["original"] and report["original"]["sag"] > 0
+    assert "volume_cm3" not in report["original"] and report["original"]["deflection"] > 0
     assert "has gaps" in str(report) and str(report).splitlines()[3].split()[1] == "-"
 
 
@@ -588,8 +588,8 @@ def test_a_file_has_the_cells_of_its_density(drawn, save, tmp_path, kind, third)
     rho *= problem.domain.inside
     _, path, _ = save(problem, rho, **options)
     thin, full = topo.summary(problem, rho), topo.summary(problem, problem.domain.inside * 1.0)
-    assert topo.summary(problem, path)["design"]["sag"] == pytest.approx(thin["design"]["sag"])
-    assert thin["design"]["sag"] > 3 * full["design"]["sag"]
+    assert topo.summary(problem, path)["design"]["deflection"] == pytest.approx(thin["design"]["deflection"])
+    assert thin["design"]["deflection"] > 3 * full["design"]["deflection"]
 
 
 def test_result_shortcuts(tmp_path):

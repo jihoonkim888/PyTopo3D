@@ -329,7 +329,7 @@ def _responses(problem, cells, use_gpu, matrix_free):
 
 
 def _bend(problem, forces, cells, use_gpu, matrix_free):
-    """Forces with the own weight, their work, movement of the nodes and solver, on full cells.
+    """Forces with the own weight, their work, displacement of the nodes and solver, on full cells.
 
     Pieces that touch neither a support nor a force are left out, as in a saved part. None
     if the others do not carry the forces to a support. Cells with a common edge hold
@@ -364,7 +364,7 @@ def _bend(problem, forces, cells, use_gpu, matrix_free):
 
 
 def _response(problem, case, forces, cells, use_gpu, matrix_free):
-    """Mean movement along the load, the largest movement and stress and their places."""
+    """Mean displacement along the load, the largest one, the largest stress and their places."""
     d = problem.domain
     bent = _bend(problem, forces, cells, use_gpu, matrix_free)
     if bent is None:
@@ -373,7 +373,7 @@ def _response(problem, case, forces, cells, use_gpu, matrix_free):
     place = lambda node: (d.origin + np.array(node)[[1, 0, 2]] * d.pitch).tolist()
     size = np.linalg.norm(u, axis=-1) * incident_nodes(cells)
     at = np.unravel_index(size.argmax(), size.shape)
-    out = dict(largest_movement=float(size.max()), largest_movement_at=place(at), solver=name)
+    out = dict(largest_displacement=float(size.max()), largest_displacement_at=place(at), solver=name)
     values = nodal_stress(u, cells, **problem.material._elastic, pitch=d.pitch)
     worst = largest_stress(values, _edges(problem, cells))
     if worst:
@@ -384,7 +384,7 @@ def _response(problem, case, forces, cells, use_gpu, matrix_free):
     force = np.linalg.norm(forces.sum((0, 1, 2)))
     applied = problem._load_size(case) + np.linalg.norm(problem._own_weight(cells), axis=-1).sum()
     if force > (1 - 1e-6) * applied:
-        out["sag"] = float(work / force)
+        out["deflection"] = float(work / force)
     return out
 
 
@@ -429,7 +429,7 @@ def _short(x):
 
 
 class Summary(dict):
-    """Volume, weight and movement of a design, next to the part it was made from."""
+    """Volume, weight and displacement of a design, next to the part it was made from."""
 
     def __str__(self):
         unit, new, old = self["unit"], self["design"], self.get("original")
@@ -437,8 +437,8 @@ class Summary(dict):
         rows = [
             ("volume", "cm³", "volume_cm3"),
             ("weight", "g", "weight_g"),
-            ("sag along the load", unit, "sag"),
-            ("largest movement", unit, "largest_movement"),
+            ("deflection under load", unit, "deflection"),
+            ("largest displacement", unit, "largest_displacement"),
             ("largest stress", self["stress_unit"], "largest_stress"),
             ("safety factor", "", "safety_factor"),
         ]
@@ -517,7 +517,7 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
                 cells |= most & wide & ~least & d.inside
         else:
             notes.append(
-                "The file reaches beyond the grid. Pass a problem of its size to see the sag."
+                "The file reaches beyond the grid. Pass a problem of its size to see the deflection."
             )
     else:
         cells = np.asarray(_field(problem, design)) >= 0.5
@@ -554,12 +554,12 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
         if missing:
             notes.append(f"{missing:,} of the {kept:,} cells to keep are empty.")
         cases = out["design"].get("cases", {"": out["design"]})
-        lost = [name for name, found in cases.items() if "largest_movement" not in found]
+        lost = [name for name, found in cases.items() if "largest_displacement" not in found]
         if len(lost) < len(cases):
             stresses = [(c["largest_stress"], n, c["largest_stress_at"]) for n, c in cases.items() if "largest_stress" in c]
             seen = bool(stresses)
             notes.append(
-                f"Movements{' and stresses' * seen} come from the {d.pitch:g} {d.unit} grid. The stress leaves out what "
+                f"Displacements{' and stresses' * seen} come from the {d.pitch:g} {d.unit} grid. The stress leaves out what "
                 f"lies within {CLEAR} cells of a support or a load{'' if seen else ', which is all of this design'}."
             )
             if seen:

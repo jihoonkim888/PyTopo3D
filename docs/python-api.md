@@ -168,20 +168,20 @@ The guides on [loads and limits](loads-and-limits.md), [printing](printing.md) a
 | `force(..., case="name")`, `pressure(..., case=...)`, `torque(surface, moment, case=...)` | Loads with the same case act together. `case="all"` acts in every case. Either all loads name a case or none does. |
 | `cases`, `resultant(about=(0, 0, 0), case="name")` | The nodal forces `[y, x, z, component]` of every case by name, and the force and the moment that those of one case add up to. Both leave the own weight out. |
 | `gravity(direction="-z", acceleration=9.80665)` | The own weight, in every case. Forces must be in newtons. |
-| `combine_cases("worst")`, `combine_cases("sum", name=weight)` | Make the largest sag of any case small (default), or the weighted sum of the compliances. |
-| `limit_movement(at_most, where=None, direction=None, case=None)` | No point of the design moves further than this, in one or all cases. `where="load"` bounds the sag, `where=surface` the mean movement of a surface, whose cells are then reserved unless `preserve=False`. |
+| `combine_cases("worst")`, `combine_cases("sum", name=weight)` | Make the largest deflection of any case small (default), or the weighted sum of the compliances. |
+| `limit_displacement(at_most, where=None, direction=None, case=None)` | No point of the design moves further than this, in one or all cases. `where="load"` bounds the deflection, `where=surface` the mean displacement of a surface, whose cells are then reserved unless `preserve=False`. |
 | `minimize(function)`, `limit(function, at_most)` | [Your own goal or limit](own-goals.md). |
 | `mirror("xy")`, `extrude("y")` | Both halves along x and along y alike, or one section all along y. The design space has to be alike as well. The solve is not faster. |
 | `self_supporting("+z")` | Every cell rests on the layer below, for printing along this direction. |
 | `min_thickness(length)` | No branches or walls thinner than this, in domain units, outside reserved cells. |
 
-The sag is the mean movement of the loaded points along the load.
+The deflection is the mean displacement of the loaded points along the load.
 
 `result.info` then has the usual fields and these:
 
 | Field | Interpretation |
 |---|---|
-| cases | For each case `sag`, `largest_movement`, `compliance` and `force` (the sum of the applied forces and the own weight). |
+| cases | For each case `deflection`, `largest_displacement`, `compliance` and `force` (the sum of the applied forces and the own weight). |
 | limits | For each limit `name`, `value`, `at_most` and `met`. A limit counts as met up to 0.1% above its bound. |
 | goal, objective | What was minimized and its value. |
 | compliance | The largest compliance of any case. |
@@ -197,7 +197,7 @@ objective and the compliance there are those of a [slightly thinned copy](verifi
 `logging.getLogger("pytopo3d").setLevel(logging.WARNING)` silences the log.
 
 `topo.evaluate` reports every case under `cases`, puts the hardest one first and
-checks the limits on the solid cells. `topo.print_report(problem, design,
+checks the limits on the solid cells. `topo.printability(problem, design,
 thickness=None)` counts material in mid-air for six printing directions, closed
 hollows and thin places.
 
@@ -254,12 +254,12 @@ Pass it the result instead.
 
 | Key | Meaning |
 |---|---|
-| design, original | `volume_cm3`, `weight_g` with `g_per_cm3` or `Material.density`, `sag`, `largest_movement`, `largest_movement_at`, `largest_stress`, `largest_stress_at`, and `solver`. With `Material.strength` the design also has a `safety_factor`. The original is the part that the grid came from. A `Box` and a problem loaded from a file have none. With several load cases all but the first two are under `cases`. |
+| design, original | `volume_cm3`, `weight_g` with `g_per_cm3` or `Material.density`, `deflection`, `largest_displacement`, `largest_displacement_at`, `largest_stress`, `largest_stress_at`, and `solver`. With `Material.strength` the design also has a `safety_factor`. The original is the part that the grid came from. A `Box` and a problem loaded from a file have none. With several load cases all but the first two are under `cases`. |
 | pieces, outside_original_cm3 | Separate bodies in the file and what lies outside the original. |
 | missing_kept_cells | Reserved cells without material, including those that a load reserves. |
 | notes | The sentences below the table. |
 
-`sag` is the movement of the loaded places along the load, averaged by force.
+`deflection` is the displacement of the loaded places along the load, averaged by force.
 It is absent if the forces point in different directions. The analysis takes
 every cell of the problem as full or empty. The stress is the von Mises stress away
 from supports and loads, see [how far to trust it](strength.md#how-far-to-trust-the-number).

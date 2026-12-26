@@ -173,7 +173,7 @@ def test_a_step_part_comes_out_as_drawn(tmp_path, unit, mm):
             assert r.min() == pytest.approx(2, abs=0.01)
     report = topo.summary(problem, file, g_per_cm3=7.8)
     assert report["design"]["volume_cm3"] == pytest.approx(plate().val().Volume() / 1000, rel=1e-3)
-    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-6)
+    assert report["design"]["deflection"] == pytest.approx(report["original"]["deflection"], rel=1e-6)
 
 
 def test_a_slanted_face_through_cell_centres_loses_nothing(tmp_path):
@@ -188,7 +188,7 @@ def test_a_slanted_face_through_cell_centres_loses_nothing(tmp_path):
     topo.export_part(problem, part.inside.astype(float), tmp_path / "part.stl")
     report = topo.summary(problem, tmp_path / "part.stl")
     assert report["missing_kept_cells"] == 0
-    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-9)
+    assert report["design"]["deflection"] == pytest.approx(report["original"]["deflection"], rel=1e-9)
 
 
 @pytest.mark.parametrize("name", ["sphere", "cone", "fillets", "hollow"])

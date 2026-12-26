@@ -12,7 +12,7 @@ CLEAR = 2  # nodes around supports and loads that the largest stress leaves out
 
 
 def nodal_stress(u, cells, young_modulus, poisson_ratio, pitch):
-    """Von Mises stress at the nodes [y, x, z] from movements [y, x, z, component]. Zero without material."""
+    """Von Mises stress at the nodes [y, x, z] from displacements [y, x, z, component]. Zero without material."""
     nu = poisson_ratio
     lam = young_modulus * nu / ((1 + nu) * (1 - 2 * nu))
     mu = young_modulus / (2 * (1 + nu))

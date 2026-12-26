@@ -27,7 +27,7 @@ def test_a_table_needs_supports_unless_it_is_turned_over():
     for y in (0, 11):
         for x in (0, 11):
             table[y, x] = 1
-    report = topo.print_report(p, table)
+    report = topo.printability(p, table)
     # The top reaches one cell beyond each leg.
     hanging = 144 - 4 * 3
     assert report["directions"]["+z"]["unsupported_cm2"] == pytest.approx(hanging * 0.25)
@@ -41,11 +41,11 @@ def test_a_closed_hollow_is_found_and_an_open_one_is_not():
     p = problem(9, 9, 9, unit="cm")
     block = np.ones(p.domain.shape)
     block[3:6, 3:6, 3:6] = 0
-    report = topo.print_report(p, block)
+    report = topo.printability(p, block)
     assert report["hollows"] == 1 and report["hollow_cm3"] == pytest.approx(27)
     assert "1 closed hollow of 27 cm³" in str(report)
     block[4, 4, :3] = 0
-    assert topo.print_report(p, block)["hollows"] == 0
+    assert topo.printability(p, block)["hollows"] == 0
 
 
 def test_thin_places():
@@ -59,7 +59,7 @@ def test_thin_places():
     both[6:8, 11:, 6:8] = True  # a bar of two by two cells on the block
     assert 0 < thin_share(both, 3) < 0.05
     p = problem(14, 14, 14, pitch=2.0)
-    report = topo.print_report(p, wall.astype(float), thickness=6)
+    report = topo.printability(p, wall.astype(float), thickness=6)
     assert report["thin_share"] > 0.99 and "thinner than 6 mm" in str(report)
 
 
@@ -88,7 +88,7 @@ def test_the_part_stands_on_the_plate_and_not_on_the_grid():
     p = problem(10, 6, 8)
     bar = np.zeros(p.domain.shape)
     bar[1:4, :, 3:6] = 1
-    assert topo.print_report(p, bar)["directions"]["+z"] == {"unsupported_cm2": 0.0, "support_cm3": 0.0}
+    assert topo.printability(p, bar)["directions"]["+z"] == {"unsupported_cm2": 0.0, "support_cm3": 0.0}
 
 
 def test_the_thickness_rule_leaves_no_thin_places():
@@ -102,11 +102,11 @@ def test_the_thickness_rule_leaves_no_thin_places():
     plain = topo.optimize(p, settings)
     p.min_thickness(3)
     thick = topo.optimize(p, settings)
-    shares = [topo.print_report(p, r.density, thickness=2.9)["thin_share"] for r in (plain, thick)]
+    shares = [topo.printability(p, r.density, thickness=2.9)["thin_share"] for r in (plain, thick)]
     assert shares[0] > 0.1 and shares[1] < 0.01
 
 
 def test_nothing_to_print():
     p = problem(4, 4, 4)
     with pytest.raises(ValueError, match="no material"):
-        topo.print_report(p, np.zeros(p.domain.shape))
+        topo.printability(p, np.zeros(p.domain.shape))

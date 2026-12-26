@@ -8,7 +8,7 @@ version 1.0.
 
 ## A limit on the tilt of a face
 
-A bracket carries a mirror on its end. The end may sag, but it must not tilt.
+A bracket carries a mirror on its end. The end may move down, but it must not tilt.
 
 ```python
 import numpy as np
@@ -22,7 +22,7 @@ problem.force(end, total=(0, 0, -200))
 
 height = np.arange(problem.fixed_dofs.shape[2]) * space.pitch
 lever = np.zeros(problem.fixed_dofs.shape)             # [y, x, z, component]
-lever[:, -1, :, 0] = height - height.mean()            # x movement of the end, by its height
+lever[:, -1, :, 0] = height - height.mean()            # x displacement of the end, by its height
 lever /= (lever[..., 0] * (height - height.mean())).sum()
 
 def tilt(state):
@@ -34,9 +34,9 @@ settings = topo.OptimizationSettings(rmin=1.8)
 free = topo.optimize(problem, settings)
 ```
 
-`state.displacement()` holds the movement of every node. The function is linear
+`state.displacement()` holds the displacement of every node. The function is linear
 in it, so its derivative is `lever` times a number. `state.derivative` turns a
-derivative in the movements into one in the density. It solves the same
+derivative in the displacements into one in the density. It solves the same
 structure once more, with the derivative as the load.
 
 ```python
@@ -54,12 +54,12 @@ The held design is a little softer and its end stays upright.
 |---|---|
 | `state.density` | Physical density `[y, x, z]`, between 0 and 1 |
 | `state.cases` | Names of the load cases |
-| `state.displacement(case)` | Movement of the nodes `[y, x, z, component]` in domain units |
+| `state.displacement(case)` | Displacement of the nodes `[y, x, z, component]` in domain units |
 | `state.forces(case)` | Forces on the nodes, with own weight |
 | `state.compliance(case)` | Work of the load and its derivative |
-| `state.sag(case)` | Mean movement along the load and its derivative |
-| `state.largest_movement(case)` | Power sum close to the largest movement of any point, and its derivative |
-| `state.derivative(slope, case)` | Derivative in the density of a function of the movements, given its derivative in the movements |
+| `state.deflection(case)` | Mean displacement along the load and its derivative |
+| `state.largest_displacement(case)` | Power sum close to the largest displacement of any point, and its derivative |
+| `state.derivative(slope, case)` | Derivative in the density of a function of the displacements, given its derivative in the displacements |
 
 Leave out `case` if there is only one load. A function that depends on the
 density directly adds that part itself: `value, state.derivative(slope) + direct`.
@@ -75,7 +75,7 @@ light = topo.Problem(space, material=topo.materials["aluminum 6061-T6"])
 light.fix(space.faces("xmin"))
 light.force(end, total=(0, 0, -200))
 light.minimize(compact)
-light.limit_movement(0.02)
+light.limit_displacement(0.02)
 result = topo.optimize(light, settings)
 print(result.info["goal"], result.info["objective"])
 ```

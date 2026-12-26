@@ -21,12 +21,12 @@ measured at twelve depths.
 
 No part reaches outside the original, and no kept cell is empty in any of them.
 
-## Movement
+## Displacement
 
 `summary` counts a cell as full if its center lies in the file. We repeated the
 analysis of the same files on a 1 mm grid and with quadratic tetrahedra that
 fill the saved surface. The tetrahedra come from TetGen and scikit-fem.
-The table gives the sag along the load in mm.
+The table gives the deflection under load in mm.
 
 | Part | `summary` on the grid of the design | 1 mm grid | Tetrahedra |
 |---|---:|---:|---:|

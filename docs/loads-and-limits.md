@@ -5,7 +5,7 @@ sideways. The two never act together. Give each its own case, and the design is
 made for the one that bends it more.
 
 This guide designs that arm twice, first as stiff as 30% of the space allows
-and then as light as two limits on the movement allow. It needs a version newer
+and then as light as two limits on the displacement allow. It needs a version newer
 than 0.6.1.
 
 ## Name the loads
@@ -42,11 +42,11 @@ of a few materials.
 settings = topo.OptimizationSettings(rmin=1.8, projection=True, continuation_interval=30)
 result = topo.optimize(problem, settings)
 for name, case in result.info["cases"].items():
-    print(f"{name}: {case['sag']:.2f} mm")
+    print(f"{name}: {case['deflection']:.2f} mm")
 ```
 
-The sag of a case is the mean movement of the loaded points along the load. The
-solver makes the largest sag as small as possible. This arm ends at 0.31 mm in
+The deflection of a case is the mean displacement of the loaded points along the load. The
+solver makes the largest deflection as small as possible. This arm ends at 0.31 mm in
 flight and 0.39 mm in handling. The run takes 40 seconds on two cores of an AMD
 Ryzen 7 7800X3D, one for each case.
 
@@ -54,7 +54,7 @@ What does it cost to leave the cases out? We saved five arms with `export_part`
 and bent the files on a grid twice as fine. All hold 30% of the space except the
 last.
 
-| Design made for | Sag in flight | Sag in handling | Weight |
+| Design made for | Deflection in flight | Deflection in handling | Weight |
 |---|---:|---:|---:|
 | Flight alone | 0.18 mm | 3.24 mm | 53 g |
 | Handling alone | 1.59 mm | 0.37 mm | 53 g |
@@ -75,8 +75,8 @@ Leave out `volume_fraction` and say how far the arm may move.
 
 ```python
 light = arm()
-light.limit_movement(0.5, case="flight")                     # mm
-light.limit_movement(0.7, case="handling")
+light.limit_displacement(0.5, case="flight")                     # mm
+light.limit_displacement(0.7, case="handling")
 lightest = topo.optimize(light, settings)
 for limit in lightest.info["limits"]:
     print(limit["name"], round(limit["value"], 3), "of", limit["at_most"])
@@ -84,14 +84,14 @@ print(lightest.summary())
 ```
 
 No point of the lightest arm moves further than 0.5 and 0.7 mm. It fills 21% of
-the space, and the run takes two minutes, or four on one core. If even the full part sags
+the space, and the run takes two minutes, or four on one core. If even the full part bends
 too far, `optimize` says so before it starts. If the limits cannot be met later
 on, it warns and `stop_reason` is `infeasible`.
 
-`limit_movement(0.5, where="load")` bounds the sag instead. That takes half the
+`limit_displacement(0.5, where="load")` bounds the deflection instead. That takes half the
 time and says less about other places, above all under a torque. A limit on
 another place takes a surface, which then stays in the design:
-`limit_movement(0.2, where=face, direction="-z")`. Limits also work together
+`limit_displacement(0.2, where=face, direction="-z")`. Limits also work together
 with a `volume_fraction`.
 
 Keep `projection=True`. Give the space at least eight cells across its thinner

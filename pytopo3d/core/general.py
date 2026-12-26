@@ -39,7 +39,7 @@ RENEW = 5  # updates between two comparisons of the thinned design with the desi
 SOFTER = 4.0  # a thinned design softer than this many times the design itself holds it back
 SLOWEST = 0.05  # smallest step of the comparison, see Limit
 TORN = 30.0  # a thinned design this many times softer than the design itself has come apart
-SHARP = 12  # power of the mean that stands in for the largest movement
+SHARP = 12  # power of the mean that stands in for the largest displacement
 
 
 class State:
@@ -81,7 +81,7 @@ class State:
         return self._model.names.index(self._model.problem._case_name(case))
 
     def displacement(self, case=None):
-        """Movement of every node [y, x, z, component] in domain units."""
+        """Displacement of every node [y, x, z, component] in domain units."""
         return self._u[self._index(case)].transpose(2, 3, 1, 0).copy()
 
     def forces(self, case=None):
@@ -116,15 +116,15 @@ class State:
         gradient = -self._slope * model.ev.mutual_energy(u, u) + 2 * model.sink(u)
         return value, gradient
 
-    def sag(self, case=None):
-        """Mean movement along the load of a case and its derivative in the density."""
+    def deflection(self, case=None):
+        """Mean displacement along the load of a case and its derivative in the density."""
         k, model = self._index(case), self._model
         value, gradient = self.compliance(self.cases[k])
         size = model.sizes[k] + model.heaviness * float(self._density.sum())
         return value / size, gradient / size - value / size**2 * model.heaviness * model.available
 
-    def largest_movement(self, case=None):
-        """Nearly the largest movement of any point of the design, and its derivative in the density.
+    def largest_displacement(self, case=None):
+        """Nearly the largest displacement of any point of the design, and its derivative in the density.
 
         A power sum over the corners of all cells with a density of at least 0.5 and the
         loaded points takes its place. A limit measures it against _farthest() and makes up
@@ -139,16 +139,16 @@ class State:
         size = np.linalg.norm(u, axis=-1) * self._corners
         top = max(float(size.max()), 1e-300)
         value = top * float(((size / top) ** SHARP).sum()) ** (1 / SHARP)
-        # Of size^(SHARP - 1) one factor turns the movement into its direction.
+        # Of size^(SHARP - 1) one factor turns the displacement into its direction.
         return value, ((size / value) ** (SHARP - 2) / value)[..., None] * u * self._corners[..., None]
 
     def _farthest(self, case=None):
-        """The largest movement of any corner of a cell with a density of at least 0.5, or under a load."""
+        """The largest displacement of any corner of a cell with a density of at least 0.5, or under a load."""
         size = np.linalg.norm(self._u[self._index(case)], axis=0).transpose(1, 2, 0)
         return float((size * self._corners).max())
 
     def _surface(self, share, direction, case):
-        """Mean movement of a surface, or its part along a direction, and the way it goes."""
+        """Mean displacement of a surface, or its part along a direction, and the way it goes."""
         mean = np.einsum("czyx,yxz->c", self._u[self._index(case)], share)
         if direction is None:
             value = float(np.linalg.norm(mean))
@@ -156,8 +156,8 @@ class State:
         along = float(mean @ np.asarray(direction))
         return abs(along), np.asarray(direction) * (1.0 if along >= 0 else -1.0)
 
-    def _surface_movement(self, share, direction=None, case=None):
-        """Mean movement of a surface, or its part along a direction, and the derivative."""
+    def _surface_displacement(self, share, direction=None, case=None):
+        """Mean displacement of a surface, or its part along a direction, and the derivative."""
         value, way = self._surface(share, direction, case)
         return value, self.derivative(share[..., None] * way, case)
 
@@ -279,8 +279,8 @@ class Model:
         elif p._combine == "sum" and len(self.names) > 1:
             self.goal, self.parts = "weighted compliance", [self._weighted]
         else:
-            self.goal = "sag along the load" if len(self.names) == 1 else "largest sag of any case"
-            self.parts = [lambda s, k=k: s.sag(k) for k in self.names]
+            self.goal = "deflection under load" if len(self.names) == 1 else "largest deflection of any case"
+            self.parts = [lambda s, k=k: s.deflection(k) for k in self.names]
 
     def _weighted(self, state):
         total, gradient = 0.0, 0.0
@@ -327,8 +327,8 @@ class Model:
         cases = {
             name: {
                 "compliance": state.compliance(name)[0],
-                "sag": state.sag(name)[0],
-                "largest_movement": state._farthest(name),
+                "deflection": state.deflection(name)[0],
+                "largest_displacement": state._farthest(name),
                 "force": (forces + self.problem._own_weight(rho)).sum((0, 1, 2)).tolist(),
             }
             for name, forces in self.problem.cases.items()
@@ -374,13 +374,13 @@ def _boundary_order(f):
 
 
 def _built_in(limit, case, several):
-    """A limit from Problem.limit_movement in one load case."""
+    """A limit from Problem.limit_displacement in one load case."""
     at_most, end = limit["at_most"], f", {case}" if several else ""
-    if limit["kind"] == "sag":
-        return Limit("sag along the load" + end, at_most, lambda s: s.sag(case))
+    if limit["kind"] == "deflection":
+        return Limit("deflection under load" + end, at_most, lambda s: s.deflection(case))
     if limit["kind"] == "largest":
         return Limit(
-            "largest movement" + end, at_most, lambda s: s.largest_movement(case), lambda s: s._farthest(case),
+            "largest displacement" + end, at_most, lambda s: s.largest_displacement(case), lambda s: s._farthest(case),
             lambda s: (*s._largest(case), case),
         )
     share, direction = limit["share"], limit.get("direction")
@@ -390,7 +390,7 @@ def _built_in(limit, case, several):
         return value, share[..., None] * way, case
 
     return Limit(
-        "movement of a surface" + end, at_most, lambda s: s._surface_movement(share, direction, case),
+        "displacement of a surface" + end, at_most, lambda s: s._surface_displacement(share, direction, case),
         lambda s: s._surface(share, direction, case)[0], slope,
     )
 
@@ -660,8 +660,8 @@ def _first(problem, model, initial_guess, beta):
 def _check_full(problem, model):
     """Say so at once if even the full part moves too far.
 
-    No design of the same space sags less along a load, unless its own weight is one. Another
-    place can move less with less material, and the largest movement is never below the sag.
+    No design of the same space deflects less along a load, unless its own weight is one. Another
+    place can move less with less material, and the largest displacement is never below the deflection.
     """
     limits = [limit for limit in problem._limits if limit["kind"] != "surface"]
     if not limits or problem._weight_per_volume is not None:
@@ -669,10 +669,10 @@ def _check_full(problem, model):
     state, unit = State(model, model.available, 1.0, model.starts), problem.domain.unit
     for limit in limits:
         for case in [limit["case"]] if limit["case"] else model.names:
-            value = state.sag(case)[0]
+            value = state.deflection(case)[0]
             if value > limit["at_most"]:
                 where = f" in case {case}" if len(model.names) > 1 else ""
                 raise ValueError(
-                    f"Even the full part sags by {value:.4g} {unit} along the load{where}. "
+                    f"Even the full part deflects by {value:.4g} {unit} along the load{where}. "
                     f"The limit is {limit['at_most']:.4g} {unit}"
                 )

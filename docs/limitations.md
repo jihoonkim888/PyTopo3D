@@ -3,7 +3,7 @@
 - **Static loads.** Several [load cases](loads-and-limits.md), own weight and
   turning loads are static. Forces without a case, or with the same one, act
   together. There is no buckling, fatigue, vibration, impact, contact or
-  large movement.
+  large deflection.
 - **The CPU for the wider problems.** Load cases, limits, own weight,
   rules for the shape and [own goals](own-goals.md) use the CPU and the
   [method of moving asymptotes](verification/general.md). Every case takes
@@ -16,7 +16,7 @@
 - **One GPU per solve.** The [batch example](../examples/15_gpu_batch.py)
   runs independent cases. Each grid, multigrid hierarchy and work space
   must fit on its own device.
-- **Limits.** The built-in limits are volume and movement. `optimize` warns if
+- **Limits.** The built-in limits are volume and displacement. `optimize` warns if
   a limit does not hold in the end. It cannot limit stress. The
   [stress of a finished design](strength.md) is an estimate that reads low
   in thin branches and small holes and high at round and slanted surfaces. It has

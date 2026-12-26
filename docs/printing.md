@@ -30,7 +30,7 @@ def bracket():
 settings = topo.OptimizationSettings(rmin=1.8, projection=True, continuation_interval=30)
 plain = bracket()
 first = topo.optimize(plain, settings)
-print(topo.print_report(plain, first))
+print(topo.printability(plain, first))
 ```
 
 The report counts the material that would hang in mid-air for each of the six
@@ -59,10 +59,10 @@ upright = bracket()
 upright.self_supporting("+z")
 upright.mirror("y")
 second = topo.optimize(upright, settings)
-print(topo.print_report(upright, second))
+print(topo.printability(upright, second))
 ```
 
-| Design | Supports, printed along +z | Sag | Weight |
+| Design | Supports, printed along +z | Deflection | Weight |
 |---|---:|---:|---:|
 | First | 30.3 cm³ | 0.047 mm | 35.4 g |
 | Self-supporting and mirrored | 0 | 0.053 mm | 35.0 g |
@@ -90,7 +90,7 @@ solid = bracket()
 solid.min_thickness(7.5)                              # mm, three cells
 third = topo.optimize(solid, settings)
 for design in (first, third):
-    report = topo.print_report(solid, design.density, thickness=7.5)
+    report = topo.printability(solid, design.density, thickness=7.5)
     print(report["thin_share"], report["thin_reserved_share"])
 ```
 
@@ -101,8 +101,8 @@ them. Make them thicker yourself with `preserve(face, depth=7.5)`.
 
 `min_thickness` turns on the projection and takes at least two cells, so choose a
 pitch of half the thickness or less. The design becomes softer, because thin
-branches are often the most efficient ones. This one sags by 0.052 mm. Next to
-`self_supporting` a few places can still come out thinner. `print_report` measures
+branches are often the most efficient ones. This one deflects by 0.052 mm. Next to
+`self_supporting` a few places can still come out thinner. `printability` measures
 them. See [what we measured](verification/printing.md#thickness).
 
 ## Save the part

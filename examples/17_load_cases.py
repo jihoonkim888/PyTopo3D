@@ -19,14 +19,14 @@ def run():
     settings = topo.OptimizationSettings(rmin=1.5, projection=True, continuation_interval=20)
     cases, together = arm(True), arm(False)
     designs = {"own cases": topo.optimize(cases, settings), "one case": topo.optimize(together, settings)}
-    sags = {}
+    deflections = {}
     print(f"{'made for':12}" + "".join(f"{name:>12}" for name in LOADS))
     for name, design in designs.items():
         # Bend both designs under each load alone.
         found = topo.summary(cases, design.density)["design"]["cases"]
-        sags[name] = {case: values["sag"] for case, values in found.items()}
-        print(f"{name:12}" + "".join(f"{sag:9.2f} mm" for sag in sags[name].values()))
-    return designs, sags
+        deflections[name] = {case: values["deflection"] for case, values in found.items()}
+        print(f"{name:12}" + "".join(f"{value:9.2f} mm" for value in deflections[name].values()))
+    return designs, deflections
 
 
 if __name__ == "__main__":

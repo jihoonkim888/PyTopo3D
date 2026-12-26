@@ -25,7 +25,7 @@ ENTRIES = {
     ),
     "limits": ("kind", "at_most", "case", "direction"),
 }
-CHOICES = {"combine": ("worst", "sum"), "kind": ("largest", "sag", "surface")}
+CHOICES = {"combine": ("worst", "sum"), "kind": ("largest", "deflection", "surface")}
 
 
 @dataclass(frozen=True)
@@ -337,7 +337,7 @@ class Problem:
     def combine_cases(self, how="worst", **weights):
         """Choose what a stiff design means under several loads.
 
-        "worst" makes the largest sag of any case as small as possible, the mean movement
+        "worst" makes the largest deflection of any case as small as possible, the mean displacement
         along its load. "sum" adds up the compliances, each times its weight, for example
         combine_cases("sum", lift=2, crash=1). A case without a weight counts once.
         """
@@ -346,15 +346,15 @@ class Problem:
         self._combine = how
         self._case_weights = {name: _positive(w, f"weight of {name}") for name, w in weights.items()}
 
-    def limit_movement(self, at_most, *, where=None, direction=None, case=None, preserve=True):
+    def limit_displacement(self, at_most, *, where=None, direction=None, case=None, preserve=True):
         """Let the design move at most this far, in domain units, in every case or in one.
 
-        No point of the design moves further. where="load" bounds the sag instead, which is
-        the mean movement along the load and takes half the time. With a surface it is the
-        mean movement of that surface, along direction if given. Its cells are then reserved,
+        No point of the design moves further. where="load" bounds the deflection instead, which is
+        the mean displacement along the load and takes half the time. With a surface it is the
+        mean displacement of that surface, along direction if given. Its cells are then reserved,
         as those under a force are, unless preserve is False.
         """
-        kind = "largest" if where is None else "sag" if isinstance(where, str) and where == "load" else "surface"
+        kind = "largest" if where is None else "deflection" if isinstance(where, str) and where == "load" else "surface"
         limit = {"kind": kind, "at_most": _positive(at_most, "at_most"), "case": case}
         if kind == "surface":
             idx = self._check_surface(where)

@@ -34,7 +34,7 @@
 | Make a part stiffer without adding material | [Stiffen a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md#stiffer-with-the-same-material) |
 | Design a flat bracket that prints without supports | [Flat brackets](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/flat-bracket.md) |
 | Design a part that carries itself while it prints | [Printing](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/printing.md) |
-| Design for several loads, or as light as a limit on the movement allows | [Loads and limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/loads-and-limits.md) |
+| Design for several loads, or as light as a limit on the displacement allows | [Loads and limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/loads-and-limits.md) |
 | Check stress and the safety factor | [Strength](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/strength.md) |
 | Use my own goal or limit | [Own goals](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/own-goals.md) |
 | Keep room for screws, cables and tools | [Reserve space](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/industrial.md) |

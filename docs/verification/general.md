@@ -12,30 +12,30 @@ The stiffness, the filter and the projection are those of the
 F_k and the displacement u_k,
 
     K(rho) u_k = F_k + g(rho)
-    sag_k = (F_k + g)^T u_k / S_k
+    d_k = (F_k + g)^T u_k / S_k
 
 g(rho) is the own weight, an eighth of each cell at each of its corners, and
 zero without `gravity`. S_k is the sum of the applied forces by magnitude plus
-the weight. For a single force the sag is the mean movement of the loaded
+the weight. For a single force the deflection is the mean displacement of the loaded
 points along it.
 
 | Problem | Minimized |
 |---|---|
-| A volume fraction, one or several cases | z with sag_k <= z for every case |
+| A volume fraction, one or several cases | z with d_k <= z for every case |
 | The same with `combine_cases("sum")` | sum of w_k (F_k + g)^T u_k |
 | No volume fraction | volume |
 | `minimize(function)` | the function |
 
-The volume fraction, movement limits and own limits are inequalities. A limit
+The volume fraction, displacement limits and own limits are inequalities. A limit
 counts as met up to 0.1% above its bound. The derivative of the compliance in
 the density of a cell is
 
     dC_k/drho_e = 2 w^T u_e - p (E0 - Emin) rho_e^(p-1) u_e^T K0 u_e
 
-where w^T u_e is the work of the weight of a full cell. The largest movement,
-the movement of a surface and `state.derivative` need one more solve with the
+where w^T u_e is the work of the weight of a full cell. The largest displacement,
+the displacement of a surface and `state.derivative` need one more solve with the
 same matrix. Its right-hand side is the derivative of the response in the
-displacements. For the largest movement a power sum with the exponent 12 stands
+displacements. For the largest displacement a power sum with the exponent 12 stands
 in for the maximum over the loaded points and the corners of all cells with a
 density of at least 0.5. The limit is held on the maximum itself.
 
@@ -60,7 +60,7 @@ A projection can end in webs of cells that touch only along edges. On the grid
 such a web is stiff. In the saved surface it falls apart. The first design of the
 [arm](../loads-and-limits.md) for two load cases had them:
 
-| Arm | Optimizer sees | Pieces by cell faces | Largest movement on its grid (mm) | Saved part on a 1.25 mm grid (mm) | Weight of the saved part |
+| Arm | Optimizer sees | Pieces by cell faces | Largest displacement on its grid (mm) | Saved part on a 1.25 mm grid (mm) | Weight of the saved part |
 |---|---|---:|---:|---:|---:|
 | Worst case | the design | 1 | 0.305 / 0.345 | 0.662 / 0.344 | 54.0 g |
 | Worst case | a thinned copy | 1 | 0.315 / 0.394 | 0.313 / 0.380 | 52.9 g |
@@ -70,12 +70,12 @@ such a web is stiff. In the saved surface it falls apart. The first design of th
 With a projection this loop therefore optimizes a slightly thinned copy, solid
 where the filtered density exceeds 0.65 instead of 0.5. Such webs do not survive
 in the copy, add no stiffness and disappear. A single load costs a few percent of
-stiffness: the arm for flight alone sagged 0.182 mm with the copy and 0.170 mm
+stiffness: the arm for flight alone deflected by 0.182 mm with the copy and 0.170 mm
 without. The same idea with more thinning gives [`min_thickness`](printing.md#thickness).
 
-For the worst of several cases the sags of the copy end level. Those of the design
+For the worst of several cases the deflections of the copy end level. Those of the design
 lie a little apart, 0.31 and 0.39 mm for the arm. We tried to level the design
-instead. On 24 random problems that changed the largest sag by a median of 0.3%, and
+instead. On 24 random problems that changed the largest deflection by a median of 0.3%, and
 in two it was 18% and 50% worse.
 
 The limits hold for the design itself. Every five updates the loop compares it
@@ -94,12 +94,12 @@ Run `pytest tests/test_general.py tests/test_mma.py tests/test_several_loads.py`
 |---|---|
 | Five box beam of Svanberg (1987) | Weight 1.340 at the published sizes |
 | Two limits, and six random worst-case problems, against SciPy SLSQP | Same answer to 1e-5 |
-| Derivatives of every response, central differences, both solvers | Agree to 2e-6 of the largest entry, 1e-5 for the largest movement |
+| Derivatives of every response, central differences, both solvers | Agree to 2e-6 of the largest entry, 1e-5 for the largest displacement |
 | Matrix-free against a direct solver, several loads | Displacements agree to 1e-7 |
 | Slender cantilever under its own weight, 8 cells high | Within 1% of q L⁴/(8 E I) plus shear |
 | Torque on a round shaft, radius 8 cells | Exact moment, no net force, twist within 5% of theory |
-| Worst case of two loads, without a projection | Both sags end level to 1% |
-| Lightest arm for the sags of the stiffest one | Same volume within 6% |
+| Worst case of two loads, without a projection | Both deflections end level to 1% |
+| Lightest arm for the deflections of the stiffest one | Same volume within 6% |
 
 ## Light designs and their saved parts
 
@@ -110,9 +110,9 @@ average, and met their limits up to 0.1%. In two of them the thinned copy held
 the design back at 61% and 74% of its limit.
 
 We saved every design, bent the file on a grid twice as fine and compared the
-largest movement with the limit.
+largest displacement with the limit.
 
-| Cells across the thinner side | Designs | Largest movement of the saved part over its limit |
+| Cells across the thinner side | Designs | Largest displacement of the saved part over its limit |
 |---|---:|---:|
 | 4 | 14 | up to 1.14 |
 | 5 and 6 | 13 | up to 1.10 |
@@ -138,7 +138,7 @@ The [arm](../loads-and-limits.md) has 9,216 cells of 2.5 mm. We bent every desig
 as solid cells and every saved part on a grid of 1.25 mm, under each load alone.
 The times are for one thread of an AMD Ryzen 7 7800X3D with other work running.
 
-| Made for | Updates | Time | Weight | Sag in flight, cells / saved | Sag in handling, cells / saved |
+| Made for | Updates | Time | Weight | Deflection in flight, cells / saved | Deflection in handling, cells / saved |
 |---|---:|---:|---:|---:|---:|
 | The worst of both cases | 209 | 72 s | 52.9 g | 0.312 / 0.309 mm | 0.388 / 0.374 mm |
 | Both forces as one case | 306 | 45 s | 53.8 g | 0.965 / 0.995 mm | 0.772 / 0.784 mm |
@@ -147,7 +147,7 @@ The times are for one thread of an AMD Ryzen 7 7800X3D with other work running.
 | Handling alone | 180 | 31 s | 53.0 g | 1.49 / 1.59 mm | 0.375 / 0.370 mm |
 
 `python -m scripts.verify_general optimizers cases` repeats both tables. An update
-takes one solve per load case, and one more per limit on the largest movement.
+takes one solve per load case, and one more per limit on the largest displacement.
 On 153,600 cells with two cases it took 6 seconds on one core. The solves of one
 design run side by side on as many cores as `OMP_NUM_THREADS` allows, or on all
 of them if it is not set. The first and the third arm then took 42 s and 113 s.

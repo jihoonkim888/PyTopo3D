@@ -8,7 +8,7 @@ from .drawing import Drawing, draw
 from .finish import export_part, stress, summary
 from .geometry import Box, Grid, Surface, load_stl
 from .materials import materials
-from .printing import print_report
+from .printing import printability
 from .problem import Material, Problem
 from .research import (
     EvaluationReport,
@@ -63,7 +63,7 @@ __all__ = [
     "load_stl",
     "materials",
     "optimize",
-    "print_report",
+    "printability",
     "resolve_solid_mask",
     "stl_to_design_space",
     "stress",

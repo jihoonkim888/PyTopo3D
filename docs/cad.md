@@ -50,7 +50,7 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
 - `fix` constrains node translations. It does not simulate bolt contact
   or reserve material. Fix the bores if the bolts alone hold the part, and the
   whole back if it sits flat on something stiff. This choice matters more than
-  the grid. One bracket sagged 0.014 mm on its bores and 0.008 mm on its back.
+  the grid. One bracket deflected by 0.014 mm on its bores and 0.008 mm on its back.
 - `force` splits one total among all selected faces
   by area. `problem.pressure(tip, 3.)` would apply 3 N/mm² inward, adding
   a force of −96 N along x. Force and pressure preserve their adjacent
@@ -70,7 +70,7 @@ result.export_part("bracket-light.step")    # for a CAD program
 
 The design is trimmed once with the solid. The bores and faces that it
 reaches have their drawn size, whatever the pitch. `summary` prints the
-volume, the weight and the sag next to those of the original. See
+volume, the weight and the deflection next to those of the original. See
 [save a part](python-api.md#save-a-part) for the details.
 
 ## Why compare two mounting regions?

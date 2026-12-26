@@ -53,7 +53,7 @@ def test_directional_supports_and_material(matrix_free):
 
 @pytest.mark.parametrize("matrix_free", [False, True])
 @pytest.mark.parametrize("force, modulus", [(3.0, 71000.0), (1e11, 2e12)])
-def test_movement_of_a_design(matrix_free, force, modulus):
+def test_displacement_of_a_design(matrix_free, force, modulus):
     """The matrix-free solver scales extreme units and keeps a halo around the grid."""
     box = topo.Box(6, 3, 4, pitch=1)
     problem = topo.Problem(box, volume_fraction=0.9, material=topo.Material(modulus, 0.3))
@@ -64,6 +64,6 @@ def test_movement_of_a_design(matrix_free, force, modulus):
     cpu = topo.summary(problem, design, matrix_free=False)["design"]
     gpu = topo.summary(problem, design, use_gpu=True, matrix_free=matrix_free)["design"]
     assert "CuPy" in gpu["solver"]
-    for key in ("sag", "largest_movement"):
+    for key in ("deflection", "largest_displacement"):
         assert gpu[key] == pytest.approx(cpu[key], rel=1e-4)
-    assert gpu["largest_movement_at"] == cpu["largest_movement_at"]
+    assert gpu["largest_displacement_at"] == cpu["largest_displacement_at"]

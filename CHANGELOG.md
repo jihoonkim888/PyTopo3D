@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the holes and faces that it reaches have their drawn size on every grid.
   `trim_to` takes another shape, for example to give a design of one layer of
   cells its width. See [save a part](docs/python-api.md#save-a-part).
-- Print volume, weight and sag of a design next to those of the original with
+- Print volume, weight and deflection of a design next to those of the original with
   `result.summary("part.stl", g_per_cm3=2.7)` or `topo.summary`.
 - Stop a run once more updates hardly help. With `gain_tolerance=0.001` in
   `OptimizationSettings`, `top3d` or `--gain-tolerance`, a run ends when 50
@@ -60,12 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weighted sum. `topo.draw(problem, case="handling")` shows one case alone. See
   [loads and limits](docs/loads-and-limits.md).
 - Find the lightest design in which no point moves further than a limit. Leave
-  out `volume_fraction` and call `problem.limit_movement(0.5)`.
+  out `volume_fraction` and call `problem.limit_displacement(0.5)`.
 - Count the weight of the design itself with `problem.gravity()` and turn a
   surface with `problem.torque`.
 - Design parts that print without supports with
   `problem.self_supporting("+z")`, leave out thin branches with
-  `min_thickness`, and use `mirror` and `extrude`. `topo.print_report` counts
+  `min_thickness`, and use `mirror` and `extrude`. `topo.printability` counts
   supports in six directions. See [printing](docs/printing.md).
 - Estimate the von Mises stress and the safety factor in `summary`, or read the
   stress at every node from `topo.stress`. `topo.materials` holds typical

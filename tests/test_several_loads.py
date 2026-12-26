@@ -88,6 +88,6 @@ def test_energy_is_the_work_of_the_load(setup):
     quick, _, modulus, loads = setup
     u, v, _ = quick.respond(modulus, loads, [None] * 3)
     assert (modulus * quick.mutual_energy(u, u)).sum() == pytest.approx((loads[0] * u).sum(), rel=1e-9)
-    # Betti: the work of each load on the movement of the other is the same.
+    # Betti: the work of each load on the displacement of the other is the same.
     assert (modulus * quick.mutual_energy(u, v)).sum() == pytest.approx((loads[0] * v).sum(), rel=1e-8)
     assert (loads[1] * u).sum() == pytest.approx((loads[0] * v).sum(), rel=1e-8)

@@ -60,26 +60,26 @@ def small():
 
 
 @pytest.mark.parametrize("matrix_free", [True, False])
-def test_compliance_sag_and_largest_movement(small, matrix_free):
+def test_compliance_deflection_and_largest_displacement(small, matrix_free):
     check_gradient(small, lambda s: s.compliance(), matrix_free=matrix_free)
-    check_gradient(small, lambda s: s.sag(), matrix_free=matrix_free)
-    check_gradient(small, lambda s: s.largest_movement(), matrix_free=matrix_free, tolerance=1e-5)
+    check_gradient(small, lambda s: s.deflection(), matrix_free=matrix_free)
+    check_gradient(small, lambda s: s.largest_displacement(), matrix_free=matrix_free, tolerance=1e-5)
 
 
 @pytest.mark.parametrize("direction", [None, (0, 0, -1), (1.0, 2.0, 0.5)])
-def test_movement_of_a_surface(small, direction):
+def test_displacement_of_a_surface(small, direction):
     side = small.domain.faces("ymax")
     small._limits.clear()
-    small.limit_movement(1.0, where=side, direction=direction)
+    small.limit_displacement(1.0, where=side, direction=direction)
     share, way = small._limits[0]["share"], small._limits[0].get("direction")
     small._limits.clear()
     assert share.sum() == pytest.approx(1)
-    check_gradient(small, lambda s: s._surface_movement(share, way))
+    check_gradient(small, lambda s: s._surface_displacement(share, way))
 
 
 def test_your_own_function_of_the_displacements(small):
     def stretch(state):
-        """Sum of the fourth powers of all movements, and their part in the density."""
+        """Sum of the fourth powers of all displacements, and their part in the density."""
         u = state.displacement()
         return (u**4).sum() + state.density.sum(), state.derivative(4 * u**3) + 1
 
@@ -95,12 +95,12 @@ def test_sag_is_the_mean_along_the_load():
     state = State(model, np.ones(p.domain.shape), 1.0, {})
     face = p.domain.faces("xmax")
     u = state.displacement()[tuple(face.nodes[:, [1, 0, 2]].T)]
-    assert state.sag()[0] == pytest.approx(-(face.weights / face.area) @ u[:, 2], rel=1e-9)
-    assert state.compliance()[0] == pytest.approx(10 * state.sag()[0], rel=1e-9)
-    # The largest movement is that of a corner of the end. The smooth one comes close.
+    assert state.deflection()[0] == pytest.approx(-(face.weights / face.area) @ u[:, 2], rel=1e-9)
+    assert state.compliance()[0] == pytest.approx(10 * state.deflection()[0], rel=1e-9)
+    # The largest displacement is that of a corner of the end. The smooth one comes close.
     farthest = np.linalg.norm(state.displacement(), axis=-1).max()
-    assert state._farthest() == farthest and 1 < state.largest_movement()[0] / farthest < 1.6
-    assert farthest == pytest.approx(topo.summary(p, np.ones(p.domain.shape))["design"]["largest_movement"], rel=1e-6)
+    assert state._farthest() == farthest and 1 < state.largest_displacement()[0] / farthest < 1.6
+    assert farthest == pytest.approx(topo.summary(p, np.ones(p.domain.shape))["design"]["largest_displacement"], rel=1e-6)
 
 
 def test_what_a_function_gets_is_its_own():
@@ -162,11 +162,11 @@ def test_torque_is_exact_and_twists_a_shaft_as_in_the_textbook():
     force, moment = p.resultant()
     np.testing.assert_allclose(force, 0, atol=1e-12)
     np.testing.assert_allclose(moment, [0, 0, 3], atol=1e-12)
-    p.limit_movement(1e9)
+    p.limit_displacement(1e9)
     from pytopo3d.core.general import State
 
     u = State(Model(p, quick()), np.where(p.domain.inside, 1.0, 0.0), 1.0, {}).displacement()
-    # Rotation of two sections away from both ends, from the movement at the rim.
+    # Rotation of two sections away from both ends, from the displacement at the rim.
     angle = lambda k: (u[r, 2 * r, k, 1] - u[r, 0, k, 1]) / (2 * r)
     twist = (angle(40) - angle(8)) / 32
     shear = 1 / (2 * 1.3)
@@ -241,8 +241,8 @@ def test_a_constant_load_on_the_same_surface_counts_once():
         tip = p.domain.faces("xmax")
         p.force(tip, total=(0, 0, 10), case="flight")
         p.force(tip, total=(0, 0, -4), case=motor)
-        values.append(Model(p, quick()).report(np.ones(p.domain.shape), 1.0)[1]["flight"]["sag"])
-        assert values[-1] == pytest.approx(topo.summary(p, np.ones(p.domain.shape))["design"]["cases"]["flight"]["sag"])
+        values.append(Model(p, quick()).report(np.ones(p.domain.shape), 1.0)[1]["flight"]["deflection"])
+        assert values[-1] == pytest.approx(topo.summary(p, np.ones(p.domain.shape))["design"]["cases"]["flight"]["deflection"])
     assert values[0] == pytest.approx(values[1])
 
 
@@ -287,7 +287,7 @@ def test_one_load_gives_the_design_of_the_classic_loop():
     p = arm(size=(30, 4, 15))
     p.force(p.domain.faces("xmax"), total=(0, 0, -10))
     classic = topo.optimize(p, quick())
-    p.limit_movement(1e6)
+    p.limit_displacement(1e6)
     general = topo.optimize(p, quick())
     assert classic.info.get("update") is None and general.info["update"] == "MMA"
     assert general.info["compliance"] == pytest.approx(classic.info["compliance"], rel=0.01)
@@ -302,7 +302,7 @@ def worst():
 
 def test_the_worst_case_ends_level(worst):
     p, result = worst
-    moves = {k: c["sag"] for k, c in result.info["cases"].items()}
+    moves = {k: c["deflection"] for k, c in result.info["cases"].items()}
     assert result.info["stop_reason"] in ("converged", "settled")
     assert moves["down"] == pytest.approx(moves["side"], rel=0.01)
     # No design for one of the loads alone does better in its worst case.
@@ -311,7 +311,7 @@ def test_the_worst_case_ends_level(worst):
         single._load_cases = {case: single._load_cases[case]}
         rho = topo.optimize(single, quick()).density
         other = Model(p, quick()).report(rho, 3.0)[1]
-        assert max(c["sag"] for c in other.values()) > 1.05 * max(moves.values())
+        assert max(c["deflection"] for c in other.values()) > 1.05 * max(moves.values())
 
 
 def test_the_sum_is_smaller_when_it_is_the_goal(worst):
@@ -329,14 +329,14 @@ def test_the_sum_is_smaller_when_it_is_the_goal(worst):
 
 def test_the_lightest_design_meets_both_limits(worst):
     p, result = worst
-    moves = {k: c["sag"] for k, c in result.info["cases"].items()}
+    moves = {k: c["deflection"] for k, c in result.info["cases"].items()}
     q = two_loads(None)
-    q.limit_movement(moves["down"], where="load", case="down")
-    q.limit_movement(moves["side"], where="load", case="side")
+    q.limit_displacement(moves["down"], where="load", case="down")
+    q.limit_displacement(moves["side"], where="load", case="side")
     light = topo.optimize(q, quick())
     for limit in light.info["limits"]:
         assert limit["met"] and limit["value"] == pytest.approx(limit["at_most"], rel=2e-3)
-    # The stiffest design at 40% and the lightest at its movement are the same task, up to local minima.
+    # The stiffest design at 40% and the lightest at its displacement are the same task, up to local minima.
     assert light.info["objective"] == light.info["volume_fraction"] == pytest.approx(0.4, rel=0.06)
 
 
@@ -347,13 +347,13 @@ def test_no_point_moves_further_than_the_limit(sharp):
     tip = p.domain.faces("xmax")
     p.force(tip, total=(0, 0, -10), case="down")
     p.torque(tip, (40, 0, 0), case="turn")
-    p.limit_movement(0.3)
+    p.limit_displacement(0.3)
     light = topo.optimize(p, quick(projection=sharp, continuation_interval=15))
-    largest = [case["largest_movement"] for case in light.info["cases"].values()]
+    largest = [case["largest_displacement"] for case in light.info["cases"].values()]
     # The thinned copy can hold back a design of few cells, which then stays below its limit.
     assert (0.7 if sharp else 0.997) * 0.3 < max(largest) <= 0.3 * 1.001
     assert [limit["value"] for limit in light.info["limits"]] == largest and all(li["met"] for li in light.info["limits"])
-    assert light.info["cases"]["turn"]["sag"] < 0.8 * light.info["cases"]["turn"]["largest_movement"]
+    assert light.info["cases"]["turn"]["deflection"] < 0.8 * light.info["cases"]["turn"]["largest_displacement"]
 
 
 def test_a_light_design_does_not_leave_its_load_behind():
@@ -365,12 +365,12 @@ def test_a_light_design_does_not_leave_its_load_behind():
         p = topo.Problem(space, material=topo.Material(2000.0, 0.3))
         p.fix(space.faces("xmin"))
         p.force(space.faces("zmax", where=end), total=(0, 0, -10), preserve=upright)
-        full = topo.summary(p, np.ones(space.shape))["design"]["largest_movement"]
-        p.limit_movement(5 * full)
+        full = topo.summary(p, np.ones(space.shape))["design"]["largest_displacement"]
+        p.limit_displacement(5 * full)
         if upright:
             p.self_supporting("+z")
         result = topo.optimize(p, quick(projection=True, continuation_interval=15, maxloop=250))
-        assert result.info["cases"]["load"]["sag"] <= result.info["cases"]["load"]["largest_movement"] <= 5.01 * full
+        assert result.info["cases"]["load"]["deflection"] <= result.info["cases"]["load"]["largest_displacement"] <= 5.01 * full
         assert result.info["volume_fraction"] > 1.5 * p.solid_mask.mean()
 
 
@@ -378,7 +378,7 @@ def test_the_best_design_within_the_limits_comes_back():
     """A run that is cut off outside of its limits returns an earlier design that met them."""
     p = arm(None)
     p.force(p.domain.faces("xmax"), total=(0, 0, -10))
-    p.limit_movement(0.3, where="load")
+    p.limit_displacement(0.3, where="load")
     states = []
     full = topo.optimize(p, quick(maxloop=60), callback=lambda s: states.append(s))
     outside = [s["iteration"] for s in states if s["violation"] > 1e-3]
@@ -410,10 +410,10 @@ def test_a_limited_surface_stays_in_the_design():
     p = arm(None)
     p.force(p.domain.faces("xmax"), total=(0, 0, -10))
     lamp = p.domain.faces("zmax", where=np.indices(p.domain.shape)[1] >= 13)
-    p.limit_movement(1.0, where=lamp)
+    p.limit_displacement(1.0, where=lamp)
     assert p.solid_mask[lamp.cells].all()
     free = arm(None)
-    free.limit_movement(1.0, where=lamp, preserve=False)
+    free.limit_displacement(1.0, where=lamp, preserve=False)
     assert not free.solid_mask.any()
 
 
@@ -425,8 +425,8 @@ def test_a_surface_can_move_less_with_less_material():
     full = Model(p, quick())
     from pytopo3d.core.general import State
 
-    p.limit_movement(1.0, where=lamp)
-    here = State(full, np.ones(p.domain.shape), 3.0, {})._surface_movement(p._limits[0]["share"])[0]
+    p.limit_displacement(1.0, where=lamp)
+    here = State(full, np.ones(p.domain.shape), 3.0, {})._surface_displacement(p._limits[0]["share"])[0]
     p._limits[0]["at_most"] = 0.9 * here
     with pytest.warns(UserWarning, match="does not meet"):
         topo.optimize(p, quick(maxloop=2))
@@ -443,10 +443,10 @@ def test_a_limit_on_a_surface_holds():
     np.add.at(share, tuple(top.nodes[:, [1, 0, 2]].T), top.weights / top.area)
     from pytopo3d.core.general import State
 
-    p.limit_movement(1e6)
-    before = State(Model(p, quick()), free.density, 3.0, {})._surface_movement(share)[0]
+    p.limit_displacement(1e6)
+    before = State(Model(p, quick()), free.density, 3.0, {})._surface_displacement(share)[0]
     p._limits.clear()
-    p.limit_movement(0.8 * before, where=top)
+    p.limit_displacement(0.8 * before, where=top)
     held = topo.optimize(p, quick())
     limit = next(limit for limit in held.info["limits"] if "surface" in limit["name"])
     assert limit["met"] and limit["value"] == pytest.approx(0.8 * before, rel=2e-3)
@@ -478,14 +478,14 @@ def test_an_own_function_must_return_a_pair():
 
 def test_limits_that_cannot_be_met():
     p = two_loads(None)
-    p.limit_movement(1e-6)
-    with pytest.raises(ValueError, match="Even the full part sags"):
+    p.limit_displacement(1e-6)
+    with pytest.raises(ValueError, match="Even the full part deflects"):
         topo.optimize(p, quick())
     p = two_loads(0.3)
-    p.limit_movement(1.0, case="down")
-    full = Model(p, quick()).report(np.ones(p.domain.shape), 3.0)[1]["down"]["sag"]
+    p.limit_displacement(1.0, case="down")
+    full = Model(p, quick()).report(np.ones(p.domain.shape), 3.0)[1]["down"]["deflection"]
     p._limits.clear()
-    p.limit_movement(1.2 * full, where="load", case="down")
+    p.limit_displacement(1.2 * full, where="load", case="down")
     with pytest.warns(UserWarning, match="does not meet"):
         result = topo.optimize(p, quick(gain_steps=20))
     assert result.info["stop_reason"] == "infeasible"
@@ -594,8 +594,8 @@ def test_everything_survives_a_file(tmp_path):
     p = two_loads(None, material=topo.Material(2000.0, 0.3, density=1.2, strength=50.0))
     p.force(p.domain.faces("xmax"), total=(1, 0, 0), case="all")
     p.gravity()
-    p.limit_movement(0.5)
-    p.limit_movement(0.4, case="side", where=p.domain.faces("zmax"), direction="+y", preserve=False)
+    p.limit_displacement(0.5)
+    p.limit_displacement(0.4, case="side", where=p.domain.faces("zmax"), direction="+y", preserve=False)
     p.combine_cases("sum", side=2)
     p.mirror("z")
     p.self_supporting("-x")
@@ -606,13 +606,13 @@ def test_everything_survives_a_file(tmp_path):
     assert q.fingerprint() == p.fingerprint() and q._extras() == p._extras()
     np.testing.assert_array_equal(q._limits[1]["share"], p._limits[1]["share"])
     assert q.material == p.material and q.cases.keys() == p.cases.keys()
-    q.limit_movement(0.3)
+    q.limit_displacement(0.3)
     assert q.fingerprint() != p.fingerprint()
 
 
 def test_a_file_with_an_unknown_entry_is_refused(tmp_path):
     p = two_loads(None, material=topo.Material(2000.0, 0.3, density=1.2))
-    p.limit_movement(0.5)
+    p.limit_displacement(0.5)
     p.save(tmp_path / "part.json")
     text = (tmp_path / "part.json").read_text()
 
@@ -689,7 +689,7 @@ def test_functions_are_told_apart_by_all_that_they_use():
         return p.fingerprint()
 
     typed = [{}, {}]
-    exec("def share(state): return state.sag()", typed[0])
+    exec("def share(state): return state.deflection()", typed[0])
     exec("def share(state): return state.compliance()", typed[1])
     pairs = [
         (Share(1.0), Share(2.0)), (Share(1.0).value, Share(2.0).value), (typed[0]["share"], typed[1]["share"]),
@@ -745,8 +745,8 @@ def test_the_gpu_is_refused():
 @pytest.mark.parametrize(
     "act,match",
     [
-        (lambda p: p.limit_movement(-1), "at_most"),
-        (lambda p: p.limit_movement(1, direction="+x"), "surface"),
+        (lambda p: p.limit_displacement(-1), "at_most"),
+        (lambda p: p.limit_displacement(1, direction="+x"), "surface"),
         (lambda p: p.combine_cases("mean"), "combine_cases"),
         (lambda p: p.mirror("w"), "axes"),
         (lambda p: p.extrude("xy"), "one axis"),
@@ -771,8 +771,8 @@ def test_nothing_to_aim_for():
         topo.optimize(p)
     # Looking at the full part needs no goal.
     full = np.ones(p.domain.shape)
-    assert topo.summary(p, full)["design"]["sag"] > 0 and topo.evaluate(p, full)["binary"]["status"] == "solved"
-    p.limit_movement(1, case="missing")
+    assert topo.summary(p, full)["design"]["deflection"] > 0 and topo.evaluate(p, full)["binary"]["status"] == "solved"
+    p.limit_displacement(1, case="missing")
     with pytest.raises(ValueError, match="no load case"):
         topo.optimize(p)
 
@@ -789,7 +789,7 @@ def test_no_warning_in_a_plain_run(worst):
 @pytest.fixture(scope="module")
 def solved():
     p = two_loads(0.5, material=topo.Material(2000.0, 0.3, density=1.24))
-    p.limit_movement(10, case="side")
+    p.limit_displacement(10, case="side")
     p.gravity()
     return p, topo.optimize(p, quick(projection=True, continuation_interval=15))
 
@@ -802,7 +802,7 @@ def test_a_report_covers_every_case(solved):
         assert case["physical"]["compliance"] == pytest.approx(result.info["cases"][name]["compliance"], rel=1e-6)
         assert case["binary"]["status"] == "solved"
     assert report["physical"]["compliance"] == max(c["physical"]["compliance"] for c in report["cases"].values())
-    assert [limit["name"] for limit in report["limits"]] == ["volume", "largest movement, side"]
+    assert [limit["name"] for limit in report["limits"]] == ["volume", "largest displacement, side"]
     assert report["verification"]["optimization"] == result.info["stop_reason"]
 
 
@@ -853,7 +853,7 @@ def test_own_weight_in_a_report_is_that_of_each_field():
 def test_an_stl_is_checked_against_the_limits(tmp_path):
     p = arm(None)
     p.force(p.domain.faces("xmax"), total=(0, 0, -10))
-    p.limit_movement(1e-6)
+    p.limit_displacement(1e-6)
     full = topo.voxel_to_stl(np.ones(p.domain.shape), smooth_mesh=False)
     full.apply_scale(p.domain.pitch)
     full.export(tmp_path / "full.stl")
@@ -883,7 +883,7 @@ def test_listed_materials_fit_any_unit(unit, scale):
     p.force(box.faces("xmax"), total=(0, 0, -1000))
     found = topo.summary(p, np.ones(box.shape))["design"]
     assert found["safety_factor"] == pytest.approx(FACTOR, rel=1e-6)
-    assert found["sag"] / scale == pytest.approx(SAG, rel=1e-6)
+    assert found["deflection"] / scale == pytest.approx(SAG, rel=1e-6)
     assert found["weight_g"] == pytest.approx(314)
 
 
@@ -895,7 +895,7 @@ def test_cells_that_touch_at_an_edge_carry_and_at_a_corner_do_not():
         design[shift : shift + 3, 6:, 3:] = 1
         p.force(p.domain.faces("xmax", where=design == 1), total=(0, 0, -10))
         summary = topo.summary(p, design)
-        assert ("sag" in summary["design"]) == carried
+        assert ("deflection" in summary["design"]) == carried
         assert ("touch only along an edge" in str(summary)) == carried
         assert ("does not carry" in str(summary)) != carried
     heavy = arm(0.5, material=STEEL)
@@ -915,7 +915,7 @@ def test_loose_pieces_do_not_hide_the_result():
     whole = topo.summary(p, design)["design"]
     design[2, 9, 2] = 1
     with_crumb = topo.summary(p, design)["design"]
-    assert with_crumb["sag"] == pytest.approx(whole["sag"], rel=1e-9)
+    assert with_crumb["deflection"] == pytest.approx(whole["deflection"], rel=1e-9)
     assert with_crumb["largest_stress"] == pytest.approx(whole["largest_stress"], rel=1e-9)
     assert topo.stress(p, design)[2, 9, 2] == topo.stress(p, np.where(design == 1, design, 0))[2, 9, 2]
 
@@ -931,7 +931,7 @@ def test_one_case_that_is_not_carried_leaves_the_others():
     design[:, 11:15, 3:] = 0
     design[:, 12:14, 5] = 1  # hangs in the air below the second load
     summary = topo.summary(p, design)
-    assert summary["design"]["cases"]["down"]["sag"] > 0 and summary["design"]["cases"]["top"] == {}
+    assert summary["design"]["cases"]["down"]["deflection"] > 0 and summary["design"]["cases"]["top"] == {}
     assert "does not carry the load of top" in str(summary)
     assert topo.evaluate(p, design)["hardest_case"] == "top"
 
@@ -942,13 +942,13 @@ def test_no_sag_for_loads_that_pull_apart():
     middle = np.zeros(p.domain.shape, bool)
     middle[:, 7:9] = True
     p.force(p.domain.faces("zmax", where=middle), total=(0, 0, 3))
-    assert "sag" not in topo.summary(p, np.ones(p.domain.shape))["design"]
+    assert "deflection" not in topo.summary(p, np.ones(p.domain.shape))["design"]
 
 
 def test_a_light_design_is_compared_with_its_own_volume():
     p = arm(None)
     p.force(p.domain.faces("xmax"), total=(0, 0, -10))
-    p.limit_movement(0.5, where="load")
+    p.limit_displacement(0.5, where="load")
     result = topo.optimize(p, quick(projection=True, continuation_interval=10, maxloop=80))
     report = topo.evaluate(p, result)
     assert "physical.volume" not in report["flags"]
@@ -960,8 +960,8 @@ def test_a_summary_covers_every_case(solved):
     summary = topo.summary(p, result, g_per_cm3=1.24)
     assert set(summary["design"]["cases"]) == {"down", "side"}
     text = str(summary)
-    # Sideways the weight points elsewhere than the load, so there is no sag along one direction.
-    assert text.index("\ndown\nsag along the load") < text.index("\nside\nlargest movement") < text.index("Movements")
+    # Sideways the weight points elsewhere than the load, so there is no deflection along one direction.
+    assert text.index("\ndown\ndeflection under load") < text.index("\nside\nlargest displacement") < text.index("Displacements")
     assert "The largest stress, in case " in text
     one = arm(0.5)
     one.force(one.domain.faces("xmax"), total=(0, 0, -10))

@@ -74,9 +74,9 @@ def test_initial_guess_example(capsys):
 
 def test_load_cases_example(capsys):
     example = runpy.run_path(str(EXAMPLES / "17_load_cases.py"))
-    designs, sags = example["run"]()
+    designs, deflections = example["run"]()
     assert all(d.info["stop_reason"] in ("converged", "settled") for d in designs.values())
-    worst = {name: max(cases.values()) for name, cases in sags.items()}
+    worst = {name: max(cases.values()) for name, cases in deflections.items()}
     assert worst["own cases"] < 0.8 * worst["one case"]
     assert "one case" in capsys.readouterr().out
 

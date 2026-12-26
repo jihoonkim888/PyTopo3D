@@ -63,7 +63,7 @@ counts what lies outside as empty, except where a load or a support acts, as
 Along an axis with less room than the thickness, and along an extruded one, the
 outside does not count.
 
-`print_report` measures the surface at a density of 0.5, as it is saved. A place
+`printability` measures the surface at a density of 0.5, as it is saved. A place
 counts as thinner than t if no ball of the diameter t fits into the part there.
 Plain edges do not count, but a short neck between two thick places does. The balls are measured on cells split into 4 × 4 × 4
 parts, or 2 × 2 × 2 beyond 200,000 cells. The table gives the share of the
@@ -92,4 +92,4 @@ A thickness close to the size of the part leaves few layouts and costs most of
 the stiffness. If the volume is too small for one connected layout of such
 branches, the result falls apart, so check it with `topo.evaluate`.
 Next to `self_supporting` the layers can cut into a branch after its thickness
-was set, so measure the result with `topo.print_report`.
+was set, so measure the result with `topo.printability`.

@@ -73,7 +73,7 @@ pytest          # from the repo root
 - `test_regression.py` — tolerant golden-master comparison against `tests/data/golden_small_case.npz` (structural: fails if >2% of voxels move materially, not strict elementwise)
 - `test_matrix_free_cpu.py` — the matrix-free CPU solver against assembled matrices and hand-computed cases
 - `test_general.py`, `test_mma.py`, `test_shaping.py`, `test_several_loads.py` — wider problems: gradients by central differences, textbook cases, rules that a design has to keep
-- `test_strength.py`, `test_print_report.py`, `test_step_export.py` — what is read from or saved of a finished design
+- `test_strength.py`, `test_printability.py`, `test_step_export.py` — what is read from or saved of a finished design
 - `test_packaging.py` — package discovery finds `pytopo3d` (regression for issue #6)
 - `test_stl_orientation.py` — STL axis-convention round-trip
 - `test_finish.py` — parts from `export_part` against the drawn shape, and `summary` against a bar with a known answer. `test_stl_fill.py` covers STL design spaces.

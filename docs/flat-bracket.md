@@ -72,7 +72,7 @@ mesh.apply_scale([pitch / 4, width, pitch / 4])
 
 The members stand in front of both screws. Drill 12 mm wide from the front down
 to each pad, so that the screw head and a driver fit through. In this bracket
-that adds about 7% to the sag.
+that adds about 7% to the deflection.
 
 ```python
 import trimesh

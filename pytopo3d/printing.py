@@ -30,7 +30,7 @@ class PrintReport(dict):
         return "\n".join(lines)
 
 
-def print_report(problem, design, *, thickness=None):
+def printability(problem, design, *, thickness=None):
     """Look for material in mid-air, closed hollows and thin places in a design.
 
     design is a Result or a density array and counts from a density of 0.5. A cell hangs in

@@ -27,7 +27,7 @@ def run(folder="."):
     results = {"plain": topo.optimize(plain, settings), "upright": topo.optimize(upright, settings)}
     supports = {}
     for name, result in results.items():
-        report = topo.print_report(result.problem, result)
+        report = topo.printability(result.problem, result)
         supports[name] = report["directions"]["+z"]["support_cm3"]
         print(f"{name}: {supports[name]:.1f} cm³ of supports when printed upright")
     path = Path(folder) / "bracket.stl"
