@@ -12,9 +12,9 @@ See the [development study](research-results.md) for CAD load transfer, independ
 
 All 57 GPU tests passed on an RTX 4090 with CuPy 14.3.0. Cantilever, MBB,
 Clearance, Pedestal and Rotor stopped after the same number of updates as with
-0.6.1 on the same machine. No density differed by more than 3e-6 and no cell
-changed sides at 0.5. In one run each, the times of the three larger problems
-agreed within 5% and the memory was equal.
+0.6.1 on the same machine. No density differed by more than 1e-5 and no cell
+changed sides at 0.5. In two runs each, the times of the three larger problems
+agreed within 10% and the memory was equal.
 
 ## Local 0.6.0 checks
 
