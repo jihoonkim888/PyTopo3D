@@ -35,7 +35,7 @@ def solve(*args, **kwargs):
         warnings.simplefilter("always")
         rho, info = topo.top3d(*args, return_info=True, callback=states.append, **kwargs)
     notes = [str(w.message) for w in seen if w.category is UserWarning]
-    return rho, info, states, [n for n in notes if "PyTopo3D 0.6.0" not in n]
+    return rho, info, states, [n for n in notes if "PyTopo3D 0.7.0" not in n]
 
 
 def linear_filter(obstacle, solid, radius):

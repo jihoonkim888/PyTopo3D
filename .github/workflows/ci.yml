@@ -71,7 +71,7 @@ jobs:
           # setuptools is needed by tests/test_packaging.py (find_packages) and is no
           # longer bundled in Python 3.12+ venvs.
           pip install setuptools numpy scipy matplotlib pandas scikit-image \
-                      networkx pillow plotly tqdm trimesh manifold3d psutil pytest
+                      networkx pillow tqdm trimesh manifold3d psutil pytest
 
       - name: Fetch the historical solver for same-host comparisons
         run: |
@@ -129,10 +129,19 @@ jobs:
   # The GPU parity tests (tests/gpu/) require a CUDA GPU and are run manually on a
   # GPU machine / Slurm cluster -- see tests/gpu/README.md. They are not part of CI.
 
-  apple-silicon:
-    name: Install on Apple silicon (Python 3.12)
-    # Any dependency without an ARM build fails this job.
-    runs-on: macos-latest
+  other-systems:
+    name: Install on ${{ matrix.name }} (Python 3.12)
+    # Any dependency without a build for the system fails its job.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Apple silicon, os: macos-latest, machine: arm64 }
+          - { name: Windows, os: windows-latest, machine: AMD64 }
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -148,7 +157,7 @@ jobs:
           import platform
           import numpy as np
           import pytopo3d as topo
-          assert platform.machine() == "arm64"
+          assert platform.machine() == "${{ matrix.machine }}"
           problem, settings = topo.benchmark("mbb")
           result = topo.optimize(problem, settings)
           assert "matrix-free" in result.info["solver"]
@@ -166,6 +175,10 @@ jobs:
           )
           assert direct.info["solver"].startswith("SciPy")
           np.testing.assert_allclose(new.density, direct.density, atol=1e-6)
+          # Save a part, read it back and print the table with its symbols.
+          beam = topo.optimize(topo.Problem.from_cells(topo.Box(12, 4, 6), volume_fraction=0.4))
+          beam.export_part("part.stl")
+          print(beam.summary("part.stl", g_per_cm3=1.24))
           PY
 
   research-checks:

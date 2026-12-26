@@ -1,9 +1,8 @@
 # Define, solve and check a problem
 
-Install this 0.6.1 checkout with `python -m pip install .` from the
-repository root. The [migration guide](verification/migration.md) covers
-stopping and STL defaults. See the [quickstart](quickstart.md) for the
-array API.
+Install the package with `python -m pip install pytopo3d==0.7.0`. The
+[migration guide](verification/migration.md) covers what changed since
+earlier versions. See the [quickstart](quickstart.md) for the array API.
 
 The default solver never assembles the stiffness matrix. For a direct
 solver on the CPU set `matrix_free=False`. For matrix-free CUDA, pass
@@ -38,7 +37,7 @@ problem.save("beam.json")
 ```
 
 Call [`topo.draw(problem)`](drawing.md) to see the loads, supports and
-reserved regions before you solve. It is newer than the 0.6.1 package.
+reserved regions before you solve.
 
 This applies −100 N in z with moment +2400 N mm about y. The load is
 distributed by area across the outer nodes. The older cell convention
@@ -169,8 +168,7 @@ The [limitations](limitations.md) also apply to an empty flag list.
 `initial_guess` starts the optimizer near a density array instead of an
 even layout. Use it to go on from an earlier result after the loads or the
 volume limit change, or to pass a sketch or a design from another tool. A
-problem you solve once needs no guess. The 0.6.1 package on PyPI does not have this option,
-so install it from this checkout.
+problem you solve once needs no guess.
 
 **Choose the array.** Pass a design from another method as it is, in
 `[y, x, z]` order. For an earlier result pass `result.filtered_density`,

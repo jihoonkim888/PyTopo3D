@@ -3,8 +3,7 @@
 The built-in goals are stiffness and volume. For anything else write a function
 of a design state that returns its value and its derivative in the density. It
 can be a goal, a limit, or one of several limits next to the built-in ones. This
-needs a version newer than 0.6.1. The interface can still change before
-version 1.0.
+is new in 0.7.0, and the interface can still change before version 1.0.
 
 ## A limit on the tilt of a face
 

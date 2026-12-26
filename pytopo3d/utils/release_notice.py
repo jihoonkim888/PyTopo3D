@@ -3,18 +3,12 @@
 import warnings
 
 _CHANGES = {
-    # Retire these two in 0.7.0.
-    "stopping": (
-        "0.6.0",
-        "requires three consecutive small updates by default. "
-        "Use convergence_steps=1 or --convergence-steps 1 for the previous stopping rule.",
+    # Retire these three in 0.8.0.
+    "cpu_solver": (
+        "0.7.0",
+        "solves on the CPU with a new, usually faster method by default. Nothing needs to change. "
+        "The earlier direct solver is only needed to repeat an old run: matrix_free=False or --assembled.",
     ),
-    "export": (
-        "0.6.0",
-        "exports standard STL without smoothing by default. "
-        "Use smooth_mesh=True or --smooth-stl for the previous surface treatment.",
-    ),
-    # Retire these two in 0.8.0.
     "cad_loads": (
         "0.7.0",
         "spreads a load on a slanted or round CAD face, or on one between two planes of the grid, over "

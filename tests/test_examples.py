@@ -110,6 +110,7 @@ def test_notebook_sources():
             if not code.startswith("%pip install "):
                 compile(code, str(path), "exec")
             assert not cell["outputs"]
+            assert "plotly" not in code  # no longer installed with the package
 
 
 @pytest.mark.parametrize("name", ["canopy", "vault", "bridge"])

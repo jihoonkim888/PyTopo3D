@@ -90,6 +90,6 @@ constraints, multiphysics or multi-material designs. See the
 GUI and web integration are future decisions. A prototype
 or roadmap entry does not imply support.
 
-Load cases, limits, own weight, rules for the shape and own goals are newer
-than 0.6.1 and use another optimizer. Their equations and checks are in
+Load cases, limits, own weight, rules for the shape and own goals are new in
+0.7.0 and use another optimizer. Their equations and checks are in
 [wider problems](general.md), [printing](printing.md) and [strength](strength.md).

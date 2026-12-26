@@ -20,7 +20,7 @@ The picture comes from a 2 mm grid. The code below uses 4 mm to finish
 sooner, so its arm comes out rougher and its pin seat thicker.
 
 ```sh
-python -m pip install "pytopo3d[cad]" cadquery manifold3d
+python -m pip install "pytopo3d[cad]>=0.7.0" cadquery
 ```
 
 ## Start with the part
@@ -47,7 +47,7 @@ cq.exporters.export(plate.union(arm).cut(bolts).cut(pin), "bracket.step")
 import pytopo3d as topo
 
 part = topo.load_step("bracket.step", pitch=4)
-problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
+problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33, density=2.7, strength=276))
 problem.fix(part.faces("xmin"))                                        # sits on the machine
 problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))  # 50 kg in N
 problem.preserve(part.faces("xmin"), depth=12)                         # the plate
@@ -60,65 +60,64 @@ problem.preserve(part.faces(type="cylinder", radius=6), depth=6)       # around 
   is 12 mm thick, so all of it stays. Keep at least two cells around a hole, or
   its wall can come out thinner than drawn.
 - `volume_fraction` counts the kept regions too.
-- `Material` takes the stiffness in N/mm² and the Poisson ratio. These are
-  for aluminum. The shape hardly depends on the stiffness, the sag does.
+- `Material` takes the stiffness in N/mm² and the Poisson ratio, then the density
+  in g/cm³ and the strength in N/mm². These are for aluminum 6061-T6. The shape
+  hardly depends on the stiffness, the deflection does.
 
 ## Find the shape
 
 ```python
-settings = topo.OptimizationSettings(rmin=1.5, projection=True, continuation_interval=20)
+settings = topo.OptimizationSettings(
+    rmin=1.5, projection=True, continuation_interval=20, gain_tolerance=0.001
+)
 result = topo.optimize(problem, settings)
 print(result.info["stop_reason"], topo.evaluate(problem, result)["flags"])
 ```
 
-Go on if it prints `converged []`. A flag names a check that failed, such as
-a lost load path. See [output checks](verification/output-quality.md).
+Go on if it prints `converged []` or `settled []`. A run settles once 50 more
+updates made the part less than 0.1% stiffer. That is what `gain_tolerance` asks
+for, and it can [halve a long run](verification/stopping.md#stop-on-a-small-gain).
+A flag names a check that failed, such as a lost load path. See
+[output checks](verification/output-quality.md).
 
-## Cut it to the drawn shape
+`result.draw()` shows the design in a notebook, and
+`result.draw().save("bracket.png")` writes a picture.
+
+## Save the part
 
 The raw surface follows the grid, so a 6.6 mm hole on a 4 mm grid comes out
-wrong. Let the design run a little past the part, then cut it once with the
-original.
+wrong. Save the design as a part instead. It is cut once with the original, so
+every face and hole that the design reaches has its drawn size.
 
 ```python
-import numpy as np
-import trimesh
-from scipy.ndimage import distance_transform_edt
-
-def as_mesh(solid):
-    cq.exporters.export(solid, "solid.stl", tolerance=0.02)
-    return trimesh.load("solid.stl")
-
-# Two more cells on every side. Cells outside the part copy the nearest one inside.
-inside = np.pad(part.inside, 2)
-nearest = distance_transform_edt(~inside, return_distances=False, return_indices=True)
-rough = topo.voxel_to_stl(np.pad(result.density, 2)[tuple(nearest)], smooth_mesh=False)
-rough.vertices = (rough.vertices - 2) * part.pitch + part.origin  # cells to mm
-
-original = cq.importers.importStep("bracket.step")
-light = trimesh.boolean.intersection([rough, as_mesh(original)], engine="manifold")
-light.export("bracket-light.stl")
+result.export_part("bracket-light.stl")
+print(result.summary("bracket-light.stl"))
 ```
 
-Every face and hole that the design reaches now has its drawn size. The other
-surfaces show the cells of the grid, and a finer `pitch` makes them smaller.
+```text
+bracket-light.stl: one closed piece, 132 × 80 × 80 mm
 
-## Compare before and after
+                            original   this design
+volume                       297 cm³       156 cm³
+weight                         803 g         421 g
+deflection under load     0.00812 mm     0.0201 mm
+largest displacement      0.00996 mm     0.0236 mm
+largest stress              2.93 MPa      6.20 MPa
+safety factor                      -          44.5
 
-```python
-before = topo.evaluate(problem, part.inside.astype(float))["physical"]["compliance"]
-print("volume", as_mesh(original).volume, light.volume)     # mm³
-print("sag", before / 490, result.info["compliance"] / 490)  # mm under the load
+No material lies outside the original part, so every hole is open to its drawn size.
+Displacements and stresses come from the 4 mm grid. The stress leaves out what lies within 2 cells of a support or a load.
+The largest stress is at (32, -16, -28) mm. At a sharp inner corner it grows with every finer grid.
 ```
 
-| | Original | Lighter |
-|---|---:|---:|
-| Volume | 297 cm³ | 156 cm³ |
-| Sag under 50 kg | 0.008 mm | 0.020 mm |
+The other surfaces show the cells of the grid. A finer `pitch` makes these
+smaller. The deflection is how far the pin moves under the 50 kg. The stress is an
+[estimate from the grid](strength.md). Check the final file in a separate analysis
+before you load it.
 
-For one load, compliance divided by the force is the sag under that load. Both
-values come from the 4 mm grid. They say nothing about strength. Check the
-final file in a separate analysis before you load it.
+For a CAD program save `bracket-light.step` as well. The bolt holes and the pin
+hole are still cylinders there. The new surface consists of small flat faces. An
+existing file is never overwritten, so save the next version under a new name.
 
 ## Start from an STL file
 
@@ -146,9 +145,8 @@ problem.fix(part.faces("ymin", where=screws))
 ```
 
 STL has no units, so check the size first. If `load_stl` stops with
-`STL crosses cell centres`, change the pitch a little, say from 2.5 to 2.4.
-To cut the result as above, use `trimesh.load("mount.stl")` in place of
-`as_mesh(original)`, and leave out the line that reads the STEP file.
+`STL crosses cell centres`, use the pitch that the message names.
+Save the result in the same way. It is cut with the STL file.
 
 ## Stiffer with the same material
 
@@ -166,14 +164,15 @@ def arm_problem(height, fraction):
 flat, tall = arm_problem(12, 1.0), arm_problem(40, 12 / 40)
 stiffer = topo.optimize(tall, settings)
 now = topo.evaluate(flat, np.ones(flat.domain.shape))["physical"]["compliance"]
-print("sag", now / 5.9, stiffer.info["compliance"] / 5.9)  # mm
+print("deflection", now / 5.9, stiffer.info["compliance"] / 5.9)  # mm
 ```
 
-The sag drops from 2.3 mm to 0.14 mm with the same amount of plastic. Most of
+The deflection drops from 2.3 mm to 0.14 mm with the same amount of plastic. Most of
 the gain comes from the extra height.
 
 ## What this does not tell you
 
-PyTopo3D finds a stiff shape for one set of loads. It does not check
-strength, fatigue or buckling, and a part that meets several loads in turn
-needs a run for each. Read the [limits](limitations.md).
+This part is made for one load. If it meets several in turn, give each its own
+case, see [loads and limits](loads-and-limits.md). [Strength](strength.md) shows how
+to estimate the stress. Nothing here covers fatigue or buckling. Read the
+[limits](limitations.md).

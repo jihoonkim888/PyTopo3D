@@ -1,8 +1,9 @@
 """Physical examples for the release checks. MBB uses component-level constraints."""
 
+import warnings
+
 import numpy as np
 import pytest
-import warnings
 import trimesh
 
 from pytopo3d.core.optimizer import top3d
@@ -94,18 +95,29 @@ def test_perforated_cantilever(tmp_path):
     assert surface.is_watertight and surface.volume > 0
 
 
-def test_transition_notice_once_across_solve_and_export(monkeypatch):
+def test_the_new_cpu_default_gives_one_notice(monkeypatch):
+    """Only for callers who leave the choice of the solver open."""
+    from pytopo3d.cli.parser import parse_args
     from pytopo3d.utils import release_notice
 
-    monkeypatch.setattr(release_notice, "_warned", set())
-    with warnings.catch_warnings():
-        warnings.filterwarnings("error", message=r"PyTopo3D 0\.6\.0")
-        old = top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1, convergence_steps=1)
-        voxel_to_stl(old, smooth_mesh=False)
-    with pytest.warns(UserWarning, match=r"PyTopo3D 0\.6\.0") as notices:
-        warnings.simplefilter("always")
-        for _ in range(2):
-            rho = top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1)
-            voxel_to_stl(rho)
-    assert sum("convergence_steps=1" in str(n.message) for n in notices) == 1
-    assert sum("smooth_mesh=True" in str(n.message) for n in notices) == 1
+    def notices(call):
+        monkeypatch.setattr(release_notice, "_warned", set())
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            call()
+            call()
+        return [str(w.message) for w in seen if "PyTopo3D 0.7.0" in str(w.message)]
+
+    def solve(**choice):
+        return top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1, **choice)
+
+    for call in (solve, lambda: parse_args([])):
+        (note,) = notices(call)
+        assert "matrix_free=False or --assembled" in note
+    for call in (
+        lambda: solve(matrix_free=False),
+        lambda: solve(matrix_free=True),
+        lambda: parse_args(["--assembled"]),
+        lambda: parse_args(["--matrix-free"]),
+    ):
+        assert not notices(call)

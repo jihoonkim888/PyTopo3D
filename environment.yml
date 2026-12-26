@@ -13,7 +13,6 @@ dependencies:
   - jupyterlab
   - networkx
   - pillow
-  - plotly
   - tqdm
   - pip
   - pip:

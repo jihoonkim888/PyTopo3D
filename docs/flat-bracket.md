@@ -48,11 +48,14 @@ The box holds one slice of the bracket, so it gets one slice of the 98 N.
 ## Find the outline
 
 ```python
-settings = topo.OptimizationSettings(rmin=3, projection=True, continuation_interval=20)
+settings = topo.OptimizationSettings(
+    rmin=3, projection=True, continuation_interval=20, gain_tolerance=0.001
+)
 result = topo.optimize(problem, settings)
 print(result.info["stop_reason"], topo.evaluate(problem, result)["flags"])
 ```
 
+It prints `settled []` once more updates hardly help, as set by `gain_tolerance`.
 `rmin` is in cells. Raise it for fewer and thicker members.
 
 ## Give it a width

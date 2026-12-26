@@ -41,7 +41,7 @@ def make_case(nx, ny, nz, nu, **material):
 def test_displacement_and_oblique_load(nu):
     nx, ny, nz = 7, 5, 3
     ev, args = make_case(nx, ny, nz, nu)
-    cpu, _ = _evaluator(*args, False, poisson_ratio=nu)
+    cpu, _ = _evaluator(*args, False, matrix_free=False, poisson_ratio=nu)
     rho = np.linspace(0.4, 0.8, nx * ny * nz).reshape(ev.shape)
     reference = cpu.evaluate(rho, 2.5)
     c, *_ = ev.evaluate(cp.asarray(rho), 2.5)

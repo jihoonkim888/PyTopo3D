@@ -4,9 +4,9 @@ A stiff shape often has arms that start in mid-air. A printer has to build
 supports under them, and somebody has to break those off. Tell the solver which
 way is up, and it finds a shape that carries itself while it grows.
 
-This guide designs a wall bracket for 50 N on its outer end. It needs a version
-newer than 0.6.1. We counted the supports on the grid. No design made with these
-rules has been printed or loaded in a machine yet.
+This guide designs a wall bracket for 50 N on its outer end. It needs 0.7.0 or
+later. We counted the supports on the grid. No design made with these rules has
+been printed or loaded in a machine yet.
 
 ## Describe the bracket
 
@@ -95,7 +95,7 @@ for design in (first, third):
     print(report["thin_share"], report["thin_reserved_share"])
 ```
 
-`rmin` alone does not set a thickness. Of the first bracket 45% is thinner than
+`rmin` alone does not set a thickness. Of the first bracket 46% is thinner than
 7.5 mm and of the third 15%. All but 0.6% of that are reserved cells, the plate at
 the wall and the loaded pad, each one cell thick. The solver does not change
 them. Make them thicker yourself with `preserve(face, depth=7.5)`.

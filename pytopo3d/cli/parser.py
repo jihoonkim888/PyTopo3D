@@ -8,6 +8,8 @@ import math
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from pytopo3d.utils.release_notice import warn_once
+
 
 def add_gpu_options(parser):
     parser.add_argument(
@@ -29,6 +31,8 @@ def add_gpu_options(parser):
 def resolve_gpu_backend(parser, args):
     """Record the default explicitly."""
     if args.matrix_free is None:
+        if not args.gpu:
+            warn_once("cpu_solver")
         args.matrix_free = True
 
 
@@ -149,7 +153,7 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     output_group.add_argument(
         "--smooth-stl",
         action=argparse.BooleanOptionalAction,
-        default=None,
+        default=False,
         help="Apply smoothing to the exported STL (default: off, may alter interfaces)",
     )
     output_group.add_argument(
@@ -266,11 +270,6 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
             parser.error("--preserve-boundaries requires --export-stl and --projection")
         if parsed.stl_level != 0.5 or parsed.smooth_stl:
             parser.error("--preserve-boundaries requires --stl-level 0.5 and no smoothing")
-    if parsed.smooth_stl is None:
-        if parsed.export_stl and not parsed.preserve_boundaries:
-            from pytopo3d.utils.release_notice import warn_once
-            warn_once("export")
-        parsed.smooth_stl = False
     return parsed
 
 

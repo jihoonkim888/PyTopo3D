@@ -1,8 +1,7 @@
 # Draw a problem and its design as PNG, HTML or GIF
 
 `topo.draw` shows what you asked for and what the optimizer found in one
-picture. Lines are given. Shade is found. It is newer than the 0.6.1
-package, so install it from this checkout.
+picture. Lines are given. Shade is found.
 
 ## Check the problem before you solve it
 

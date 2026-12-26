@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-26
 
 ### Breaking changes
 
@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Problem(volume_fraction=...)` is now optional.
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
+- `plotly` is no longer a dependency.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib
   load when a function needs them.
 - The package now carries `THIRD_PARTY_NOTICES.txt` with the licence of
@@ -107,6 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pytopo3d.visualization` warns on import and will be removed in the
   release after 0.7.0. Use `topo.draw`.
 
+### Removed
+
+- The notices of 0.6.0 about the stopping rule and STL smoothing. Both
+  defaults stay.
+
 ### Fixed
 
 - Show every line of a solve once in Google Colab, and in other notebooks
@@ -115,6 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write triangles with two corners in one place there, and these counted as
   gaps in the surface.
 - Read STL files whose bodies overlap with `load_stl`. They count as one.
+- Name a pitch that works when `load_stl` stops because the surface passes
+  through cell centres.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
 - Keep three layers of 1.4 mm with `preserve(face, depth=4.2)`. Rounding could

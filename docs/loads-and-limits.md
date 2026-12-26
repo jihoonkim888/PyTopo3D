@@ -5,8 +5,8 @@ sideways. The two never act together. Give each its own case, and the design is
 made for the one that bends it more.
 
 This guide designs that arm twice, first as stiff as 30% of the space allows
-and then as light as two limits on the displacement allow. It needs a version newer
-than 0.6.1.
+and then as light as two limits on the displacement allow. It needs 0.7.0 or
+later.
 
 ## Name the loads
 

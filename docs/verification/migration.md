@@ -1,6 +1,6 @@
 # Migration notes
 
-## From 0.6.1 to the next release
+## From 0.6.1 to 0.7.0
 
 - The CPU no longer uses a direct solver by default. `matrix_free=None` now
   selects a [matrix-free solver](../matrix-free.md#on-the-cpu). In the
@@ -43,6 +43,9 @@
 - A saved problem with load cases, limits, own weight, rules for the shape, a
   density or a strength has the schema `pytopo3d.problem/2`. Earlier versions
   cannot read it. Other problems keep schema 1 and their fingerprint.
+- The first CPU solve that does not name a solver gives a notice. So do the first STL
+  design space and the first load on such a CAD face. The two notices of 0.6.0, on
+  the stopping rule and on STL smoothing, have retired. Both defaults stay.
 
 ## From 0.5.0 to 0.6.0
 

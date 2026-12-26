@@ -1,8 +1,8 @@
 # Check stress and the safety factor
 
 A stiff design can still break. This page shows how to read the largest stress
-of a finished design, how far to trust it, and what it leaves out. It needs a
-version newer than 0.6.1.
+of a finished design, how far to trust it, and what it leaves out. It needs
+0.7.0 or later.
 
 ## Read the stress of a design
 

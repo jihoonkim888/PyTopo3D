@@ -184,10 +184,26 @@ def load_stl(path, *, pitch, unit="mm"):
     rounding = np.spacing(np.abs(mesh.bounds).astype(np.float32)).astype(float).sum(axis=0) / 2
     if not np.isfinite(rounding).all() or (rounding >= pitch).any():
         raise ValueError("Grid pitch is too small for the STL coordinates")
-    nx, ny, nz = np.maximum(1, np.ceil((mesh.extents - rounding) / pitch)).astype(int)
-    inside, stats = sample_stl(path, (ny, nx, nz), stl_origin=origin, pitch=pitch, overlap=True)
+
+    def sample(pitch):
+        nx, ny, nz = np.maximum(1, np.ceil((mesh.extents - rounding) / pitch)).astype(int)
+        return sample_stl(path, (ny, nx, nz), stl_origin=origin, pitch=pitch, overlap=True)
+
+    inside, stats = sample(pitch)
     if stats["ambiguous_centres"]:
-        raise ValueError("STL crosses cell centres. Choose a different pitch")
+        # Faces at round numbers pass through the centres of round cells. The first pitch
+        # that is a little smaller nearly always misses them.
+        advice = "Choose a different pitch"
+        for percent in range(1, 6):
+            other = float(f"{pitch * (1 - percent / 100):.3g}")
+            try:
+                crossed = sample(other)[1]["ambiguous_centres"]
+            except ValueError:
+                continue
+            if not crossed:
+                advice = f"Use pitch={other:g} instead"
+                break
+        raise ValueError(f"STL crosses cell centres at pitch={pitch:g}. {advice}")
     grid = Grid(inside, origin, pitch, unit)
     grid.part = drop_collapsed(trimesh.Trimesh(mesh.vertices, mesh.faces))
     return grid
