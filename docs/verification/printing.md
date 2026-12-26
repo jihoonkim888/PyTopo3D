@@ -37,9 +37,14 @@ optimizes. We bent the saved bridge without this rule on a grid twice as fine.
 There the copy cost 7%, not 22% as on its own grid.
 
 Reserved cells take part. One with less than a density of 0.6 below it gives way
-under its load, so the design grows up to it. A reserved cell without a load
-gives the design no reason to do so and can hang. Where even the full part has
-nothing below a reserved cell, that cell stays as it is.
+under its load, so the design grows up to it. A column of reserved cells stands on
+its lowest one alone. If its upper cells could also rest on their neighbors, the
+lower edge of a thick pad would stay in mid-air. On a 1 mm grid 64 cells along the
+edges of a pad three layers thick hung like that. With this rule a loaded pad had
+none. A reserved cell without a load gives the design no reason to carry it and
+can hang. Under the upper screw pad of a speaker bracket that left 3.6 cm³ of
+supports, where the older rule had left 19 cm³.
+Where even the full part has nothing below a reserved cell, that cell stays as it is.
 
 ## Thickness
 

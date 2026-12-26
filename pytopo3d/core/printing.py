@@ -25,9 +25,11 @@ def _carriers(layer):
     return five
 
 
-def _largest(layer):
-    """Smooth maximum of the carriers of every cell and its derivatives in them."""
+def _largest(layer, stacked):
+    """Smooth maximum of the carriers of every cell and its derivatives in them. A stacked cell
+    has only the one straight below."""
     five = _carriers(layer)
+    five[1:, stacked] = 0.0
     top = np.maximum(five.max(axis=0), 1e-30)
     u = (five / top) ** (SHARP - 1)
     total = (u * five / top).sum(axis=0)
@@ -48,12 +50,16 @@ def smaller(a, b):
 class PrintFilter:
     """Turn densities into what a printer can build along a direction such as "+z".
 
-    void and solid mark cells that keep a density of 0 and 1, whatever lies below them.
+    void and solid mark cells that keep a density of 0 and 1, whatever lies below them. A
+    column of kept cells stands on its lowest one alone. Otherwise the upper ones could rest on
+    their neighbours, and the lower edge of a thick pad would be left in mid-air.
     """
 
-    def __init__(self, up, void, solid):
+    def __init__(self, up, void, solid, kept=None):
         self.axis, self.down = AXES[up[1]], up[0] == "-"
         self.void, self.solid = self._turn(void), self._turn(solid)
+        kept = np.zeros_like(self.void) if kept is None else self._turn(kept)
+        self.stacked = kept & np.pad(kept, ((0, 0), (0, 0), (1, 0)))[:, :, :-1]
 
     def _turn(self, a):
         """View with the layers last, from the plate upwards."""
@@ -68,7 +74,7 @@ class PrintFilter:
         given = self._turn(density)
         printed, tape = given.copy(), []
         for k in range(1, given.shape[2]):
-            carried, slopes = _largest(printed[:, :, k - 1])
+            carried, slopes = _largest(printed[:, :, k - 1], self.stacked[:, :, k])
             layer, own, below = smaller(given[:, :, k], carried)
             fixed = self.void[:, :, k] | self.solid[:, :, k]
             layer = np.where(fixed, self.solid[:, :, k], layer)

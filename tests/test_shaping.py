@@ -98,6 +98,33 @@ def test_reserved_material_stays_and_carries():
     assert printed[..., :3].max() == 0
 
 
+def test_a_column_of_kept_cells_stands_on_its_lowest_one():
+    """Or the lower edge of a thick pad would be left in mid-air, with the upper cells on their neighbours."""
+    kept = np.zeros((5, 9, 7), bool)
+    kept[:, 2:, 4:] = True  # a pad three layers thick
+    cells = kept.astype(float)
+    cells[:, 4:, :4] = 1  # carried but for its first two columns, of which one can lean on the next
+    empty = np.zeros_like(kept)
+    leaning = PrintFilter("+z", empty, empty)(cells)[0]
+    standing = PrintFilter("+z", empty, empty, kept)(cells)[0]
+    assert (leaning[:, 2, 4:] > 0.9).tolist() == [[False, True, True]] * 5
+    assert standing[:, 2, 4:].max() < 0.1 and standing[:, 3:, 4:].min() > 0.9
+
+
+def test_gradient_with_kept_columns():
+    rng = np.random.default_rng(3)
+    cells, weight = rng.uniform(0.2, 0.9, (4, 5, 6)), rng.normal(size=(4, 5, 6))
+    kept = np.zeros(cells.shape, bool)
+    kept[1:3, 1:4, 2:5] = True
+    layers = PrintFilter("+z", np.zeros_like(kept), np.zeros_like(kept), kept)
+    slope = layers.pull_back(weight, layers(cells)[1])
+    for at in zip(*(rng.integers(0, n, 12) for n in cells.shape)):
+        step = np.zeros(cells.shape)
+        step[at] = 1e-6
+        rise = ((layers(cells + step)[0] - layers(cells - step)[0]) * weight).sum() / 2e-6
+        assert slope[at] == pytest.approx(rise, rel=1e-5, abs=1e-8)
+
+
 def test_counting_what_needs_support():
     bridge = np.zeros((3, 9, 6), bool)
     bridge[:, :2] = bridge[:, -2:] = True

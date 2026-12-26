@@ -548,6 +548,19 @@ def test_reserved_cells_come_to_rest_on_the_design():
     assert not unsupported(result.density >= 0.5).any()
 
 
+def test_a_thick_pad_is_carried_up_to_its_edges():
+    from pytopo3d.core.printing import unsupported
+
+    p = arm(0.3, size=(20, 6, 12))
+    pad = np.zeros(p.domain.shape, bool)
+    pad[:, -6:, -3:] = True
+    p.preserve(pad)
+    p.force(p.domain.faces("zmax", where=pad), total=(0, 0, -10))
+    p.self_supporting("+z")
+    result = topo.optimize(p, quick(projection=True, continuation_interval=15))
+    assert not unsupported(result.density >= 0.5).any()
+
+
 def test_reserved_cells_that_nothing_carries_are_named():
     """A deck that takes nearly all of the material cannot rest on the design as well."""
     p = topo.Problem(topo.Box(16, 6, 8), volume_fraction=0.16)

@@ -60,7 +60,7 @@ class Shaping:
             # carry them. Only those that even the full part cannot carry are left alone.
             nothing = np.zeros_like(solid)
             full, _ = PrintFilter(upward, void, nothing)((~void).astype(float))
-            self.layers = PrintFilter(upward, void, solid & (full < 0.5))
+            self.layers = PrintFilter(upward, void, solid & (full < 0.5), kept=solid)
 
     def finish(self, rho):
         """Prescribed cells at exactly 0 and 1. The layers can leave a carried cell just below 1."""

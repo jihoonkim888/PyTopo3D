@@ -70,7 +70,9 @@ print(topo.print_report(upright, second))
 `self_supporting` lets a cell stay only if the cell below it or one of that
 cell's four neighbors is solid. That is a slope of 45 degrees. The first layer
 rests on the plate. Other angles are not supported. Reserved cells that carry a
-load, such as the pad here, count as well, so the design grows up to them.
+load, such as the pad here, count as well, so the design grows up to them, and to
+the edges of a thick pad. `preserve(face, depth=...)` also keeps cells beside the
+face, which carry nothing. Mark the pad itself with a mask if it has to be exact.
 Reserved cells without a load can hang, and `optimize` then says how many. Cells
 that even the full part could not carry stay as they are.
 
