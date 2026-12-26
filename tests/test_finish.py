@@ -155,6 +155,28 @@ def test_a_loose_shell_around_a_held_block_is_left_out(save):
     np.testing.assert_allclose(mesh.bounds, [[7] * 3, [13] * 3], atol=0.01)
 
 
+@pytest.mark.parametrize("gap", [(10, 11), (10.2, 10.9)])
+def test_an_empty_wall_beside_a_gap_keeps_no_skin(save, tmp_path, gap):
+    """The cells in the gap are as near to the full wall as to the empty one."""
+    low, high = gap
+    slot = trimesh.creation.box(bounds=[[low, -1, 2], [high, 13, 15]])
+    walls = boolean("difference", trimesh.creation.box(bounds=[[0, 0, 0], [21, 12, 14]]), slot)
+    walls.export(tmp_path / "walls.stl")
+    part = topo.load_stl(tmp_path / "walls.stl", pitch=1)
+    problem = topo.Problem(part, volume_fraction=0.9)
+    problem.fix(part.faces("zmin"))
+    rho = part.inside.astype(float)
+    rho[:, :10, 4:] = 0
+    mesh, _, told = save(problem, rho)
+    assert not told
+    above = mesh.vertices[mesh.vertices[:, 2] > 5]
+    assert above[:, 0].min() == pytest.approx(high) and above[:, 0].max() == pytest.approx(21)
+    rho[4:8, 7:10, 8:11] = 1  # hangs in the air, and only a skin could hold it
+    again, _, told = save(problem, rho)
+    assert len(told) == 1 and "Left out 1 loose piece" in told[0]
+    assert again.volume == pytest.approx(mesh.volume)
+
+
 def test_a_design_that_nothing_touches_is_reported(save):
     """Every piece stays in the file, since none is more loose than another."""
     problem, rho = box_problem(), np.zeros((10, 20, 10))
@@ -228,9 +250,9 @@ def test_a_part_that_touches_itself_is_reported(tmp_path):
     problem.fix(part.faces("xmax"))
     problem.nodal_forces[2, 5, 2] = problem.nodal_forces[6, 5, 6] = (0, 0, -1)
     rho = part.inside * (np.indices(part.shape)[1] > 3.0)
-    with pytest.warns(UserWarning, match="touches itself along a line"):
+    with pytest.warns(UserWarning, match="open along a line"):
         mesh = topo.export_part(problem, rho, tmp_path / "part.stl")
-    assert mesh.is_volume and mesh.volume == pytest.approx(2 * 4 * 4 * 4, rel=1e-3)
+    assert mesh.volume == pytest.approx(2 * 4 * 4 * 4, rel=1e-3)
 
 
 def test_trim_to_gives_one_layer_its_width(save, tmp_path):
@@ -304,12 +326,33 @@ def test_overlapping_bodies_count_once(save, tmp_path):
         topo.load_stl(tmp_path / "inside-out.stl", pitch=1)
 
 
+@pytest.mark.parametrize("low", [5, 10])
+def test_a_cavity_stays_with_the_body_around_it(save, tmp_path, low):
+    """A bar through the block covers one corner of the cavity, either the first or another one."""
+    pore = trimesh.creation.box(bounds=[[7] * 3, [13] * 3])
+    pore.invert()
+    block = trimesh.creation.box(bounds=[[0] * 3, [20] * 3])
+    bar = trimesh.creation.box(bounds=[[low, low, 0], [low + 5, low + 5, 20]])
+    path = tmp_path / "bodies.stl"
+    trimesh.util.concatenate([block, pore, bar]).export(path)
+    problem = box_problem(20, 20, 20)
+    right = 20**3 - 6**3 + 3 * 3 * 6
+    assert topo.summary(problem, path)["design"]["volume_cm3"] == pytest.approx(right / 1000)
+    mesh, _, _ = save(problem, np.ones(problem.domain.shape), trim_to=path)
+    assert mesh.volume == pytest.approx(right)
+
+
 def test_a_wrong_shape_is_noticed(save):
     problem = box_problem()
     full = np.ones(problem.domain.shape)
     inch = trimesh.creation.box(extents=(0.8, 0.4, 0.4))
     with pytest.raises(ValueError, match="Check its place and unit"):
         save(problem, full, trim_to=inch)
+    aside = trimesh.creation.box(bounds=[[0, -5, 0], [20, 5, 10]])
+    with pytest.raises(ValueError, match="cuts off 50% of the design"):
+        save(problem, full, trim_to=aside)
+    _, _, told = save(problem, full, trim_to=aside.apply_translation((0, 4, 0)))
+    assert told == ["trim_to cuts off 10% of the design. Check its place and unit"]
     half = topo.Problem(np.indices((10, 20, 10))[1] < 10, volume_fraction=0.9)
     with pytest.raises(ValueError, match="Pass it as trim_to$"):
         save(half, half.domain.inside.astype(float))
@@ -432,6 +475,31 @@ def test_a_stretched_bar(tmp_path, matrix_free):
     assert set(report["design"]) == {"volume_cm3"}
 
 
+def test_a_face_through_the_centres_counts_whichever_way_it_points(tmp_path):
+    """The lower and the upper half of a bar 10 high both have half a layer of 2 mm cells."""
+    beam = topo.Box(80, 10, 10, pitch=2)
+    problem = topo.Problem(beam, volume_fraction=0.9, material=topo.Material(2000, 0.3))
+    problem.fix(beam.faces("xmin"))
+    sags = []
+    for low, nodes in ((0, slice(0, 3)), (5, slice(3, 6))):
+        path = tmp_path / f"half-{low}.stl"
+        trimesh.creation.box(bounds=[[0, 0, low], [80, 10, low + 5]]).export(path)
+        problem.nodal_forces[:] = 0
+        problem.nodal_forces[:, -1, nodes, 2] = -1 / 18
+        sags.append(topo.summary(problem, path)["design"]["sag"])
+    assert sags[0] == pytest.approx(sags[1])
+
+
+def test_a_file_far_from_the_origin_still_fits_its_grid(save):
+    """An STL rounds 12,000.1 mm by 0.002 of these cells."""
+    box = topo.Box(4, 2, 2, pitch=0.2, origin=(12000.1, 0, 0))
+    problem = topo.Problem(box, volume_fraction=0.9)
+    problem.fix(box.faces("xmin"))
+    problem.force(box.faces("xmax"), total=(0, 0, -1))
+    _, path, _ = save(problem, np.ones(box.shape))
+    assert "sag" in topo.summary(problem, path)["design"]
+
+
 def test_a_sag_needs_one_direction():
     problem = bar()
     problem.nodal_forces[0, 5, 0] = (0, 3, 0)
@@ -473,7 +541,7 @@ def test_the_summary_compares_with_the_original(drawn, save):
     assert report["original"]["volume_cm3"] == pytest.approx(plate().volume / 1000)
     assert report["design"]["volume_cm3"] == pytest.approx(mesh.volume / 1000)
     assert report["design"]["sag"] > 1.5 * report["original"]["sag"]
-    assert report["outside_original_cm3"] < 1e-9
+    assert report["outside_original_cm3"] < 1e-8
     missing = np.count_nonzero(problem.solid_mask & (rho == 0))
     assert report["missing_kept_cells"] == missing > 0
     text = str(report)

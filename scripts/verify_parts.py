@@ -124,13 +124,13 @@ def tetrahedra(meshes, size):
 
 
 def study(pitch, out, finer, tets):
+    out.mkdir(parents=True)  # before the solve, so that an old folder does not cost a result
     p = problem(pitch)
     # The same filter radius of 6 mm on every grid.
     settings = topo.OptimizationSettings(
         rmin=max(6 / pitch, 1.5), projection=True, continuation_interval=20
     )
     result = topo.optimize(p, settings)
-    out.mkdir(parents=True)
     raw = result.export_stl(out / "raw.stl")
     part = result.export_part(out / "part.stl")
     np.save(out / "density.npy", result.density)

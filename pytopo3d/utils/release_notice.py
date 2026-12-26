@@ -27,6 +27,6 @@ _warned = set()
 def warn_once(feature):
     if feature in _warned:
         return
+    _warned.add(feature)  # first, so that a program that turns warnings into errors can go on
     version, change = _CHANGES[feature]
     warnings.warn(f"PyTopo3D {version} {change}", UserWarning, stacklevel=3)
-    _warned.add(feature)

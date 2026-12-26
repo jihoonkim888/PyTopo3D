@@ -2,13 +2,14 @@
 
 from pathlib import Path
 import runpy
+import warnings
 
 import numpy as np
 import pytest
 import trimesh
 
 import pytopo3d as topo
-from pytopo3d.utils import stl_sampling
+from pytopo3d.utils import release_notice, stl_sampling
 from pytopo3d.utils.import_design_space import stl_to_design_space
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -145,6 +146,15 @@ def test_a_needle_between_the_lines_is_refused(cells):
     with pytest.raises(ValueError, match="smaller pitch"):
         cells(needle)
     assert cells(needle, pitch=0.2).any()
+
+
+def test_the_notice_stops_a_strict_program_once(cells, monkeypatch):
+    monkeypatch.setattr(release_notice, "_warned", set())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="0.7.0"):
+            cells(box(5))
+        assert cells(box(5)).all()
 
 
 def test_long_triangles_are_read_in_pieces(cells, monkeypatch):

@@ -62,7 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `manifold3d` is a new required package of about 1 MB. It trims parts and has
-  builds for x86-64 and ARM on Linux, macOS and Windows.
+  builds for x86-64 and ARM on Linux, macOS and Windows. trimesh must be 4.5 or
+  later.
 - Take every conda package from conda-forge in `environment.yml`.
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.

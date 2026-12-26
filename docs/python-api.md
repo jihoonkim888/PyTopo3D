@@ -190,8 +190,10 @@ Keep at least two cells around a hole. The outer border of a kept region
 follows the grid, so a ring of one cell can come out thinner than drawn.
 Excluded passages follow the grid too. To cut them exactly, pass the part
 without these passages as `trim_to`. Loose pieces that no load or support
-touches are left out with a warning. Another warning appears if the drawn part
-touches itself along a line, since an STL file cannot be closed there.
+touches are left out with a warning. Another warning appears if the file is open
+along a line, because the drawn part touches itself there or lies so far from
+the origin that an STL rounds its points together. `summary` refuses such a file.
+Pass it the result instead.
 
 `summary` returns a dict that prints as a table.
 

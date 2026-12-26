@@ -27,26 +27,33 @@ NEAR = 0.01  # cells. Rounding and the facets of round faces reach this far from
 # The part -----------------------------------------------------------------------------
 
 
-def _bodies(mesh):
-    """The separate bodies of a closed mesh, smallest first, each with its own cavities."""
+def _bodies(mesh, made=False):
+    """The separate bodies of a closed mesh, smallest first, each with its own cavities.
+
+    made says that a Boolean of this module made the mesh. Its inner shells are cavities, while
+    those of a file can also be bodies that are inside out.
+    """
     shells = sorted(mesh.split(only_watertight=False, repair=False), key=lambda m: abs(m.volume))
     bodies = [[m] for m in shells if m.volume > 0]
-    for hole in (m for m in shells if m.volume < 0):
-        around = [b for b in bodies if b[0].volume > -hole.volume and _surrounds(b[0], hole.vertices[0])]
-        if around:
-            around[0].append(hole)
-        elif -hole.volume > 1e-9 * mesh.volume:
-            raise ValueError("A body of the surface is inside out. Repair it in a CAD or mesh program")
+    holes = [m for m in shells if m.volume < 0]
+    if holes and not made and _beyond(holes, [b[0] for b in bodies]) > 1e-6 * mesh.volume:
+        raise ValueError("A body of the surface is inside out. Repair it in a CAD or mesh program")
+    for hole in holes:
+        low, high = hole.bounds
+        around = [b for b in bodies if (b[0].bounds[0] <= low).all() and (high <= b[0].bounds[1]).all()]
+        # Bodies can overlap a cavity of another one. It belongs to the smallest that holds all of it.
+        while len(around) > 1 and _beyond([hole], [around[0][0]]) > -1e-6 * hole.volume:
+            del around[0]
+        (around or bodies[-1:])[0].append(hole)
     return [trimesh.util.concatenate(b) if len(b) > 1 else b[0] for b in bodies]
 
 
-def _surrounds(mesh, point):
-    """Whether a point lies in a closed surface, by the solid angles of its triangles."""
-    a, b, c = np.moveaxis(mesh.triangles - point, 1, 0)
-    la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
-    ab, bc, ca = ((v * w).sum(1) for v, w in ((a, b), (b, c), (c, a)))
-    turns = np.arctan2((a * np.cross(b, c)).sum(1), la * lb * lc + ab * lc + bc * la + ca * lb)
-    return abs(turns.sum()) > np.pi  # 2 pi inside and 0 outside
+def _beyond(holes, bodies):
+    """The volume of cavities that lies outside all of some bodies."""
+    solid = trimesh.util.concatenate(holes)
+    solid.invert()
+    rest = trimesh.boolean.difference([solid, *bodies], engine="manifold", check_volume=False)
+    return 0.0 if rest.is_empty else rest.volume
 
 
 def _joined(mesh):
@@ -79,9 +86,8 @@ def _closed(shape, domain):
     return _joined(shape)[0]
 
 
-def _shape(problem, trim_to):
-    """What the design is trimmed with."""
-    domain = problem.domain
+def _shape(domain, full, trim_to):
+    """What the design is trimmed with. full are the cells with material."""
     if trim_to is None:
         if domain.part is not None:
             if not domain.part.is_volume:
@@ -102,15 +108,13 @@ def _shape(problem, trim_to):
     # reach beyond it, but between the two it must not hold cells that the grid leaves out.
     if (shape.extents / domain.pitch > np.array(domain.dimensions) + 2).all():
         raise ValueError("trim_to is larger than the grid along x, y and z. Check its unit")
-    _, most = _least_and_most(shape, domain)
-    usable = domain.inside & ~problem.excluded
-    share = np.count_nonzero(most & usable) / max(np.count_nonzero(usable), 1)
-    if share < 0.5:
-        raise ValueError(
-            f"trim_to covers {100 * share:.0f}% of the cells of the grid. Check its place and unit"
-        )
     # The facets of another file of the same part can lie some way beside its round faces.
-    least, _ = _least_and_most(shape, domain, 0.2)
+    least, most = _least_and_most(shape, domain, 0.2)
+    lost = 1 - np.count_nonzero(most & full) / np.count_nonzero(full)
+    if lost >= 0.5:
+        raise ValueError(f"trim_to cuts off {100 * lost:.0f}% of the design. Check its place and unit")
+    if lost > 0.02:
+        _warn(f"trim_to cuts off {100 * lost:.0f}% of the design. Check its place and unit")
     extra = np.count_nonzero(least & ~domain.inside)
     if extra:
         raise ValueError(
@@ -140,11 +144,14 @@ def _least_and_most(mesh, domain, reach=NEAR):
     return least, most
 
 
-def _carry(domain, density, level, shape):
+def _carry(domain, density, level, empty, shape):
     """The density on a larger grid, and the number of cells added in front.
 
-    A cell outside the part takes the density of the nearest cell of the part. Of several at
-    the same distance one with material comes first, so that full faces stay full.
+    A cell outside the part takes the density of the nearest cell of the part, so that the
+    surface of the design runs straight on past the drawn faces. In a narrow gap or a corner
+    a cell can be as near to material as to an empty cell of the part. It gets the value
+    empty, just under the level. The surface then passes its centre, which is beyond the
+    drawn face on the one side and leaves no skin on the other.
     """
     low, high = (shape.bounds - domain.origin) / domain.pitch
     before = np.maximum(MARGIN - np.floor(low + 1e-6), MARGIN).astype(int)
@@ -154,11 +161,14 @@ def _carry(domain, density, level, shape):
     pads = [(before[i], after[i]) for i in (1, 0, 2)]
     rho, inside = np.pad(density, pads), np.pad(domain.inside, pads)
     full = inside & (rho > level)
-    if not full.any():
-        raise ValueError("The design has no material at this threshold")
-    far, near = distance_transform_edt(~inside, return_indices=True)
-    farther, there = distance_transform_edt(~full, return_indices=True)
-    return rho[tuple(np.where(farther <= far + 1e-9, there, near))], before
+    far, there = distance_transform_edt(~full, return_indices=True)
+    out = rho[tuple(there)]
+    bare = inside & ~full
+    if bare.any():
+        near, here = distance_transform_edt(~bare, return_indices=True)
+        out = np.where(near < far - 1e-9, rho[tuple(here)], out)
+        out[abs(near - far) <= 1e-9] = empty
+    return out, before
 
 
 def _contour(domain, density, threshold, shape):
@@ -170,7 +180,7 @@ def _contour(domain, density, threshold, shape):
     gap = min(1e-3, threshold / 4)
     level, empty = threshold - gap, threshold - 2 * gap
     density = np.where((density > empty) & (density < threshold), empty, density)
-    rho, before = _carry(domain, density, level, shape)
+    rho, before = _carry(domain, density, level, empty, shape)
     field = np.pad(rho.swapaxes(0, 1), 1).astype(np.float32)
     vertices, faces, *_ = marching_cubes(field, level, gradient_direction="ascent")
     vertices = (vertices.astype(float) - 0.5 - before) * domain.pitch + domain.origin
@@ -193,7 +203,7 @@ def _held(problem, body):
 
 def _pieces(problem, mesh):
     """Leave out loose pieces that no load or support touches, and report the others."""
-    bodies = _bodies(mesh)[::-1]
+    bodies = _bodies(mesh, made=True)[::-1]
     kept = [m for m in bodies if _held(problem, m)]
     if not kept:
         _warn("No load or support touches the design")
@@ -227,7 +237,10 @@ def export_part(problem, design, path, *, trim_to=None, threshold=0.5):
         raise ValueError("threshold must lie strictly between zero and one")
     if Path(path).suffix.lower() != ".stl":
         raise ValueError("Save a part as .stl")
-    shape = _shape(problem, trim_to)
+    full = problem.domain.inside & (rho >= threshold)
+    if not full.any():
+        raise ValueError("The design has no material at this threshold")
+    shape = _shape(problem.domain, full, trim_to)
     rough = _contour(problem.domain, rho, threshold, shape)
     mesh = trimesh.boolean.intersection([rough, shape], engine="manifold")
     if mesh.is_empty:
@@ -237,7 +250,10 @@ def export_part(problem, design, path, *, trim_to=None, threshold=0.5):
     with Path(path).open("xb") as f:
         f.write(data)
     if not trimesh.load(BytesIO(data), file_type="stl").is_volume:
-        _warn("The part touches itself along a line. Other programs may call the file open there")
+        _warn(
+            "The saved file is open along a line, since the part touches itself there or lies far "
+            "from the origin. summary and some other programs refuse it"
+        )
     return mesh
 
 
@@ -338,26 +354,25 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
     if isinstance(design, (str, Path)):
         mesh = drop_collapsed(trimesh.load_mesh(design))
         if not mesh.is_volume:
-            raise ValueError("Expected a closed STL")
+            raise ValueError("Expected a closed STL. Repair it, or pass the density to weigh its cells")
         mesh, pieces = _joined(mesh)
         volume = mesh.volume
         size = " × ".join(f"{s:.4g}" for s in mesh.extents)
         count = "one closed piece" if pieces == 1 else f"{pieces} separate pieces"
         title = f"{Path(design).name}: {count}, {size} {d.unit}"
         low, high = (mesh.bounds - d.bounds) / d.pitch
+        slack = 1e-3 + np.spacing(np.abs(mesh.bounds).astype(np.float32)).max(0) / d.pitch
         cells = None
-        if (low > -1e-3).all() and (high < 1e-3).all():
-            cells = _cells(mesh, d)
-            if not isinstance(d, Box):
-                # Rounding must not decide about a centre on a drawn face. The grid already has.
-                # Without the part it is not known which faces are drawn, and _contour lets
-                # the others come as near as 0.001 cells to a centre outside.
-                known = part is not None and part.is_volume
-                _, most = _least_and_most(mesh, d, NEAR if known else NEAR / 40)
-                if known:
-                    least, wide = _least_and_most(part, d)
-                    most &= wide & ~least
-                cells |= most & d.inside
+        if (low > -slack).all() and (high < slack).all():
+            # Rounding must not decide about a centre on a face, so the cells of the grid count
+            # there. _contour keeps the other surfaces 0.001 cells away from a centre outside.
+            least, most = _least_and_most(mesh, d, NEAR / 40)
+            cells = least | most & d.inside
+            if part is not None and part.is_volume:
+                # The facets of round drawn faces can lie further from a centre.
+                _, most = _least_and_most(mesh, d)
+                least, wide = _least_and_most(part, d)
+                cells |= most & wide & ~least & d.inside
         else:
             notes.append(
                 "The file reaches beyond the grid. Pass a problem of its size to see the sag."
