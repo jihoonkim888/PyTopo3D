@@ -1,6 +1,6 @@
-# Python API for 0.6.1
+# Python API for 0.7.0
 
-Install with `python -m pip install .` from the repository root. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
+Install with `python -m pip install pytopo3d==0.7.0`. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
 
 Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
 
@@ -28,7 +28,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | nodal_forces, fixed_dofs | Optional arrays of shape (nely+1, nelx+1, nelz+1, 3). Use one representation per condition. Nodal input needs explicit material pads. |
 | pitch, young_modulus, poisson_ratio | Edge length, modulus in force per squared length and Poisson ratio. Defaults 1, 1, 0.3. |
 | callback | Optional function receiving a snapshot including a copy of physical density at each evaluated state. |
-| initial_guess | Density array [y, x, z] in [0, 1] to start near. None starts from an even layout. With projection it is read as the density before the projection. Newer than 0.6.1. See [starting from another design](research.md#start-from-another-design). |
+| initial_guess | Density array [y, x, z] in [0, 1] to start near. None starts from an even layout. With projection it is read as the density before the projection. New in 0.7.0. See [starting from another design](research.md#start-from-another-design). |
 | preserve_loads | None selects True for cell forces and False for explicit nodal forces. Keep all nonzero force cells full, or the available cells along the default line load. |
 | preserve_supports | False by default. True reserves the supplied support cells, or the available layer at x = 0 for the default clamp. |
 | solid_mask | Boolean [y,x,z] cells reserved at density one within the same volume budget. |
@@ -105,7 +105,7 @@ HTML or GIF. For an array result describe the same conditions with
 `topo.Problem.from_cells` and pass `rho` and `info`. A `Result` needs only
 `result.draw()`. Without a design you see the conditions alone. Neither
 input is changed. The option names, the marks and the difference from the
-STL are in [drawing](drawing.md). `topo.draw` is newer than 0.6.1.
+STL are in [drawing](drawing.md). `topo.draw` is new in 0.7.0.
 
 ## Load and support material
 
@@ -159,7 +159,7 @@ example that supplies both arrays. An STL cannot specify supports or loads.
 Every face and hole that the design reaches comes out as drawn. The other
 surfaces show the cells of the grid, and a smaller pitch makes them finer.
 `summary` weighs the file and bends it under the load of the problem. Both are
-newer than the 0.6.1 package.
+new in 0.7.0.
 
 ```python
 import pytopo3d as topo
@@ -176,6 +176,7 @@ result.export_part("bracket-light.stl")
 print(result.summary("bracket-light.stl", g_per_cm3=2.7))
 ```
 
+Reading a STEP file needs `python -m pip install "pytopo3d[cad]==0.7.0"`.
 [The guide](lighten-a-part.md#start-with-the-part) makes `bracket.step`. An
 existing file is kept and raises `FileExistsError`, so use a new name for every
 run. For a density array use `topo.export_part(problem, density, path)` and

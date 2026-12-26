@@ -2,9 +2,9 @@
 
 > Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The research API is available in PyTopo3D 0.6.0 and later.
 
-Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.6.1" for single-solid STEP, CadQuery and build123d geometry. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. The 0.6.1 package solves on the CPU with a direct solver, a repository checkout uses a matrix-free solver for every grid, and matrix_free=False selects a direct one. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
+Install with python -m pip install pytopo3d==0.7.0 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.7.0" to read single-solid STEP files and shapes from CadQuery or build123d. To draw a part in Python, install cadquery too. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. Its matrix-free solver needs only NumPy and SciPy, and matrix_free=False selects a direct one. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy, from "pytopo3d[gpu]==0.7.0", and a visible device. To distribute independent solves, use one process per visible device.
 
-With a repository checkout, optimize and top3d also accept initial_guess, a [y, x, z] density array to start near. The 0.6.1 package does not have it. For a projected result pass result.filtered_density. The start can change the final design. topo.draw needs a checkout too. topo.draw(problem) shows loads, supports and passages before a solve, topo.draw(problem, result) adds the design, and .save writes PNG, HTML or GIF. The drawn surface is not the exported STL.
+New in 0.7.0: result.export_part("part.stl") saves a design trimmed with the STEP or STL part it came from, so the holes and faces that it reaches have their drawn size. result.summary("part.stl", g_per_cm3=2.7) gives volume, weight and sag next to those of the original. topo.draw(problem) shows loads, supports and passages before a solve, topo.draw(problem, result) adds the design, and .save writes PNG, HTML or GIF. The drawn surface is not the exported STL. optimize and top3d accept initial_guess, a [y, x, z] density array to start near. For a projected result pass result.filtered_density. The start can change the final design.
 
 ## Start
 
@@ -20,7 +20,7 @@ With a repository checkout, optimize and top3d also accept initial_guess, a [y, 
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
 - [Make a STEP or STL part lighter or stiffer and keep its mounting holes](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/lighten-a-part.md)
-- [Save a part with exact holes, its weight and its sag, newer than 0.6.1](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
+- [Save a part with exact holes, its weight and its sag](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Design a flat bracket for 3D printing without supports](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/flat-bracket.md)
 - [Create 3D training data for machine learning](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/training-data.md)
 - [Draw a problem and its design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/drawing.md)

@@ -1,6 +1,6 @@
 # Migration notes
 
-## From 0.6.1 to the next release
+## From 0.6.1 to 0.7.0
 
 - The CPU no longer uses a direct solver by default. `matrix_free=None` now
   selects a [matrix-free solver](../matrix-free.md#on-the-cpu). In the
@@ -32,6 +32,9 @@
   same reason, or if only a sharp tip reaches into its last layer. So take the
   counts from the mask. An opening wider than a cell in the top or bottom raises
   an error where only a shell of cells came back before.
+- The first STL design space of a run gives a notice about these cells. The two
+  notices of 0.6.0, on the stopping rule and on STL smoothing, have retired.
+  Both defaults stay.
 
 ## From 0.5.0 to 0.6.0
 

@@ -1,13 +1,20 @@
 # Numerical review and measured results
 
+For what is new in 0.7.0 see the [matrix-free CPU solver](cpu-matrix-free.md),
+[saved parts](parts.md) and [starting from another design](initial-guess.md).
 For 0.6.0 see the [Dome and cantilever timings](gpu-performance.md),
 [GPU solver checks](../matrix-free.md) and [mount and gripper records](../industrial.md#recorded-results).
 See the [current stopping checks](stopping.md) for the paired Top3d
 comparisons, STEP bracket and all twelve packaged benchmarks.
-For the unreleased `initial_guess` option see [starting from another design](initial-guess.md).
-For the unreleased matrix-free CPU solver see [its comparisons](cpu-matrix-free.md).
-For the unreleased `export_part` and `summary` see [saved parts](parts.md).
 See the [development study](research-results.md) for CAD load transfer, independent FEM and the difference between grid checks and closed STL volume.
+
+## 0.7.0 on a GPU
+
+All 57 GPU tests passed on an RTX 4090 with CuPy 14.3.0. Cantilever, MBB,
+Clearance, Pedestal and Rotor stopped after the same number of updates as with
+0.6.1 on the same machine. No density differed by more than 3e-6 and no cell
+changed sides at 0.5. In one run each, the times of the three larger problems
+agreed within 5% and the memory was equal.
 
 ## Local 0.6.0 checks
 

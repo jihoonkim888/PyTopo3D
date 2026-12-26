@@ -12,7 +12,7 @@ This code performs 3D structural topology optimization using the SIMP (Solid Iso
 
 ## Installation
 
-These examples use the 0.6.1 checkout. Start with the [quickstart](quickstart.md).
+These examples use the 0.7.0 checkout. Start with the [quickstart](quickstart.md).
 
 **Install from the repository root**
 
@@ -312,10 +312,10 @@ They use the same marks as [`topo.draw`](drawing.md).
 | `optimization_animation.gif` | The run, with `--create-animation` |
 | `design_space_mask.png` | The space read from `--design-space-stl` |
 
-After 0.6.1 the PNG files and the GIF look different from earlier versions
-and the HTML page is new. File names and options stayed the same. A picture
-that fails is reported in the log and the run goes on. If it is the animation
-you asked for, the results are saved and the exit code is 1.
+Since 0.7.0 the PNG files and the GIF look different and the HTML page is new.
+File names and options stayed the same. A picture that fails is reported in the
+log and the run goes on. If it is the animation you asked for, the results are
+saved and the exit code is 1.
 
 Each frame of the animation shows one saved state as lines. The last frame
 shows the design and stays for at least two seconds.

@@ -20,7 +20,7 @@ The picture comes from a 2 mm grid. The code below uses 4 mm to finish
 sooner, so its arm comes out rougher and its pin seat thicker.
 
 ```sh
-python -m pip install "pytopo3d[cad]" cadquery
+python -m pip install "pytopo3d[cad]>=0.7.0" cadquery
 ```
 
 ## Start with the part
@@ -104,6 +104,8 @@ Movements come from the 4 mm grid. Strength is not checked.
 The other surfaces show the cells of the grid. A finer `pitch` makes these
 smaller. The sag is the movement of the pin under the 50 kg. It says nothing
 about strength. Check the final file in a separate analysis before you load it.
+
+An existing file is never overwritten, so save the next version under a new name.
 
 ## Start from an STL file
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytopo3d"
-version = "0.6.1"
+version = "0.7.0"
 description = "Make 3D parts lighter and stiffer with topology optimization in Python"
 readme = "README.md"
 authors = [

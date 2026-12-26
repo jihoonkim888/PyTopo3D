@@ -31,6 +31,8 @@
 | I want to | Guide |
 | --- | --- |
 | Make a STEP or STL part lighter | [Lighten a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md) |
+| Save the result with bolt holes and faces as drawn | [Save the part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md#save-the-part) |
+| Compare weight and sag with the original part | [Weight and sag](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/python-api.md#save-a-part) |
 | Make a part stiffer without adding material | [Stiffen a part](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/lighten-a-part.md#stiffer-with-the-same-material) |
 | Design a flat bracket that prints without supports | [Flat brackets](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/flat-bracket.md) |
 | Keep room for screws, cables and tools | [Reserve space](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/industrial.md) |
@@ -48,10 +50,10 @@ Clamp the left face of a beam, load the opposite lower edge and use up to 40% of
 Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 
 ```sh
-python -m pip install pytopo3d==0.6.1
+python -m pip install pytopo3d==0.7.0
 ```
 
-In 0.6.1, ARM machines, including Apple silicon Macs, use SciPy instead of PyPardiso on the CPU, which is much slower. Start with a grid of a few thousand cells.
+The CPU solver needs nothing else and runs on Linux, macOS and Windows. On a MacBook Air with an M3 chip, a beam of 10,240 cells [converges in 35 seconds](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/cpu-matrix-free.md#apple-m3).
 
 For the CLI and example scripts, clone the repository and run `python -m pip install .` from its root.
 
@@ -145,9 +147,9 @@ The checks cover the specified probes and contact regions. Manufacturing toleran
 
 Use [`topo.Problem`](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/research.md) to record units, forces, restraints and material properties. Save the problem once and use `topo.evaluate` or `topo.compare` to check designs on the same grid.
 
-- Run `python -m pip install ".[cad]"` from the checkout to select [planar or cylindrical STEP faces](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/cad.md).
+- Run `python -m pip install "pytopo3d[cad]"` to select [planar or cylindrical STEP faces](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/cad.md).
 - [Generate a dataset](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/13_benchmarks.py) with settings, density fields, iteration histories and verification reports.
-- Run `python -m pip install ".[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). Add `matrix_free=False` to use assembled CUDA. Distribute [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py), one GPU per solve.
+- Run `python -m pip install "pytopo3d[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). Add `matrix_free=False` to use assembled CUDA. Distribute [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py), one GPU per solve.
 
 For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim888/PyTopo3D/blob/main/llms.txt) links to supported tasks and runnable examples. Record the solver and stop reason. A `maxloop` stop means the run used its update budget without meeting the convergence rule.
 
@@ -181,7 +183,7 @@ We divided the median assembled time by the median matrix-free time, using one o
 
 [PyTopo3D](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/capabilities.md) supports one static load case, linear elasticity and compliance minimization on a regular hexahedral grid. Multiple independent load cases in one optimization, contact, stress constraints, automatic toolpath planning and editable CAD output are [outside this scope](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/limitations.md).
 
-In the [original 30 × 10 × 2 Top3d comparison](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md), 12% of cells differed in density by more than 0.05, above the 2% limit. The 0.6.0 default requires three consecutive updates within tolerance at the final stage. [Both controls passed the same limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/stopping.md) with this rule. Review the [migration guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/migration.md), [independent finite element checks](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/independent-fem.md) and [mesh comparisons](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/research-results.md) before interpreting a result.
+In the [original 30 × 10 × 2 Top3d comparison](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/top3d.md), 12% of cells differed in density by more than 0.05, above the 2% limit. Since 0.6.0 the default requires three consecutive updates within tolerance at the final stage. [Both controls passed the same limits](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/stopping.md) with this rule. Review the [migration guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/migration.md), [independent finite element checks](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/independent-fem.md) and [mesh comparisons](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/research-results.md) before interpreting a result.
 
 ## Citation
 

@@ -11,8 +11,7 @@ parameters and stopping rule apply to every solver.
 | `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi |
 
 `info["solver"]` names the one that ran. In the CLI, `--assembled` stands for
-`matrix_free=False`. The matrix-free CPU solver is newer than the 0.6.1
-package, which always uses a direct solver on the CPU.
+`matrix_free=False`. Before 0.7.0 the CPU always used a direct solver.
 
 ## On the CPU
 
@@ -57,7 +56,7 @@ large designs on GPUs.
 
 ## On a GPU
 
-A GPU request selects matrix-free CUDA. Install the GPU extra with `python -m pip install ".[gpu]"` on a
+A GPU request selects matrix-free CUDA. Install the GPU extra with `python -m pip install "pytopo3d[gpu]"` on a
 CUDA 12 host. Both GPU paths require CuPy and a visible CUDA device.
 A GPU solve raises an error if either is unavailable. Check the reported solver.
 

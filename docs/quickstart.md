@@ -12,7 +12,7 @@ Use Python 3.10 to 3.12 for the tested CPU path. Install the package from
 PyPI. Confirm the version in your active interpreter.
 
 ```sh
-python -m pip install pytopo3d==0.6.1
+python -m pip install pytopo3d==0.7.0
 python -c "from importlib.metadata import version; print(version('pytopo3d'))"
 ```
 
@@ -56,8 +56,7 @@ topo.draw(beam, rho, info=info).save("design.png")
 ```
 
 Leave out `save` in a notebook and turn the drawing with the pointer.
-See [how to read it](drawing.md). `topo.draw` is newer than the 0.6.1
-package, so install it from a checkout.
+See [how to read it](drawing.md).
 
 ## Inspect the geometry
 
