@@ -324,7 +324,9 @@ def _supports(fixed, solid, empty):
                 around = tuple(slice(max(s.start - 1, 0), s.stop + 1) for s in box)
                 nodes = np.zeros(told[around].shape, bool)
                 nodes[tuple(slice(s.start - a.start, s.stop - a.start) for s, a in zip(box, around))] = part
-                blocks.append(_skin(nodes, _low(around), solid, max(0, round(THIN * longest) - 1), bits))
+                # Thick enough to be seen, but no thicker than a quarter of the hole and one cell.
+                grow = min(max(0, round(THIN * longest) - 1), sorted(np.ptp(np.argwhere(part), axis=0))[1] // 4)
+                blocks.append(_skin(nodes, _low(around), solid, grow, bits))
                 _tell(told, edge, box, part, bits)
     for f in sorted(flats, key=lambda f: (-int(f.squares.sum()), BELOW.index((f.axis, f.end)))):
         if id(f) not in walls and (f.held & ~told[f.nodes] & ~edge[f.nodes]).any():

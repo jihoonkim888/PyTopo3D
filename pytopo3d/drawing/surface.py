@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import sparse
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import label, map_coordinates, maximum_filter
 from skimage.measure import marching_cubes
@@ -226,11 +227,37 @@ def _outside(held, points):
 # Light ------------------------------------------------------------------------------
 
 
-def _shine(vertices, normals, rho, size, view, level):
+RAYS, LAMPS = 40, 5  # to every corner from the sky and from the lamp
+
+
+def _turns(count):
+    """Rotations spread at random over all there are, always the same ones."""
+    w, x, y, z = unit(np.random.default_rng(1).normal(size=(count, 4))).T
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]).transpose(2, 0, 1)
+
+
+def _around(faces, count):
+    """A matrix that gives every corner the mean of itself and the corners next to it."""
+    sides = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    a, b = np.r_[sides, sides[:, ::-1]].T
+    near = sparse.csr_matrix((np.ones(len(a), np.float32), (a, b)), shape=(count, count))
+    near.data[:] = 1  # once, also for a side of two triangles
+    near = near + sparse.identity(count, np.float32, format="csr")
+    return sparse.diags(1 / np.asarray(near.sum(1)).ravel()).astype(np.float32) @ near
+
+
+def _shine(vertices, normals, faces, rho, size, view, level):
     """Light on every corner: a lamp from the upper left with its shadow, a weak one from the
-    right, and the sky, brighter above than below."""
-    rays = 64 if max(rho.shape) <= 24 else 40
-    cells = coarser(rho, 64)
+    right, and the sky, brighter above than below.
+
+    Neighbouring corners look in other directions, and what they find is averaged over a few
+    of them. With the same directions everywhere each ray would draw the edge of a shadow of
+    its own, and faces that are partly covered would come out in patches."""
+    cells, count, groups = coarser(rho, 64), len(vertices), 16
     n = np.array(cells.shape)
     start = ((vertices * n / size + 1.5).astype(np.float32) + normals.astype(np.float32) * 0.35).T
     padded = np.pad(np.asarray(cells, np.float32), 2)
@@ -240,23 +267,29 @@ def _shine(vertices, normals, rho, size, view, level):
     holds = maximum_filter(padded, 2, origin=-1).ravel() > level - 0.5 / steep
     stride = np.array([padded.shape[1] * padded.shape[2], padded.shape[2], 1])
 
-    def reaches(way, facing, steps=26):
-        """Share of the light from this direction that arrives at the corners that face it."""
-        t = 0.45 + (far - 0.45) * np.linspace(0, 1, steps) ** 1.6
-        width = np.minimum(np.r_[np.diff(t), t[-1] - t[-2]], 1.5)
-        on, way = np.flatnonzero(facing > 0), way[:, None]
+    def stops(longest):
+        """Places along a ray, further apart as it goes on but too close to miss a wall."""
+        t = [0.45]
+        while t[-1] < far:
+            t.append(t[-1] + min(0.5 + 0.25 * t[-1], longest))
+        return np.array(t), np.r_[np.diff(t), longest]
+
+    def reaches(way, facing, stops):
+        """Share of the light from a direction for each corner that arrives where it faces it."""
+        on = np.flatnonzero(facing > 0)
+        way = way[:, on]
         # How long the way out of the cells is. The corners with the longest come first.
         with np.errstate(divide="ignore", invalid="ignore"):
             out = np.where(way > 0, last - start[:, on], -start[:, on]) / way
         out = np.where(way == 0, np.inf, out).min(0)
         order = np.argsort(-out)
-        here, passed = start[:, on[order]], np.zeros(len(on), np.float32)
-        for a, b, inside in zip(t, width, np.searchsorted(-out[order], -t)):
-            at = here[:, :inside] + (way * a).astype(np.float32)
+        here, way, passed = start[:, on[order]], way[:, order], np.zeros(len(on), np.float32)
+        for a, b, inside in zip(*stops, np.searchsorted(-out[order], -stops[0])):
+            at = here[:, :inside] + way[:, :inside] * np.float32(a)
             hit = np.flatnonzero(holds[stride @ at.astype(np.int32)])
             there = map_coordinates(padded, at[:, hit], order=1)
             passed[hit] += np.clip((there - level) * steep + 0.5, 0, 1) * b
-        light = np.zeros(start.shape[1], np.float32)
+        light = np.zeros(count, np.float32)
         light[on[order]] = np.exp(-2.2 * passed)
         return light
 
@@ -265,27 +298,34 @@ def _shine(vertices, normals, rho, size, view, level):
     second = unit(0.9 * right + 0.2 * up + 0.5 * eye)
     x = unit(np.cross(lamp, [0, 0, 1.0]))
     y = np.cross(lamp, x)
-    turns = np.arange(5) * 2 * np.pi / 5
-    lamps = [unit(lamp + 0.11 * (np.cos(t) * x + np.sin(t) * y)) for t in turns]
-    i = np.arange(rays) + 0.5
-    z, around = 1 - 2 * i / rays, np.pi * (1 + 5**0.5) * i
-    sky = np.stack([np.sqrt(1 - z * z) * np.cos(around), np.sqrt(1 - z * z) * np.sin(around), z], 1)
-    facing = np.clip(normals @ sky.T, 0, 1).astype(np.float32)
     front = np.clip(normals @ lamp, 0, 1)
+    i = np.arange(RAYS) + 0.5
+    z, around = 1 - 2 * i / RAYS, np.pi * (1 + 5**0.5) * i
+    sky = np.stack([np.sqrt(1 - z * z) * np.cos(around), np.sqrt(1 - z * z) * np.sin(around), z], 1)
+    group = np.random.default_rng(0).integers(0, groups, count)
+    sky, facing = (sky @ _turns(groups)).astype(np.float32), normals.T.astype(np.float32)
+    near, further = stops(1.0), stops(1.6)
 
     def part(k):
-        if k < 5:
-            return reaches(lamps[k], front)
-        w = facing[:, k - 5]
-        return w * reaches(sky[k - 5], w, 14) * float(0.45 + 0.55 * (sky[k - 5, 2] + 1) / 2)
+        if k < LAMPS:  # a place on the lamp, which is a disc
+            away = 0.155 * np.sqrt((k + (np.arange(groups) + 0.5) / groups) / LAMPS)
+            turn = np.pi * (1 + 5**0.5) * (k * groups + np.arange(groups))
+            way = unit(lamp + away[:, None] * (np.cos(turn)[:, None] * x + np.sin(turn)[:, None] * y))
+            return reaches(way.astype(np.float32)[group].T, front, near)
+        way = sky[:, k - LAMPS][group].T
+        w = np.clip((facing * way).sum(0), 0, 1)
+        return w * reaches(way, w, further) * (0.45 + 0.55 * (way[2] + 1) / 2), w
 
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
-        parts = list(pool.map(part, range(5 + rays)))
-    key = front * np.mean(parts[:5], 0)
+        parts = list(pool.map(part, range(LAMPS + RAYS)))
+    found = np.stack([np.mean(parts[:LAMPS], 0), *np.sum(parts[LAMPS:], 0)], 1).astype(np.float32)
+    mean = _around(faces, count)
+    for _ in range(4):
+        found = mean @ found
+    key, ambient = found[:, 0], found[:, 1] / np.maximum(found[:, 2], 1e-9)
     side = np.clip(normals @ second, 0, 1)
-    ambient = np.sum(parts[5:], 0) / np.maximum(facing.sum(1), 1e-9)
     corners = np.clip(ambient / 0.72, 0, 1) ** 0.35  # deep corners stay dark
-    return (0.85 * key + 0.10 * side + 0.34 * ambient) * corners
+    return (0.85 * front * key + 0.10 * side + 0.34 * ambient) * corners
 
 
 def tone(light):
@@ -334,7 +374,7 @@ def shape(rho, view, *, level=0.5, held=(None, None), longest=256, lit=True, nam
         # Large cells need more corners for the light to change between them.
         vertices, normals, faces = split_long(vertices, normals, faces, max(size) / 60)
         normals = unit(normals)
-    light = _shine(vertices, normals, opaque, size, view, level) if lit else np.full(len(vertices), 1.1)
+    light = _shine(vertices, normals, faces, opaque, size, view, level) if lit else np.full(len(vertices), 1.1)
     return Shape(vertices, normals, faces, light, edges, name)
 
 

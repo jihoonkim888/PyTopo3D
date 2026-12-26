@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.ndimage import binary_dilation, gaussian_filter
+from scipy.ndimage import binary_dilation, find_objects, gaussian_filter, label
 from scipy.spatial import cKDTree
 
 from .outline import bends, unit
@@ -20,6 +20,7 @@ FONTS = Path(__file__).with_name("fonts")
 # Widths in pixels of the page.
 SHAPE_OUTLINE, BLOCK_OUTLINE, CUT, CONTOUR = 1.55, 0.92, 1.15, 0.95
 GROUND, TICK, DASH, THIN, ARROW = 2.0, 1.25, 1.25, 1.0, 2.0
+FOLD = 30  # length of the shortest fold that is drawn on its own
 
 
 def _grey(value):
@@ -396,6 +397,7 @@ class Picture:
                     behind = depth - np.roll(depth, way, axis) > jump
                 edge |= near & behind
                 seam |= (owner == 2) & (np.roll(owner, way, axis) == 1) & ~behind
+        edge = self._long(edge, depth, owner == 1)
         y, x = np.nonzero(edge)
         if not len(y):
             return
@@ -414,6 +416,22 @@ class Picture:
         self.image.reshape(w * h, -1)[rim] = self._ink(front.ravel()[rim] + 0.004 * reach, rim)
         if seam.any():
             self.image[binary_dilation(seam, _disc(CUT * self.fine / 2)) & near] = self.colour["pen"]
+
+    def _long(self, edge, depth, design):
+        """Leave out folds of the design that are too short to say something. One that begins at
+        its outline can be short, for it may part a thin branch from what lies behind it."""
+        rim = np.zeros(edge.shape, bool)
+        for axis in (0, 1):
+            for way in (1, -1):
+                rim |= edge & np.isneginf(np.roll(depth, way, axis))
+        around = np.ones((3, 3))
+        names, count = label(edge & design & ~rim, around)
+        least = np.full(count + 1, float(FOLD * self.fine))
+        least[np.unique(names[binary_dilation(rim, around)])] /= 4
+        for i, (a, b) in enumerate(find_objects(names), 1):
+            if np.hypot(a.stop - a.start, b.stop - b.start) < least[i]:
+                edge[a, b] &= names[a, b] != i
+        return edge
 
     # Symbols ------------------------------------------------------------------------
 
@@ -603,6 +621,10 @@ class Picture:
                 return np.array([b[:2] + on * 1.4 * grow, foot + wide, foot - wide])
 
             arrows.append((a, np.r_[b[:2] - on * head * 0.9, b[2]], b[2], tip, ink))
+        if len(arrows) > 1 and not self.alone:
+            # The head of an arrow alone, where it comes out of the design, is a speck.
+            seen = np.array([self._in_sight(a, b) for a, b, *_ in arrows])
+            arrows = [arrow for arrow, share in zip(arrows, seen) if share >= min(0.5, seen.max())]
         for a, b, z, tip, _ in arrows:
             self.stroke(a, b, ARROW * g + 2.2, "paper", 0.008)
             self.polygon(tip(1.1 * k), z, "paper", 0.008)
@@ -613,6 +635,14 @@ class Picture:
         for a, b, z, tip, ink in arrows:
             self.stroke(a, b, ARROW * g, ink, 0.01)
             self.polygon(tip(0.0), z, ink, 0.01)
+
+    def _in_sight(self, a, b):
+        """The share of a stroke that nothing hides."""
+        t = np.linspace(0, 1, 12)[:, None]
+        x, y, z = (np.asarray(a) + (np.asarray(b) - a) * t).T
+        w, h = self.shown
+        i, j = np.clip(y.astype(int), 0, h - 1), np.clip(x.astype(int), 0, w - 1)
+        return float((z + 0.01 * self.stage.reach >= self.depth[i, j]).mean())
 
     def _held_axes(self, names, places):
         """The held translations as small axes beside a support, pointing away from it, at the first
