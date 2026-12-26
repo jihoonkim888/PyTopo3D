@@ -1,7 +1,8 @@
 """Compare the public API against scikit-fem on box grids and an exported STL.
 
-From a source checkout with the optional validation dependencies, run
-PYTHONPATH=. python scripts/verify_research_fem.py
+From a source checkout with pip 25.1 or later, run
+python -m pip install . --group validation
+python -m scripts.verify_research_fem
 """
 
 import json

@@ -64,10 +64,11 @@ too, without such an edge. In the other two the design does.
 
 ## Reproduce
 
-Use new folders. The 2 mm run takes about ten minutes, the others less.
+Use new folders and pip 25.1 or later. The 2 mm run takes about ten minutes, the
+others less.
 
 ```bash
-python -m pip install -e ".[cad,validation,pardiso]" cadquery
+python -m pip install -e ".[cad,pardiso]" --group validation cadquery
 for pitch in 4 3 2.5 2; do
   python scripts/verify_parts.py --pitch $pitch --out parts-$pitch --finer 1 --tets
 done

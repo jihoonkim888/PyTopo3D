@@ -133,7 +133,11 @@ def _resolve_backend(use_gpu, matrix_free):
         raise ValueError("matrix_free must be boolean or None")
     if use_gpu:
         if not HAS_CUPY:
-            raise RuntimeError("GPU solver requires CuPy and a CUDA device")
+            raise RuntimeError(
+                "GPU solver requires CuPy and a CUDA device. With an NVIDIA GPU and a driver "
+                'compatible with CUDA 12, run python -m pip install "pytopo3d[gpu]". '
+                "To solve on the CPU, leave out use_gpu=True or --gpu."
+            )
         try:
             devices = cp.cuda.runtime.getDeviceCount()
         except cp.cuda.runtime.CUDARuntimeError as exc:

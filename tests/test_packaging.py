@@ -50,6 +50,20 @@ def test_cad_extra_is_the_step_kernel_alone():
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib requires Python 3.11+")
+def test_tools_for_a_checkout_are_not_extras():
+    """Every pip user sees the extras, but the package has no notebooks and no scripts."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    data = tomllib.loads(PYPROJECT.read_text())
+    assert set(data["project"]["optional-dependencies"]) == {"cad", "gpu", "pardiso"}
+    groups = data["dependency-groups"]
+    names = {group: {Requirement(dep).name for dep in groups[group]} for group in groups}
+    assert names == {"notebooks": {"jupyter", "jupyterlab"}, "validation": {"scikit-fem", "tetgen"}}
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib requires Python 3.11+")
 def test_notices_ship_with_the_package():
     """The licence of Top3d asks for its notice in every copy."""
     import tomllib

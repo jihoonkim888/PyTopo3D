@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Breaking changes
+
+- The extras `dev` and `validation` are gone. The installed package never used
+  what they brought. pip only warns about a missing extra and goes on without
+  it. In a checkout, these tools are now the dependency groups `notebooks` and
+  `validation`. See [migration](docs/verification/migration.md).
+
+### Changed
+
+- The error for a GPU request without CuPy says how to install CuPy and how to
+  solve on the CPU instead.
+
 ## [0.7.0] - 2026-12-26
 
 ### Breaking changes

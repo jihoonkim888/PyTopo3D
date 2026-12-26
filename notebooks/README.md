@@ -2,13 +2,14 @@
 
 Run each lesson in a fresh kernel. The installation cells pin the 0.7.0
 release on PyPI. To use the local source tree, run
-`python -m pip install ".[dev]"` from the repository root in the kernel
-environment and skip each notebook's installation cell.
+`python -m pip install . --group notebooks` from the repository root in the
+kernel environment and skip each notebook's installation cell. This needs
+pip 25.1 or later.
 
 All lessons except 06 run on CPU. Lesson 06 compares the CPU result with
 both CUDA backends and fails if GPU execution is unavailable. It needs a
-CUDA 12 compatible NVIDIA GPU and `python -m pip install ".[dev,gpu]"`
-for local use.
+CUDA 12 compatible NVIDIA GPU and
+`python -m pip install ".[gpu]" --group notebooks` for local use.
 
 | Lesson | Source | Run in Colab |
 |---|---|---|

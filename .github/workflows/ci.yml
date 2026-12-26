@@ -196,7 +196,9 @@ jobs:
           python -c "import importlib.util as u; assert not u.find_spec('cadquery')"
           python -m pytest -q tests/test_step.py
       - name: Install CadQuery, build123d and the validation packages
-        run: python -m pip install ".[cad,validation]" cadquery build123d
+        run: |
+          python -m pip install --upgrade pip  # 25.1 is the first with --group
+          python -m pip install ".[cad]" --group validation cadquery build123d
       - name: Check face transfer, archived problems and external analysis
         env:
           OPENBLAS_NUM_THREADS: "1"
