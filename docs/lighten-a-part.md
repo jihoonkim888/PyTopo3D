@@ -133,7 +133,7 @@ problem.fix(part.faces("ymin", where=screws))
 ```
 
 STL has no units, so check the size first. If `load_stl` stops with
-`STL crosses cell centres`, change the pitch a little, say from 2.5 to 2.4.
+`STL crosses cell centres`, use the pitch that the message names.
 Save the result in the same way. It is cut with the STL file.
 
 ## Stiffer with the same material

@@ -94,6 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write triangles with two corners in one place there, and these counted as
   gaps in the surface.
 - Read STL files whose bodies overlap with `load_stl`. They count as one.
+- Name a pitch that works when `load_stl` stops because the surface passes
+  through cell centres.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
 - Read parts of build123d 0.13 and later. It moved to OCP 8 in 0.13 and to

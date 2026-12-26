@@ -1,6 +1,7 @@
 """Cells of a design space that comes from an STL file."""
 
 from pathlib import Path
+import re
 import runpy
 import warnings
 
@@ -182,3 +183,26 @@ def test_collapsed_triangles_do_not_open_a_surface(tmp_path):
     grid = topo.load_stl(tmp_path / "block.stl", pitch=0.9)
     assert grid.inside.sum() == 7 * 4 * 3
     assert grid.part.is_volume and grid.part.volume == pytest.approx(72)
+
+
+@pytest.mark.parametrize(
+    "size, pitch", [((10, 10, 10), 4), ((35, 20, 12.5), 5), ((7, 3, 5), 2 / 3), ((3, 3, 3), 0.4)]
+)
+def test_a_refused_pitch_comes_with_one_that_works(tmp_path, size, pitch):
+    """Faces at round numbers lie on the centres of round cells."""
+    path = tmp_path / "block.stl"
+    trimesh.creation.box(size).export(path)
+    with pytest.raises(ValueError, match="crosses cell centres at pitch=") as refused:
+        topo.load_stl(path, pitch=pitch)
+    other = float(re.search(r"Use pitch=(\S+) instead", str(refused.value))[1])
+    assert 0.95 * pitch <= other < pitch
+    # Along each side count the cells whose centre lies inside.
+    assert topo.load_stl(path, pitch=other).inside.sum() == np.prod(np.rint(np.array(size) / other))
+
+
+def test_a_refused_pitch_without_a_better_one(tmp_path, monkeypatch):
+    path = tmp_path / "block.stl"
+    trimesh.creation.box((10, 10, 10)).export(path)
+    monkeypatch.setattr(stl_sampling, "sample_stl", lambda *_, **__: (None, dict(ambiguous_centres=1)))
+    with pytest.raises(ValueError, match="Choose a different pitch"):
+        topo.load_stl(path, pitch=4)
