@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it. In a checkout, these tools are now the dependency groups `notebooks` and
   `validation`. See [migration](docs/verification/migration.md).
 
+### Changed
+
+- The error for a GPU request without CuPy says how to install CuPy and how to
+  solve on the CPU instead.
+
 ## [0.7.0] - 2026-12-26
 
 ### Breaking changes
