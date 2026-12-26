@@ -19,7 +19,7 @@ from scipy.spatial import cKDTree
 from skimage.measure import find_contours
 
 import pytopo3d as topo
-from pytopo3d.core.physical import project
+from pytopo3d.core.physical import project, unproject
 from pytopo3d.drawing import Drawing, outline, save_space, surface
 from pytopo3d.drawing.conditions import read
 from pytopo3d.drawing.picture import Picture
@@ -346,6 +346,18 @@ def test_projected_design_is_drawn_from_the_density_before_it():
 
 
 # A run -------------------------------------------------------------------------------
+
+
+def test_a_printed_design_does_not_show_its_layers():
+    """The layers come after the projection. Undone in full they would be steps on the surface."""
+    problem = beam()
+    rho = project(np.random.default_rng(0).random(SHAPE), 16.0, np)[0]
+    plain = topo.draw(problem, rho, info={"projection_beta": 16.0})
+    problem.self_supporting("+z")
+    printed = topo.draw(problem, rho, info={"projection_beta": 16.0})
+    np.testing.assert_allclose(plain._density, np.moveaxis(unproject(rho, 16.0), 0, 1))
+    np.testing.assert_allclose(printed._density, np.moveaxis(unproject(rho, 4.0), 0, 1))
+    assert plain._level == printed._level == pytest.approx(0.5)
 
 
 def test_replay_starts_with_the_passage_empty(solved):

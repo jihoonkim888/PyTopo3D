@@ -66,7 +66,11 @@ class Drawing:
         info = info or {}
         # Keep what the drawing needs. Later changes to the problem or the array do not reach it.
         states, updates, betas = _history(info, density)
-        beta = info.get("projection_beta") or 0.0
+        # The layers of a printed part come after the projection. To undo all of it would bring out
+        # their pattern on the surface.
+        most = 4.0 if problem._upward else np.inf
+        beta = min(info.get("projection_beta") or 0.0, most)
+        betas = [min(b, most) for b in betas]
         level = np.clip(float(level), 1e-6, 1 - 1e-6)
         self._level = _before_projection(np.array([[[level]]]), beta).item()
         self._density = None if density is None else _turned(density, beta)
