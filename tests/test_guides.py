@@ -78,6 +78,15 @@ def test_lighten_a_part(follow):
     for y in (-30, 30):
         for z in (-30, 30):
             assert hole_radius(light, (y, z), depth=13) == pytest.approx(3.3, abs=0.02)
+    # The plate is kept, so all of it is there, and nothing lies outside the original.
+    slab = trimesh.creation.box(bounds=[[0, -50, -50], [12, 50, 50]])
+    plate, drawn = (
+        trimesh.boolean.intersection([mesh, slab], engine="manifold").volume
+        for mesh in (light, original)
+    )
+    assert plate == pytest.approx(drawn, rel=1e-4)
+    outside = trimesh.boolean.difference([light, original], engine="manifold")
+    assert outside.is_empty or outside.volume < 1e-6 * original.volume
     grid = topo.Box(20, 5, 20, pitch=2.5, origin=(-10, 0, 0))
     near = names["around"](grid, [(-5, 5), (5, 5)], radius=3)
     assert near.shape == grid.shape and near.sum() == 2 * 4 * 2
