@@ -158,6 +158,18 @@ def test_wall_of_a_small_hole_is_a_thin_ring():
         assert 1.8 < out.min() < 2.3 and 2.7 < out.max() < 3.6
 
 
+def test_the_mark_of_a_held_hole_stays_near_it():
+    """On a fine grid it grows to be seen, but not to many times the hole."""
+    x, y, z = np.indices((66, 40, 40)) + 0.5
+    hole = (np.hypot(y - 20, z - 20) < 2.5) & (x < 6)
+    problem = topo.Problem(topo.Grid(np.moveaxis(~hole, 0, 1)), volume_fraction=0.5)
+    wall = incident_nodes(np.moveaxis(hole, 0, 1)) & incident_nodes(np.moveaxis(~hole & (x < 6), 0, 1))
+    wall[:, 6:] = False
+    problem.fixed_dofs[wall] = True
+    (block,) = read(problem).blocks
+    assert max(block.cells.shape[1:]) <= 9  # the hole itself takes 5
+
+
 def test_free_bore_kept_ring_and_held_wall():
     p = topo.Problem(box(), volume_fraction=0.5)
     p.exclude(bore(3))
