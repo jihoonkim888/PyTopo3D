@@ -232,9 +232,11 @@ run. For a density array use `topo.export_part(problem, density, path)` and
 A path that ends in `.step` cuts the drawn CAD part once with the design. Its
 remaining faces stay exact, so a bolt hole is still a cylinder. Every triangle
 of the new surface becomes one flat face. A file with 15,000 of them takes about
-16 seconds and 34 MB, and 100,000 are the most. This needs `pytopo3d[cad]` and a part from
-`load_step` or `from_cad`, a box, or a CAD solid or STEP file in `trim_to`. `summary`
-does not read STEP. Pass it the result, or save the design as STL as well.
+16 seconds and 34 MB, and 100,000 are the most. Other programs open and turn such a
+file slowly. A larger pitch gives fewer faces, and an STL is quicker to look at. This
+needs `pytopo3d[cad]` and a part from `load_step` or `from_cad`, a box, or a CAD solid
+or STEP file in `trim_to`. `summary` does not read STEP. Pass it the result, or save
+the design as STL as well.
 
 | Argument of export_part | Meaning |
 |---|---|
