@@ -79,8 +79,9 @@ def _closed(shape, domain):
     return _joined(shape)[0]
 
 
-def _shape(domain, trim_to):
+def _shape(problem, trim_to):
     """What the design is trimmed with."""
+    domain = problem.domain
     if trim_to is None:
         if domain.part is not None:
             if not domain.part.is_volume:
@@ -102,7 +103,8 @@ def _shape(domain, trim_to):
     if (shape.extents / domain.pitch > np.array(domain.dimensions) + 2).all():
         raise ValueError("trim_to is larger than the grid along x, y and z. Check its unit")
     _, most = _least_and_most(shape, domain)
-    share = np.count_nonzero(most & domain.inside) / np.count_nonzero(domain.inside)
+    usable = domain.inside & ~problem.excluded
+    share = np.count_nonzero(most & usable) / max(np.count_nonzero(usable), 1)
     if share < 0.5:
         raise ValueError(
             f"trim_to covers {100 * share:.0f}% of the cells of the grid. Check its place and unit"
@@ -225,7 +227,7 @@ def export_part(problem, design, path, *, trim_to=None, threshold=0.5):
         raise ValueError("threshold must lie strictly between zero and one")
     if Path(path).suffix.lower() != ".stl":
         raise ValueError("Save a part as .stl")
-    shape = _shape(problem.domain, trim_to)
+    shape = _shape(problem, trim_to)
     rough = _contour(problem.domain, rho, threshold, shape)
     mesh = trimesh.boolean.intersection([rough, shape], engine="manifold")
     if mesh.is_empty:
@@ -298,7 +300,7 @@ class Summary(dict):
         ]
         lines = [self["title"], "", " " * 20 + "".join(f"{name:>14}" for name, _ in columns)]
         for label, of, key in rows:
-            if new.get(key) is not None:
+            if any(key in c for _, c in columns):
                 values = [f"{_short(c[key])} {of}" if key in c else "-" for _, c in columns]
                 lines.append(f"{label:<20}" + "".join(f"{v:>14}" for v in values))
         return "\n".join([*lines, "", *self["notes"]])
@@ -348,8 +350,11 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
             cells = _cells(mesh, d)
             if not isinstance(d, Box):
                 # Rounding must not decide about a centre on a drawn face. The grid already has.
-                _, most = _least_and_most(mesh, d)
-                if part is not None and part.is_volume:
+                # Without the part it is not known which faces are drawn. The others keep a
+                # distance of gap / threshold from a centre outside, see _contour.
+                known = part is not None and part.is_volume
+                _, most = _least_and_most(mesh, d, NEAR if known else NEAR / 20)
+                if known:
                     least, wide = _least_and_most(part, d)
                     most &= wide & ~least
                 cells |= most & d.inside

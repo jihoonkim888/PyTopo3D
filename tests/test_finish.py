@@ -286,10 +286,22 @@ def test_overlapping_bodies_count_once(save, tmp_path):
     mesh, path, told = save(problem, part.inside.astype(float))
     assert not told and mesh.volume == pytest.approx(8**3 + 8 * 4 * 4)
     assert topo.summary(problem, path)["original"]["volume_cm3"] == pytest.approx(0.640)
+    # A file with several bodies is a common export. Centres lie in two of them here.
+    part = topo.load_stl(tmp_path / "three.stl", pitch=1)
+    assert part.inside.shape == (10, 20, 10) and part.inside.all()
+    problem = topo.Problem(part, volume_fraction=0.9)
+    problem.fix(part.faces("xmin"))
+    mesh, _, told = save(problem, full)
+    assert not told and mesh.volume == pytest.approx(2000)
     boxes[2].invert()
     trimesh.util.concatenate(boxes[::2]).export(tmp_path / "inside-out.stl")
     with pytest.raises(ValueError, match="closed|inside out"):
         topo.summary(box_problem(), tmp_path / "inside-out.stl")
+    boxes[2].invert()
+    boxes[0].invert()
+    trimesh.util.concatenate([boxes[0], *boxes[1:]]).export(tmp_path / "inside-out.stl")
+    with pytest.raises(ValueError, match="Inconsistent"):
+        topo.load_stl(tmp_path / "inside-out.stl", pitch=1)
 
 
 def test_a_wrong_shape_is_noticed(save):
@@ -309,6 +321,13 @@ def test_a_wrong_shape_is_noticed(save):
     floor = trimesh.creation.box(bounds=[[-9e3, 0, 0], [9e3, 9e3, 10]])
     with pytest.raises(ValueError, match="far larger"):
         save(problem, full, trim_to=floor)
+    # Most of a block can be excluded, so that the part fills the smaller share of it.
+    corner = box_problem()
+    corner.exclude((np.indices((10, 20, 10))[:2] >= 3).all(0))
+    angle = trimesh.creation.box(bounds=[[3, 3, -1], [21, 11, 11]])
+    angle = boolean("difference", trimesh.creation.box(bounds=corner.domain.bounds), angle)
+    mesh, _, _ = save(corner, 1.0 - corner.excluded, trim_to=angle)
+    assert mesh.volume == pytest.approx(2000 - 17 * 7 * 10)
     sheet = trimesh.Trimesh([[0, 0, 0], [9, 0, 0], [0, 9, 0]], [[0, 1, 2]])
     with pytest.raises(ValueError, match="one closed surface"):
         save(problem, full, trim_to=sheet)
@@ -467,6 +486,10 @@ def test_the_summary_compares_with_the_original(drawn, save):
     report = topo.summary(problem, path.with_name("moved.stl"))
     assert report["outside_original_cm3"] > 0.1 and "sag" not in report["design"]
     assert "outside the original part" in str(report) and "beyond the grid" in str(report)
+    rho[:, 5:15] = 0
+    text = str(topo.summary(problem, rho))
+    assert "does not carry the load" in text
+    assert [line.split()[-1] for line in text.splitlines() if line.startswith("sag")] == ["-"]
 
 
 def test_a_part_with_gaps_has_no_volume(drawn):
@@ -481,16 +504,19 @@ def test_a_part_with_gaps_has_no_volume(drawn):
 
 
 @pytest.mark.parametrize("third", [0.4979, 0.4999])
-@pytest.mark.parametrize("box", [True, False])
-def test_a_file_has_the_cells_of_its_density(drawn, save, box, third):
+@pytest.mark.parametrize("kind", ["box", "part", "reloaded"])
+def test_a_file_has_the_cells_of_its_density(drawn, save, tmp_path, kind, third):
     """The third layer lies just below the cutoff, so its centres almost touch the surface."""
-    problem = box_problem() if box else drawn()
+    problem, options = box_problem() if kind == "box" else drawn(), {}
     problem.nodal_forces[:] = 0
     problem.nodal_forces[5, -1, 1] = (0, 0, -1)
+    if kind == "reloaded":
+        problem.save(tmp_path / "problem.json")
+        problem, options = topo.Problem.load(tmp_path / "problem.json"), {"trim_to": plate()}
     rho = np.zeros(problem.domain.shape)
     rho[:, :, :2], rho[:, :, 2] = 1, third
     rho *= problem.domain.inside
-    _, path, _ = save(problem, rho)
+    _, path, _ = save(problem, rho, **options)
     thin, full = topo.summary(problem, rho), topo.summary(problem, problem.domain.inside * 1.0)
     assert topo.summary(problem, path)["design"]["sag"] == pytest.approx(thin["design"]["sag"])
     assert thin["design"]["sag"] > 3 * full["design"]["sag"]
