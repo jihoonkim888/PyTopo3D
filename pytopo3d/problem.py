@@ -549,6 +549,14 @@ class Problem:
         """An optimization needs something to aim for. Evaluating a design does not."""
         if self.volume_fraction is None and self._own_goal is None and not (self._limits or self._own_limits):
             raise ValueError("Give a volume_fraction, or limits that the lightest design has to meet")
+        if (
+            self.volume_fraction is None and self._own_goal is None and not self._own_limits
+            and not self.solid_mask.any() and not any(f.any() for f in self.cases.values())
+        ):
+            raise ValueError(
+                "Under nothing but its own weight the lightest design is an empty one. "
+                "Reserve what has to be there with preserve, or add a load"
+            )
 
     def _validate_rules(self):
         for name in [*self._case_weights, *(limit["case"] for limit in self._limits)]:

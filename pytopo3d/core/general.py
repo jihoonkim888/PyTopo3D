@@ -54,6 +54,8 @@ class State:
         # Corners of the solid cells. A thinned copy is measured where the design itself is.
         # A loaded point always counts, or a design could leave its load behind to meet a limit.
         self._corners = incident_nodes((density if design is None else design) >= 0.5) | model.problem._loaded
+        if not self._corners.any():  # an even start under nothing but its own weight
+            self._corners = incident_nodes(model.available > 0)
         self._density = density
         ev = model.ev
         self._modulus = ev.Emin + (ev.E0 - ev.Emin) * density**power
@@ -243,6 +245,9 @@ class Model:
             self.ev.H, self.ev.Hs, problem.obstacle_mask, solid,
             mirrored=problem._mirrored, extruded=problem._extruded, upward=problem._upward,
         )
+        # Whether the optimizer sees the very design that is returned. A thinned copy is not it,
+        # and with a printing direction the reserved cells give way until something carries them.
+        self.plain = self.cut == 0.5 and not self.shaping.layers
         self.starts, self.nominal_starts = {}, {}
         self._terms()
 
@@ -281,6 +286,8 @@ class Model:
         else:
             self.goal = "deflection under load" if len(self.names) == 1 else "largest deflection of any case"
             self.parts = [lambda s, k=k: s.deflection(k) for k in self.names]
+        # The volume is known without a second look. So is everything if the optimizer sees the design.
+        self.sure = self.plain or all(li.smooth is None for li in self.limits)
 
     def _weighted(self, state):
         total, gradient = 0.0, 0.0
@@ -295,9 +302,9 @@ class Model:
         return float((self.shaping.finish(rho) * self.available).sum()) / self.count
 
     def __call__(self, x, beta, power, fresh=True):
-        """Evaluate a design. fresh measures the thinned design against the design itself.
+        """Evaluate a design. fresh compares what the optimizer sees with the design itself.
 
-        The limits hold for the design itself. Its thinned copy only gives the direction.
+        The limits hold for the design itself. What the optimizer sees only gives the direction.
         """
         rho, tape = self.shaping(x, beta)
         thin, thin_tape = (rho, tape) if self.cut == 0.5 else self.shaping(x, beta, self.cut)
@@ -310,8 +317,8 @@ class Model:
         others = [li for li in self.limits if li.smooth is not None]
         found = _evaluate(state, others)
         over = [value for value, _ in limits]
-        if others and (fresh or self.cut == 0.5):
-            itself = state if self.cut == 0.5 else State(self, rho, power, self.nominal_starts, whole)
+        if others and (fresh or self.plain):
+            itself = state if self.plain else State(self, whole, power, self.nominal_starts, whole)
             over += [li.renew(itself, value) for li, (value, _) in zip(others, found)]
         else:
             over += [value / (li.at_most * li.margin) - 1 for li, (value, _) in zip(others, found)]
@@ -462,7 +469,7 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
         for step in range(settings.maxloop + 1):
             kept = step
             final_stage = stage == len(schedule) - 1
-            fresh = model.cut == 0.5 or (step - schedule[stage][0]) % RENEW == 0
+            fresh = model.sure or (step - schedule[stage][0]) % RENEW == 0
             now = model(x, beta, power, fresh)
             # A goal can begin at zero, but not its gradient.
             scale = scale or max((float(np.abs(g).sum()) for _, g in now.parts), default=0.0) or abs(now.goal) or 1.0
@@ -520,7 +527,10 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                 if best and not met:  # the last design breaks a limit that an earlier one met
                     kept, now = best[1], model(best[2], beta, power)
                     logger.info("Going back to update %d, the best one within all limits", kept)
-                    history.add(record | dict(iteration=kept, volume_fraction=now.volume), now.rho, True)
+                    history.add(record | dict(
+                        iteration=kept, objective=now.goal, compliance=_largest_compliance(now.state),
+                        volume_fraction=now.volume, violation=now.violation,
+                    ), now.rho, True)
                 break
             following = x.copy()
             following[free] = now.step(mma, x, free, scale)
@@ -661,7 +671,8 @@ def _check_full(problem, model):
     """Say so at once if even the full part moves too far.
 
     No design of the same space deflects less along a load, unless its own weight is one. Another
-    place can move less with less material, and the largest displacement is never below the deflection.
+    place can move less with less material. The largest displacement is never below the work of
+    the load divided by the sum of its nodal forces.
     """
     limits = [limit for limit in problem._limits if limit["kind"] != "surface"]
     if not limits or problem._weight_per_volume is not None:
@@ -670,7 +681,10 @@ def _check_full(problem, model):
     for limit in limits:
         for case in [limit["case"]] if limit["case"] else model.names:
             value = state.deflection(case)[0]
-            if value > limit["at_most"]:
+            if limit["kind"] == "largest":  # a slanted face can pull on some nodes and push on others
+                forces = state.forces(case)
+                value = float((forces * state.displacement(case)).sum() / np.linalg.norm(forces, axis=-1).sum())
+            if value > limit["at_most"] * (1 + MET):
                 where = f" in case {case}" if len(model.names) > 1 else ""
                 raise ValueError(
                     f"Even the full part deflects by {value:.4g} {unit} along the load{where}. "

@@ -37,7 +37,8 @@ optimizes. We bent the saved bridge without this rule on a grid twice as fine.
 There the copy cost 7%, not 22% as on its own grid.
 
 Reserved cells take part. One with less than a density of 0.6 below it gives way
-under its load, so the design grows up to it. A column of reserved cells stands on
+under its load, so the design grows up to it. That only steers the solver. Limits
+count for the design with all of its reserved cells. A column of reserved cells stands on
 its lowest one alone. If its upper cells could also rest on their neighbors, the
 lower edge of a thick pad would stay in mid-air. On a 1 mm grid 64 cells along the
 edges of a pad three layers thick hung like that. With this rule a loaded pad had

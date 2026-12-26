@@ -55,7 +55,7 @@ The held design is a little softer and its end stays upright.
 | `state.density` | Physical density `[y, x, z]`, between 0 and 1 |
 | `state.cases` | Names of the load cases |
 | `state.displacement(case)` | Displacement of the nodes `[y, x, z, component]` in domain units |
-| `state.forces(case)` | Forces on the nodes, with own weight |
+| `state.forces(case)` | Forces on the nodes that can move, with own weight |
 | `state.compliance(case)` | Work of the load and its derivative |
 | `state.deflection(case)` | Mean displacement along the load and its derivative |
 | `state.largest_displacement(case)` | Power sum close to the largest displacement of any point, and its derivative |

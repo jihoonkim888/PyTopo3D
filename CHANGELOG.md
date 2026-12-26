@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `matrix_free=true` for the new default. See
   [migration](docs/verification/migration.md).
 - Loads on slanted and round CAD faces, and on those between two planes of the
-  grid, are spread over all eight nodes of each cell, so that their moment is
-  exact. Designs with such loads can change. See
+  grid, are spread over all eight nodes of each cell. They acted up to half a
+  cell in front of the face before. Designs with such loads can change. See
   [migration](docs/verification/migration.md).
 
 ### Added

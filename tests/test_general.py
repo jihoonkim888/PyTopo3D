@@ -390,6 +390,8 @@ def test_the_best_design_within_the_limits_comes_back():
     assert short.info["returned_update"] == best["iteration"] < cut
     np.testing.assert_allclose(short.density, np.where(p.solid_mask, 1.0, best["density"]), atol=1e-9)
     np.testing.assert_array_equal(short.info["density_history"][-1], short.density)
+    for name in ("objective", "compliance"):
+        assert short.info[f"{name}_history"][-1] == pytest.approx(short.info[name], rel=1e-6)
     assert short.info["limits"][0]["met"] and full.info["returned_update"] == full.info["iterations"]
 
 
@@ -404,6 +406,52 @@ def test_a_history_ends_with_the_result_and_changes_nothing():
         np.testing.assert_array_equal(kept.density, plain.density)
         np.testing.assert_array_equal(kept.info["density_history"][-1], kept.density)
         assert kept.info["objective_history"][-1] == pytest.approx(kept.info["objective"], rel=1e-9)
+
+
+@pytest.mark.parametrize("beta", [None, 4.0])
+def test_the_limits_count_for_the_design_that_comes_back(beta):
+    """A deck that hardly anything carries gives way while the solver looks. The result has all of it."""
+    p = topo.Problem(topo.Box(8, 4, 6), material=STEEL)
+    p.fix(p.domain.faces("zmin"))
+    p.preserve(p.domain.faces("zmax"))
+    p.gravity()
+    p.self_supporting("+z")
+    p.limit_displacement(1e-6)
+    model = Model(p, quick(projection=beta is not None))
+    x = np.where(model.shaping.free, np.random.default_rng(0).uniform(0.3, 0.6, p.domain.shape), 0.0)
+    now = model(x, beta, 3.0)
+    assert (now.rho[p.solid_mask] < 0.99).any()
+    limit = model.report(model.shaping.finish(now.rho), 3.0)[2][0]
+    assert now.violation == pytest.approx(limit["value"] / limit["at_most"] - 1, rel=1e-5)
+
+
+def test_nothing_but_its_own_weight():
+    """An even start has no solid cell yet, so a limit looks at every place."""
+    p = arm(0.4, material=STEEL)
+    p.gravity()
+    p.limit_displacement(1.0)
+    assert topo.optimize(p, quick(maxloop=3)).info["limits"][1]["value"] > 0
+    p.volume_fraction = None
+    with pytest.raises(ValueError, match="the lightest design is an empty one"):
+        topo.optimize(p, quick(maxloop=3))
+    p.preserve(p.domain.faces("zmax"))
+    assert topo.optimize(p, quick(maxloop=3)).density[p.solid_mask].all()
+
+
+def test_a_face_between_two_planes_of_the_grid_does_not_forbid_a_limit():
+    """Its load pulls on the nodes behind it, and no node moves as far as the face itself."""
+    p = arm(None, size=(4, 2, 2), pitch=1.0)
+    end = p.domain.faces("xmax")
+    behind = end.nodes - [1, 0, 0]
+    face = topo.Surface(
+        np.vstack([end.nodes, behind]), np.concatenate([1.4 * end.weights, -0.4 * end.weights]),
+        np.vstack([end.normals] * 2), end.cells,
+    )
+    p.force(face, total=(10, 0, 0))
+    full = Model(p, quick()).report(np.ones(p.domain.shape), 3.0)[1]["load"]
+    assert full["deflection"] > 1.06 * full["largest_displacement"]
+    p.limit_displacement(1.05 * full["largest_displacement"])
+    assert topo.optimize(p, quick(maxloop=3)).info["stop_reason"] == "maxloop"
 
 
 def test_a_limited_surface_stays_in_the_design():
