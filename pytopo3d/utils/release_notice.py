@@ -6,8 +6,8 @@ _CHANGES = {
     # Retire these two in 0.8.0.
     "cpu_solver": (
         "0.7.0",
-        "uses a new CPU solver by default. Nothing needs to change. To repeat a run of an "
-        "earlier version, pass matrix_free=False or --assembled.",
+        "solves on the CPU with a new, usually faster method by default. Nothing needs to change. "
+        "The earlier direct solver is only needed to repeat an old run: matrix_free=False or --assembled.",
     ),
     "stl_cells": (
         "0.7.0",
