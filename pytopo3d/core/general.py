@@ -106,9 +106,14 @@ class State:
     def _derivatives(self, slopes, cases):
         """The same for several functions, whose solves then share the processors."""
         loads = [np.asarray(slope, float).transpose(3, 2, 0, 1) * self._model.moves for slope in slopes]
-        fields = self._solve(loads, [("adjoint", self._count + i) for i in range(len(loads))])
+        gradients = [np.zeros_like(self._density) for _ in loads]  # of a function at its flat bottom
+        keys = [("adjoint", self._count + i) for i in range(len(loads))]
         self._count += len(loads)
-        return [self._pull(field, self._u[self._index(case)]) for field, case in zip(fields, cases)]
+        moving = [i for i, load in enumerate(loads) if load.any()]
+        fields = self._solve([loads[i] for i in moving], [keys[i] for i in moving]) if moving else []
+        for i, field in zip(moving, fields):
+            gradients[i] = self._pull(field, self._u[self._index(cases[i])])
+        return gradients
 
     def compliance(self, case=None):
         """Work of the forces of a case and its derivative in the density."""
@@ -139,7 +144,9 @@ class State:
         """The power sum and its derivative in the displacements."""
         u = self._u[self._index(case)].transpose(2, 3, 1, 0)
         size = np.linalg.norm(u, axis=-1) * self._corners
-        top = max(float(size.max()), 1e-300)
+        top = float(size.max())
+        if top == 0:  # the forces cancel
+            return 0.0, np.zeros_like(u)
         value = top * float(((size / top) ** SHARP).sum()) ** (1 / SHARP)
         # Of size^(SHARP - 1) one factor turns the displacement into its direction.
         return value, ((size / value) ** (SHARP - 2) / value)[..., None] * u * self._corners[..., None]
@@ -247,7 +254,7 @@ class Model:
         )
         # Whether the optimizer sees the very design that is returned. A thinned copy is not it,
         # and with a printing direction the reserved cells give way until something carries them.
-        self.plain = self.cut == 0.5 and not self.shaping.layers
+        self.plain = self.cut == 0.5 and not (self.shaping.layers and solid.any())
         self.starts, self.nominal_starts = {}, {}
         self._terms()
 
@@ -462,7 +469,9 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
     stage, (_, beta, power) = 0, schedule[0]
     mma.restart(*_pace(beta))
     recent, least, scale = deque(maxlen=settings.gain_steps + 1), float("inf"), None
-    best = None  # goal, update and variables of the best design within all limits in the final stage
+    # Goal, update, variables and record of the best design within all limits in the final stage,
+    # and of the best one that is only thought to be.
+    best = guess = None
     stable_steps, change, reason, calling_user = 0, float("inf"), None, False
     step = kept = 0
     try:
@@ -497,9 +506,14 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                 # Look again with the design itself before the run ends.
                 now, fresh = model(x, beta, power), True
                 met = now.violation <= MET
-            if final_stage and fresh and met and (best is None or now.goal < best[0]):
-                best = now.goal, step, x.copy()
-            if reason == "infeasible" and best and not fixed_design:
+            if (
+                guess and not met and (reason == "infeasible" or step == settings.maxloop)
+                and (best is None or guess[0] < best[0]) and model(guess[2], beta, power).violation <= MET
+            ):
+                best = guess
+            known = best if fresh else guess
+            better = final_stage and met and (known is None or now.goal < known[0])
+            if reason == "infeasible" and (best or better) and not fixed_design:
                 reason = "settled"  # it had met them before
             elif reason in ("converged", "settled") and not fixed_design and not (met and now.steady):
                 reason = None
@@ -515,6 +529,9 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                 change=float(change) if np.isfinite(change) else None, stable_steps=stable_steps,
                 penal=power, projection_beta=beta,
             )
+            if better:
+                found = now.goal, step, x.copy(), record
+                best, guess = (found, guess) if fresh else (best, found)
             if callback is not None:
                 calling_user = True
                 callback(dict(
@@ -527,10 +544,7 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                 if best and not met:  # the last design breaks a limit that an earlier one met
                     kept, now = best[1], model(best[2], beta, power)
                     logger.info("Going back to update %d, the best one within all limits", kept)
-                    history.add(record | dict(
-                        iteration=kept, objective=now.goal, compliance=_largest_compliance(now.state),
-                        volume_fraction=now.volume, violation=now.violation,
-                    ), now.rho, True)
+                    history.add(best[3], now.rho, True)
                 break
             following = x.copy()
             following[free] = now.step(mma, x, free, scale)

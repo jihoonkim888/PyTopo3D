@@ -392,6 +392,8 @@ def test_the_best_design_within_the_limits_comes_back():
     np.testing.assert_array_equal(short.info["density_history"][-1], short.density)
     for name in ("objective", "compliance"):
         assert short.info[f"{name}_history"][-1] == pytest.approx(short.info[name], rel=1e-6)
+    for name in ("iteration", "change", "stable_steps"):
+        assert short.info[f"{name}_history"][-1] == best[name]
     assert short.info["limits"][0]["met"] and full.info["returned_update"] == full.info["iterations"]
 
 
@@ -423,6 +425,33 @@ def test_the_limits_count_for_the_design_that_comes_back(beta):
     assert (now.rho[p.solid_mask] < 0.99).any()
     limit = model.report(model.shaping.finish(now.rho), 3.0)[2][0]
     assert now.violation == pytest.approx(limit["value"] / limit["at_most"] - 1, rel=1e-5)
+
+
+def test_a_design_between_two_exact_looks_comes_back_too():
+    """With a projection the loop only estimates four of five updates. One of them may be the one."""
+    p = topo.Problem(topo.Box(1, 1, 1), volume_fraction=0.3)
+    p.fix(p.domain.faces("xmin"))
+    for case in ("a", "b"):
+        p.force(p.domain.faces("xmax"), total=(1, 0, 0), case=case, preserve=False)
+    full = Model(p, topo.OptimizationSettings(rmin=1)).report(np.ones((1, 1, 1)), 1.0)[1]["a"]["deflection"]
+    p.limit_displacement(20 * full, where="load")
+    info = topo.optimize(p, topo.OptimizationSettings(
+        rmin=1, penal=1, projection=True, projection_beta=8, beta_continuation=False, penal_continuation=False, maxloop=2,
+    ), initial_guess=np.full((1, 1, 1), 0.3)).info
+    assert info["returned_update"] == 1 and all(limit["met"] for limit in info["limits"])
+
+
+def test_forces_that_cancel_move_nothing():
+    """The first design hangs in balance. Its derivative is zero, not undefined."""
+    p = topo.Problem(topo.Box(1, 1, 1), volume_fraction=0.5, material=STEEL)
+    p.fix(p.domain.faces("zmin"))
+    p.gravity()
+    weight = -p._own_weight(np.ones((1, 1, 1)))[..., 2].sum()
+    p.force(p.domain.faces("zmax"), total=(0, 0, weight / 4), preserve=False)
+    p.limit_displacement(1)
+    assert topo.optimize(p, topo.OptimizationSettings(rmin=1, maxloop=2)).info["limits"][1]["met"]
+    state = Model(p, topo.OptimizationSettings(rmin=1))(np.full((1, 1, 1), 0.5), None, 3.0).state
+    assert not state.derivative(np.zeros(p.fixed_dofs.shape)).any()
 
 
 def test_nothing_but_its_own_weight():
