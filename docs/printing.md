@@ -78,7 +78,8 @@ that even the full part could not carry stay as they are.
 
 `mirror("y")` makes both sides alike. It needs a design space that is the same
 on both sides, but the loads may differ. The solve is not faster. For that model
-one half and fix its middle plane with `fix(face, axes="y")`. `extrude("y")` keeps
+one half and fix its middle plane with `fix(face, axes="y")`. `summary` and
+`printability` then take that side for the middle of the part. `extrude("y")` keeps
 one section all the way along y, as in a sheet that is cut or a profile. The
 [flat bracket](flat-bracket.md) does the same with a single layer of cells and
 is faster to solve.

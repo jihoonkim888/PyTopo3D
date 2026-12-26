@@ -31,7 +31,9 @@
   No design made with these rules has been printed or loaded in a machine yet.
 - **Discretization.** The analysis uses small-strain isotropic elasticity
   on cubic hexahedra. The defaults are unit pitch, Poisson ratio 0.3,
-  unit solid modulus and a relative stiffness floor of 1e-9. The
+  unit solid modulus and a relative stiffness floor of 1e-9. A bent beam
+  comes out too stiff on a coarse grid. With eight cells over its height that
+  is 1% at a Poisson ratio of 0.3 and 6% at 0.48, with four cells 4% and 15%. The
   [CAD adapter](cad.md) maps selected planar and cylindrical faces of
   one solid to a grid. It cannot resolve assemblies, contact, arbitrary
   surface tractions or features smaller than the pitch. Unstructured

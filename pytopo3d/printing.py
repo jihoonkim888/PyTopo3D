@@ -6,6 +6,7 @@ from scipy.ndimage import maximum as largest_of
 
 from .core.printing import support_cells, unsupported
 from .problem import SIDES
+from .utils.assembly import incident_nodes
 
 FINE, COARSE = 4, 2  # parts of a cell along each side when a thickness is measured
 LARGE = 200_000  # cells from which the coarse parts have to do, to save memory
@@ -27,6 +28,11 @@ class PrintReport(dict):
                 f"{self['thin_share']:.1%} of the material is thinner than {self['thickness']:g} {self['unit']}, "
                 f"{self['thin_reserved_share']:.1%} in reserved cells."
             )
+            if self["middle_planes"]:
+                lines.append(
+                    f"The part goes on beyond {' and '.join(self['middle_planes'])}, which is held like the middle of "
+                    "a symmetric part."
+                )
         return "\n".join(lines)
 
 
@@ -38,7 +44,8 @@ def printability(problem, design, *, thickness=None):
     slopes up to 45 degrees need no support. The lowest cells stand on the plate. The six
     printing directions stand side by side. thickness in domain units also asks for the
     share of the material in branches and walls thinner than that, and how much of it are
-    reserved cells. Print the report, or read it as a dict.
+    reserved cells. A side of the grid that is held only against leaving it counts as the
+    middle of a symmetric part there. Print the report, or read it as a dict.
     """
     from .geometry import _positive
     from .research import _field
@@ -66,12 +73,36 @@ def printability(problem, design, *, thickness=None):
     )
     if thickness is not None:
         length = _positive(thickness, "thickness")
-        thin, full = thin_parts(density, d.inside, length / d.pitch)
+        # Three cells of 1.4 mm are as thick as 4.2 mm, whatever the rounding says.
+        across = length / d.pitch * (1 - 1e-9)
+        middle = _middle_planes(problem, cells)
+        pads = [
+            [min(int(across) + 2, n) if n > 1 and (axis, end) in middle else 0 for end in (0, -1)]
+            for axis, n in enumerate(d.shape)
+        ]
+        thin, full = thin_parts(*(np.pad(a, pads, mode="symmetric") for a in (density, d.inside)), across)
+        thin, full = (a[tuple(slice(p, p + n) for (p, _), n in zip(pads, d.shape))] for a in (thin, full))
         report.update(
             thickness=length, thin_share=float(thin.sum() / full.sum()),
             thin_reserved_share=float(thin[problem.solid_mask].sum() / full.sum()),
+            middle_planes=list(middle.values()),
         )
     return report
+
+
+def _middle_planes(problem, cells):
+    """Sides of the grid that only keep a design from passing them, by storage axis and end.
+
+    A model of one half ends like that. A wall holds a design in every direction.
+    """
+    d, nodes, found = problem.domain, incident_nodes(cells), {}
+    for c, axis in enumerate((1, 0, 2)):
+        for end in (0, -1):
+            held = problem.fixed_dofs.take(end, axis)[nodes.take(end, axis)]
+            if held.size and held[:, c].all() and not held.all():
+                at = d.origin[c] + (d.shape[axis] * d.pitch if end else 0)
+                found[axis, end] = f"{'xyz'[c]} = {at:g} {d.unit}"
+    return found
 
 
 def thin_parts(density, inside, diameter):

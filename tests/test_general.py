@@ -652,6 +652,41 @@ def test_reserved_cells_that_nothing_carries_are_named():
     assert result.info["limits"][0]["met"] and (result.density[p.solid_mask] == 1).all()
 
 
+@pytest.mark.parametrize("up", ["+z", "-z"])
+def test_a_part_that_ends_inside_its_last_layer_prints_both_ways(up):
+    """31 mm at a pitch of 3 mm take eleven cells, and the last one has no material."""
+    inside = np.ones((4, 12, 7), bool)
+    inside[:, :, -1] = False
+    p = topo.Problem(topo.Grid(inside, pitch=2.0), volume_fraction=0.4, material=topo.Material(2000.0, 0.3))
+    p.fix(p.domain.faces("xmin"))
+    p.preserve(p.domain.faces("xmin"))
+    p.force(p.domain.faces("xmax"), total=(0, 0, -10))
+    plain = topo.optimize(p, quick(maxloop=30)).info["compliance"]
+    p.self_supporting(up)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # none of the reserved cells hangs
+        assert topo.optimize(p, quick(maxloop=60)).info["compliance"] < 1.3 * plain
+
+
+def test_rules_fit_a_part_that_ends_inside_its_last_layer():
+    inside = np.ones((7, 10, 6), bool)
+    inside[-1] = False
+    p = topo.Problem(topo.Grid(inside), volume_fraction=0.4)
+    p.fix(p.domain.faces("xmin"))
+    p.force(p.domain.faces("xmax"), total=(0, 0, -1))
+    for rule in ("mirror", "extrude"):
+        getattr(p, rule)("y")
+        rho = topo.optimize(p, quick(maxloop=5)).density
+        np.testing.assert_allclose(rho[:-1], np.flip(rho[:-1], 0), atol=1e-9)
+    inside[0, 3, 3] = False
+    p = topo.Problem(topo.Grid(inside), volume_fraction=0.4)
+    p.fix(p.domain.faces("xmin"))
+    p.force(p.domain.faces("xmax"), total=(0, 0, -1))
+    p.mirror("y")
+    with pytest.raises(ValueError, match="a pitch that divides its size"):
+        p.validate()
+
+
 def test_a_self_supporting_design_needs_no_supports():
     from pytopo3d.core.printing import support_cells
 
@@ -893,6 +928,12 @@ def test_a_report_says_when_solid_cells_break_a_limit(solved):
         assert not [limit for limit in report["limits"] if "side" in limit["name"]][0]["met"]
     finally:
         p._limits[0]["at_most"] = 10.0
+
+
+def test_a_report_names_a_single_case_too():
+    p = arm()
+    p.force(p.domain.faces("xmax"), total=(0, 0, -10), case="only")
+    assert set(topo.evaluate(p, np.ones(p.domain.shape))["cases"]) == {"only"}
 
 
 def test_limits_of_a_design_that_falls_apart(solved):

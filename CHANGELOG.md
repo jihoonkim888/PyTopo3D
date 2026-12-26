@@ -117,6 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read STL files whose bodies overlap with `load_stl`. They count as one.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
+- Keep three layers of 1.4 mm with `preserve(face, depth=4.2)`. Rounding could
+  add a fourth.
 - Read parts of build123d 0.13 and later. It moved to OCP 8 in 0.13 and to
   nanocct in 0.15, and `from_cad` and `load_step` failed with both.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`

@@ -125,6 +125,37 @@ def test_gradient_with_kept_columns():
         assert slope[at] == pytest.approx(rise, rel=1e-5, abs=1e-8)
 
 
+@pytest.mark.parametrize("up", ["+x", "-x", "+y", "-y", "+z", "-z"])
+def test_the_plate_is_below_the_first_layer_that_can_have_material(up):
+    """The grid of a drawn part is rounded up to whole cells, and then its last layer is empty."""
+    rng = np.random.default_rng(3)
+    rho, weights = rng.random(SHAPE), rng.normal(size=SHAPE)
+    void = rng.random(SHAPE) < 0.1
+    wide = [(1, 1) if axis == {"x": 1, "y": 0, "z": 2}[up[1]] else (0, 0) for axis in range(3)]
+    inner = tuple(slice(a, a + n) for (a, _), n in zip(wide, SHAPE))
+    small, large = (PrintFilter(up, np.pad(void, pad, constant_values=True), np.pad(0 * void, pad) > 0) for pad in (0, wide))
+    (one, tape), (other, long_tape) = small(np.where(void, 0, rho)), large(np.pad(np.where(void, 0, rho), wide))
+    np.testing.assert_array_equal(other[inner], one)
+    np.testing.assert_array_equal(large.pull_back(np.pad(weights, wide), long_tape)[inner], small.pull_back(weights, tape))
+    cells = np.where(void, 0, rho) > 0.5
+    hanging = unsupported(np.pad(cells, wide), up, np.pad(void, wide, constant_values=True))
+    np.testing.assert_array_equal(hanging[inner], unsupported(cells, up))
+
+
+def test_an_empty_last_layer_does_not_move_the_middle():
+    rng = np.random.default_rng(4)
+    x, void = rng.random(SHAPE), np.zeros(SHAPE, bool)
+    void[-1] = True
+    H = Cone(SHAPE, 1.8)
+    for rule in ({"mirrored": "y"}, {"extruded": "y"}):
+        chain = Shaping(H, H @ np.ones(void.size), void, np.zeros(SHAPE, bool), **rule)
+        rho = chain(x, 4.0)[0]
+        assert not rho[-1].any()
+        np.testing.assert_allclose(rho[:-1], np.flip(rho[:-1], 0), atol=1e-14)
+        if "extruded" in rule:
+            np.testing.assert_allclose(rho[:-1], np.broadcast_to(rho[:1], rho[:-1].shape), atol=1e-14)
+
+
 def test_counting_what_needs_support():
     bridge = np.zeros((3, 9, 6), bool)
     bridge[:, :2] = bridge[:, -2:] = True

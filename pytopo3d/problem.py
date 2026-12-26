@@ -9,6 +9,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 from .core.connectivity import restrains_rigid_motion
+from .core.printing import AXES, extent
 from .geometry import Grid, Surface, _positive, _xyz
 from .utils.assembly import body_forces, build_force_vector, build_supports, incident_nodes
 from .utils.describe import describe
@@ -432,8 +433,10 @@ class Problem:
             depth = _positive(depth, "depth")
             distance = distance_transform_edt(~mask, sampling=self.domain.pitch)
             # A surface already includes the first layer. For masks,
-            # depth is a dilation radius measured between cell centres.
-            mask = distance < depth if face else distance <= depth
+            # depth is a dilation radius measured between cell centres. Three cells of
+            # 1.4 mm are no more and no less than 4.2 mm, whatever the rounding says.
+            near = 1e-9 * self.domain.pitch
+            mask = distance < depth - near if face else distance <= depth + near
         mask = mask & self.domain.inside
         if not mask.any():
             raise ValueError("Region misses the domain")
@@ -563,15 +566,20 @@ class Problem:
             if name is not None and name not in self.cases:
                 raise ValueError(f"There is no load case {name!r}. The cases are {', '.join(self.cases)}")
         for name in self._mirrored:
-            axis = {"x": 1, "y": 0, "z": 2}[name]
-            for mask in (self.obstacle_mask, self.solid_mask):
+            axis = AXES[name]
+            part = extent(~self.obstacle_mask, axis)
+            for mask in (self.obstacle_mask[part], self.solid_mask[part]):
                 if (mask != np.flip(mask, axis)).any():
-                    raise ValueError(f"Cannot mirror {name}: the available or the reserved cells differ between the sides")
+                    raise ValueError(
+                        f"Cannot mirror {name}: the available or the reserved cells differ between the sides. "
+                        "A drawn part needs a pitch that divides its size along this axis"
+                    )
         if self._upward and self._upward[1] in self._mirrored:
             raise ValueError(f"A design printed along {self._upward} cannot be mirrored along the same axis")
         if self._extruded:
-            axis = {"x": 1, "y": 0, "z": 2}[self._extruded]
-            for mask in (self.obstacle_mask, self.solid_mask):
+            axis = AXES[self._extruded]
+            part = extent(~self.obstacle_mask, axis)
+            for mask in (self.obstacle_mask[part], self.solid_mask[part]):
                 if (mask != mask.any(axis=axis, keepdims=True)).any():
                     raise ValueError(
                         f"Cannot extrude along {self._extruded}: the available or the reserved cells change on the way"

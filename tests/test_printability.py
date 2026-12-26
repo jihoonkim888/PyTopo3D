@@ -106,6 +106,32 @@ def test_the_thickness_rule_leaves_no_thin_places():
     assert shares[0] > 0.1 and shares[1] < 0.01
 
 
+def test_the_middle_of_a_half_model_is_no_surface():
+    """A wall three cells thick is one and a half on each side of the middle."""
+    whole, half = problem(12, 12, 12), problem(12, 6, 12)
+    wall = np.zeros((12, 12, 12))
+    wall[4:8] = 1
+    assert topo.printability(whole, wall, thickness=4)["thin_share"] == 0
+    assert topo.printability(half, wall[6:], thickness=4)["thin_share"] > 0.9
+    half.fix(half.domain.faces("ymin"), axes="y")
+    report = topo.printability(half, wall[6:], thickness=4)
+    assert report["thin_share"] == 0 and report["middle_planes"] == ["y = 0 mm"] and "beyond y = 0 mm" in str(report)
+    assert topo.printability(half, wall[6:], thickness=5)["thin_share"] > 0.9
+    half.fix(half.domain.faces("ymin"))  # a wall holds in every direction, and the part ends there
+    assert topo.printability(half, wall[6:], thickness=4)["thin_share"] > 0.9
+
+
+@pytest.mark.parametrize("pitch", [0.7, 1.1, 1.4, 2.5])
+def test_as_thick_as_asked_is_not_thin(pitch):
+    p = topo.Problem(topo.Grid(np.ones((10, 10, 10), bool), pitch=pitch), volume_fraction=0.5)
+    p.fix(p.domain.faces("xmin"))
+    p.force(p.domain.faces("xmax"), total=(0, 0, -1), preserve=False)
+    sheet = np.zeros((10, 10, 10))
+    sheet[:, :, 4:7] = 1
+    for asked, thin in ((round(3 * pitch, 6), 0), (3.2 * pitch, 1)):
+        assert topo.printability(p, sheet, thickness=asked)["thin_share"] == pytest.approx(thin, abs=0.05)
+
+
 def test_nothing_to_print():
     p = problem(4, 4, 4)
     with pytest.raises(ValueError, match="no material"):

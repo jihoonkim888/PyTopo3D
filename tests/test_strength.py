@@ -95,6 +95,35 @@ def test_a_plane_of_symmetry_has_no_edge():
     assert topo.summary(p, full)["design"]["largest_stress"] < 0.9 * topo.stress(p, full).max()
 
 
+def test_a_clamped_half_has_the_stress_of_the_whole():
+    """The peak lies within two cells of the middle plane. The clamp has an edge, the plane has not."""
+    found = []
+    for half in (False, True):
+        y = np.arange(4 if half else 8) + (0 if half else -4) + 0.5
+        cells = np.zeros((y.size, 14, 5))
+        cells[:, :, 0] = 1
+        cells[abs(y) < 1] = 1
+        p = topo.Problem(topo.Box(28, 2 * y.size, 10, pitch=2), volume_fraction=1.0, material=STEEL)
+        p.fix(p.domain.faces("xmin"))
+        p.force(p.domain.faces("xmax", where=cells > 0), total=(0, 0, -50 if half else -100))
+        if half:
+            p.fix(p.domain.faces("ymin"), axes="y")
+        found.append(topo.summary(p, cells)["design"])
+    whole, half = found
+    assert abs(whole["largest_stress_at"][1] - 8) == half["largest_stress_at"][1] <= 4
+    for key in ("largest_stress", "safety_factor", "deflection"):
+        assert half[key] == pytest.approx(whole[key], rel=1e-5)
+
+
+def test_long_numbers_do_not_touch_in_the_table():
+    from pytopo3d.finish import Summary
+
+    values = dict(volume_cm3=17.3, largest_stress=373_582_987.0)
+    text = str(Summary(title="bar", unit="m", stress_unit="per m²", design=values, original=values, notes=[]))
+    assert "373,582,987 per m²  373,582,987 per m²" in text
+    assert len({len(line) for line in text.splitlines() if "original" in line or "²" in line}) == 1
+
+
 def test_every_case_has_its_stress():
     p = bar(12, 4, 4, strength=10.0)
     p.force(p.domain.faces("xmax"), total=(0, 0, -1), case="down")

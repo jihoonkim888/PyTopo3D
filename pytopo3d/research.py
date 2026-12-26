@@ -167,7 +167,7 @@ def _assess(problem, rho, **options):
         name: assess_design(rho, **options, **_physics(problem, forces, fraction))
         for name, forces in problem.cases.items()
     }
-    if len(reports) == 1:
+    if not problem._load_cases:
         return next(iter(reports.values()))
     main = "stl" if rho is None else "physical"
     # A case that the design does not carry at all is harder than any other.

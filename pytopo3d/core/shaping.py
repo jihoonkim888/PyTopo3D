@@ -8,7 +8,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 from .physical import project
-from .printing import AXES, PrintFilter, smaller
+from .printing import AXES, PrintFilter, extent, smaller
 
 
 def sharpen(field, beta, cut):
@@ -52,8 +52,9 @@ class Shaping:
         self.H, self.Hs = H, Hs
         self.void, self.solid = void, solid
         self.free = ~(void | solid)
-        self.mirrored = [AXES[a] for a in mirrored]
-        self.extruded = AXES[extruded] if extruded else None
+        # The grid of a drawn part can end with an empty layer. Its middle is that of the part.
+        self.mirrored = [(AXES[a], extent(~void, AXES[a])) for a in mirrored]
+        self.extruded = (AXES[extruded], extent(~void, AXES[extruded])) if extruded else None
         self.layers = None
         if upward:
             # Reserved cells need something to rest on as well, so that the design comes to
@@ -68,10 +69,13 @@ class Shaping:
 
     def _share(self, field):
         """Average over the cells that have to be alike. This step is its own adjoint."""
-        for axis in self.mirrored:
-            field = 0.5 * (field + np.flip(field, axis))
-        if self.extruded is not None:
-            field = np.broadcast_to(field.mean(axis=self.extruded, keepdims=True), field.shape)
+        if self.mirrored or self.extruded:
+            field = np.array(field)
+        for axis, part in self.mirrored:
+            field[part] = 0.5 * (field[part] + np.flip(field[part], axis))
+        if self.extruded:
+            axis, part = self.extruded
+            field[part] = field[part].mean(axis=axis, keepdims=True)
         return field
 
     def __call__(self, x, beta, cut=0.5):

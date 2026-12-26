@@ -562,7 +562,7 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
         now.rho = model.shaping.finish(now.rho)
         hanging = 0
         if problem._upward:
-            hanging = int(unsupported(now.rho >= 0.5, problem._upward)[problem.solid_mask].sum())
+            hanging = int(unsupported(now.rho >= 0.5, problem._upward, problem.obstacle_mask)[problem.solid_mask].sum())
         goal, cases, limits, residual = model.report(now.rho, power)
     except (RuntimeError, ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
         if calling_user:

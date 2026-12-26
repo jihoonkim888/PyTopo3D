@@ -395,9 +395,9 @@ def _edges(problem, cells):
     """
     near, empty = problem._loaded, ~incident_nodes(cells)
     for c, axis in enumerate((1, 0, 2)):
-        held, across = problem.fixed_dofs[..., c], tuple({0, 1, 2} - {axis})
-        if not ((held | empty).all(across) | ~held.any(across)).all():
-            near = near | held
+        held = problem.fixed_dofs[..., c]
+        plane = (held | empty).all(tuple({0, 1, 2} - {axis}), keepdims=True)
+        near = near | (held & ~plane)
     return near
 
 
@@ -444,17 +444,18 @@ class Summary(dict):
         ]
         blocks = [("", lambda c: c)]
         blocks += [(name, lambda c, name=name: c.get("cases", {}).get(name, {})) for name in new.get("cases", {})]
-        wide = max(22, *(len(name) + 2 for name, _ in blocks))
-        lines = [self["title"], "", " " * wide + "".join(f"{name:>14}" for name, _ in columns)]
+        table = [("", [name for name, _ in columns])]
         for name, part in blocks:
             if name:
-                lines += ["", name]
+                table += [("", []), (name, [])]
             for what, of, key in rows:
                 values = [part(c).get(key) for _, c in columns]
                 if any(v is not None for v in values):
-                    values = ["-" if v is None else f"{_short(v)} {of}".strip() for v in values]
-                    lines.append(f"{what:<{wide}}" + "".join(f"{v:>14}" for v in values))
-        return "\n".join([*lines, "", *self["notes"]])
+                    table.append((what, ["-" if v is None else f"{_short(v)} {of}".strip() for v in values]))
+        first = max(22, *(len(name) + 2 for name, _ in blocks))
+        wide = max(14, *(len(v) + 2 for _, values in table for v in values))
+        lines = [(f"{what:<{first}}" + "".join(f"{v:>{wide}}" for v in values)).rstrip() for what, values in table]
+        return "\n".join([self["title"], "", *lines, "", *self["notes"]])
 
 
 def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None):

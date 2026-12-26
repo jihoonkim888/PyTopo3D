@@ -16,6 +16,12 @@ EXPONENT = (np.log(5) + SHARP * np.log(0.5)) / np.log(0.5 / (1 + np.sqrt(ROUND))
 AXES = {"x": 1, "y": 0, "z": 2}  # storage axis of a direction in [y, x, z] arrays
 
 
+def extent(available, axis):
+    """Index of the layers from the first to the last that can have material along a storage axis."""
+    there = np.flatnonzero(available.any(tuple({0, 1, 2} - {axis})))
+    return (slice(None),) * axis + (slice(there[0], there[-1] + 1) if there.size else slice(None),)
+
+
 def _carriers(layer):
     """The densities of the cell below and its four neighbours. Nothing carries beyond the edge."""
     five = np.zeros((5, *layer.shape))
@@ -52,12 +58,15 @@ class PrintFilter:
 
     void and solid mark cells that keep a density of 0 and 1, whatever lies below them. A
     column of kept cells stands on its lowest one alone. Otherwise the upper ones could rest on
-    their neighbours, and the lower edge of a thick pad would be left in mid-air.
+    their neighbours, and the lower edge of a thick pad would be left in mid-air. The plate is
+    below the first layer that can have material. The grid of a drawn part can begin or end
+    with an empty one.
     """
 
     def __init__(self, up, void, solid, kept=None):
         self.axis, self.down = AXES[up[1]], up[0] == "-"
         self.void, self.solid = self._turn(void), self._turn(solid)
+        self.first = int(np.argmin(self.void.all((0, 1))))
         kept = np.zeros_like(self.void) if kept is None else self._turn(kept)
         self.stacked = kept & np.pad(kept, ((0, 0), (0, 0), (1, 0)))[:, :, :-1]
 
@@ -72,13 +81,13 @@ class PrintFilter:
     def __call__(self, density):
         """Return the printed density and what the gradient needs."""
         given = self._turn(density)
-        printed, tape = given.copy(), []
-        for k in range(1, given.shape[2]):
+        printed, tape = given.copy(), {}
+        for k in range(self.first + 1, given.shape[2]):
             carried, slopes = _largest(printed[:, :, k - 1], self.stacked[:, :, k])
             layer, own, below = smaller(given[:, :, k], carried)
             fixed = self.void[:, :, k] | self.solid[:, :, k]
             layer = np.where(fixed, self.solid[:, :, k], layer)
-            tape.append((np.where(fixed, 0.0, own), np.where(fixed, 0.0, below) * slopes))
+            tape[k] = np.where(fixed, 0.0, own), np.where(fixed, 0.0, below) * slopes
             printed[:, :, k] = layer
         return self._back(printed), tape
 
@@ -86,9 +95,8 @@ class PrintFilter:
         """Turn a gradient in the printed density into one in the given density."""
         flow = self._turn(gradient).copy()
         result = np.empty_like(flow)
-        result[:, :, 0] = 0.0
-        for k in range(flow.shape[2] - 1, 0, -1):
-            own, carried = tape[k - 1]
+        for k in range(flow.shape[2] - 1, self.first, -1):
+            own, carried = tape[k]
             result[:, :, k] = flow[:, :, k] * own
             share = flow[:, :, k] * carried
             below = flow[:, :, k - 1]
@@ -97,19 +105,22 @@ class PrintFilter:
             below[1:] += share[2, :-1]
             below[:, :-1] += share[3, :, 1:]
             below[:, 1:] += share[4, :, :-1]
-        result[:, :, 0] = flow[:, :, 0]
+        result[:, :, :self.first + 1] = flow[:, :, :self.first + 1]
         return self._back(result)
 
 
-def unsupported(cells, up="+z"):
-    """Cells of a design that would be printed in mid-air, with nothing to rest on."""
+def unsupported(cells, up="+z", void=None):
+    """Cells of a design that would be printed in mid-air, with nothing to rest on.
+
+    The first layer rests on the plate, or with void the first one that can have material.
+    """
     cells = np.asarray(cells, bool)
-    turn = PrintFilter(up, cells, cells)._turn
-    layers = turn(cells)
+    helper = PrintFilter(up, np.zeros_like(cells) if void is None else void, cells)
+    layers = helper._turn(cells)
     loose = np.zeros_like(layers)
-    for k in range(1, layers.shape[2]):
+    for k in range(helper.first + 1, layers.shape[2]):
         loose[:, :, k] = layers[:, :, k] & ~_carriers(layers[:, :, k - 1]).any(axis=0)
-    return PrintFilter(up, cells, cells)._back(loose)
+    return helper._back(loose)
 
 
 def support_cells(cells, up="+z"):
