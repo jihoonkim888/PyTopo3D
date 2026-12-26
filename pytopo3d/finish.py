@@ -63,7 +63,7 @@ def _joined(mesh):
     meet = (low[:, None] <= high).all(-1)
     if (meet & meet.T).sum() > len(bodies):  # some boxes meet, not only each with itself
         mesh = trimesh.boolean.union(bodies, engine="manifold")
-        bodies = _bodies(mesh)
+        bodies = _bodies(mesh, made=True)
     return mesh, len(bodies)
 
 

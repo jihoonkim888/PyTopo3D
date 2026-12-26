@@ -14,10 +14,10 @@ measured at twelve depths.
 
 | Pitch (mm) | Updates | Widest bolt, `export_stl` (mm) | Widest bolt, `export_part` (mm) | Volume of the part (cm³) |
 |---:|---:|---:|---:|---:|
-| 4 | 200 | 2.8 | 6.6 | 156.0 |
-| 3 | 350 | 3.5 | 6.6 | 150.6 |
-| 2.5 | 279 | 5.0 | 6.6 | 149.7 |
-| 2 | 400 | 7.1 | 6.6 | 150.1 |
+| 4 | 200 | 2.8 | 6.6 | 155.9 |
+| 3 | 350 | 3.5 | 6.6 | 150.5 |
+| 2.5 | 279 | 5.0 | 6.6 | 149.6 |
+| 2 | 400 | 7.1 | 6.6 | 150.0 |
 
 No part reaches outside the original, and no kept cell is empty in any of them.
 
@@ -52,13 +52,14 @@ smooth, projected or only full and empty cells.
 
 | Result | Parts |
 |---|---:|
-| Closed when read back, and nothing outside the drawn part | 3,807 |
-| Saved with a warning, since the drawn part touches itself along a line | 18 |
-| Refused by `load_stl` for the same reason | 375 |
+| Closed when read back, and nothing outside the drawn part | 3,805 |
+| Saved with a warning, since the file touches itself along a line | 20 |
+| Refused by `load_stl`, since the drawn part does | 375 |
 
 A hole that just reaches a face touches it along such a line. Four triangles can
 share an edge there, and many programs call the file open. `load_stl` refuses a
-part with such an edge. In the 18 other parts it first appears in the saved file.
+part with such an edge. In 18 of the 20 saved files the drawn part touches itself
+too, without such an edge. In the other two the design does.
 
 ## Reproduce
 

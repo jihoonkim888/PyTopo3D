@@ -56,8 +56,9 @@ problem.preserve(part.faces(type="cylinder", radius=6), depth=6)       # around 
 
 - `pitch` is the size of one cell. Start coarse. A finer grid shows thinner
   members and takes much longer.
-- `depth` says how far behind a face the material is kept, in mm. Keep at least
-  two cells around a hole, or its wall can come out thinner than drawn.
+- `depth` says how far behind a face the material is kept, in mm. The plate here
+  is 12 mm thick, so all of it stays. Keep at least two cells around a hole, or
+  its wall can come out thinner than drawn.
 - `volume_fraction` counts the kept regions too.
 - `Material` takes the stiffness in N/mm² and the Poisson ratio. These are
   for aluminum. The shape hardly depends on the stiffness, the sag does.
@@ -147,7 +148,7 @@ problem.fix(part.faces("ymin", where=screws))
 STL has no units, so check the size first. If `load_stl` stops with
 `STL crosses cell centres`, change the pitch a little, say from 2.5 to 2.4.
 To cut the result as above, use `trimesh.load("mount.stl")` in place of
-`as_mesh(original)`.
+`as_mesh(original)`, and leave out the line that reads the STEP file.
 
 ## Stiffer with the same material
 
