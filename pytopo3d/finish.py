@@ -350,10 +350,10 @@ def summary(problem, design, *, g_per_cm3=None, use_gpu=False, matrix_free=None)
             cells = _cells(mesh, d)
             if not isinstance(d, Box):
                 # Rounding must not decide about a centre on a drawn face. The grid already has.
-                # Without the part it is not known which faces are drawn. The others keep a
-                # distance of gap / threshold from a centre outside, see _contour.
+                # Without the part it is not known which faces are drawn, and _contour lets
+                # the others come as near as 0.001 cells to a centre outside.
                 known = part is not None and part.is_volume
-                _, most = _least_and_most(mesh, d, NEAR if known else NEAR / 20)
+                _, most = _least_and_most(mesh, d, NEAR if known else NEAR / 40)
                 if known:
                     least, wide = _least_and_most(part, d)
                     most &= wide & ~least

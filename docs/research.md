@@ -68,10 +68,11 @@ places it half a pitch inward. See the [analytical checks](verification/independ
   mask it is an inclusive centre-to-centre dilation radius. Neither rule
   reconstructs a continuous offset on a curved face.
 - `topo.load_stl("stock.stl", pitch=1)` samples centres from the minimum
-  STL corner and rejects ambiguous samples. Overlapping bodies count as one. A final partial interval can
-  extend beyond the part. Inspect bounds and occupancy. Grid face
-  selectors operate on the six outer planes. For bore walls and other
-  CAD faces see [STEP, CadQuery and build123d](cad.md).
+  STL corner and rejects ambiguous samples. Overlapping bodies count as one.
+  Bodies that only touch are refused, so join them in a CAD program first.
+  A final partial interval can extend beyond the part. Inspect bounds and
+  occupancy. Grid face selectors operate on the six outer planes. For bore
+  walls and other CAD faces see [STEP, CadQuery and build123d](cad.md).
 
 ## Run or replay
 

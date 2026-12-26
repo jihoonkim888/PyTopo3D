@@ -25,9 +25,9 @@ def _crossings(triangles, nx, ny, shift):
     low = np.maximum(0, np.ceil(corners.min(1)).astype(np.int64))
     high = np.minimum([nx, ny], np.floor(corners.max(1)).astype(np.int64) + 1)
     width = np.maximum(0, high - low)
-    # A face parallel to the ray can't contribute a signed crossing.
-    # Skip it before dividing by the projected area.
-    width[areas == 0] = 0
+    # A face parallel to the ray can't contribute a signed crossing, and one that lies
+    # between two rows or columns of lines meets none.
+    width[(areas == 0) | (width == 0).any(axis=1)] = 0
     work = np.concatenate([[0], width.prod(axis=1).cumsum()])
     start = 0
     while work[start] < work[-1]:
@@ -82,8 +82,8 @@ def windings(triangles, shape, shift):
 def reached(triangles, shape, lines, least):
     """Cells [x, y, z] in which a line along z runs through a body, and the columns that can be read.
 
-    lines x lines of them pass through every cell. Shorter runs than least do not count, and
-    neither do lines that pass an opening. A column needs one line that does not.
+    lines x lines of them pass through every cell. Runs through material shorter than least do
+    not count, and neither do lines that pass an opening. A column needs one line without.
     """
     nx, ny, nz = shape
     parts = list(_crossings(triangles * [lines, lines, 1], lines * nx, lines * ny, SHIFTS[0]))
@@ -92,13 +92,17 @@ def reached(triangles, shape, lines, least):
     order = np.lexsort((z, line))
     line, z, sign = line[order], z[order], sign[order]
     total = np.bincount(line, sign, lines**2 * nx * ny).astype(int)
+    # In how many bodies a line runs after each crossing. It starts and ends in none.
     depth = sign.cumsum() - (total.cumsum() - total)[line]
-    runs = (line[1:] == line[:-1]) & (depth[:-1] != 0) & (np.diff(z) > least)
-    runs = np.flatnonzero(runs & (total[line[:-1]] == 0))
+    closed = total[line] == 0
+    enters, leaves = closed & (depth == sign), closed & (depth == 0)
+    line, low, high = line[enters], z[enters], z[leaves]
+    long = high - low > least
+    line, low, high = line[long], low[long], high[long]
     # The first cell of a run and the one after its last.
-    first = np.clip(np.floor(z[runs] + least).astype(int), 0, nz)
-    after = np.clip(np.ceil(z[runs + 1] - least).astype(int), first, nz)
-    x, y = line[runs] // (lines * ny) // lines, line[runs] % (lines * ny) // lines
+    first = np.clip(np.floor(low + least).astype(int), 0, nz)
+    after = np.clip(np.ceil(high - least).astype(int), first, nz)
+    x, y = line // (lines * ny) // lines, line % (lines * ny) // lines
     count = np.zeros((nx, ny, nz + 1), dtype=np.int32)
     np.add.at(count, (x, y, first), 1)
     np.add.at(count, (x, y, after), -1)
@@ -177,7 +181,13 @@ def sample_stl(path, shape, *, threshold=0.5, stl_origin=None, pitch=1.0, overla
     rounding = 0.0 if stl_origin is None else _to_grid(mesh, stl_origin, pitch, xyz, padding)
     drop_collapsed(mesh)
     if mesh.is_empty or not mesh.is_volume or not np.isfinite(mesh.vertices).all():
-        raise ValueError("Expected a closed, consistently oriented STL volume")
+        message = "Expected a closed, consistently oriented STL volume"
+        if np.unique(mesh.edges_sorted, axis=0, return_counts=True)[1].max(initial=0) > 2:
+            message += (
+                ". Some edges join more than two triangles, as where bodies touch. "
+                "Join them in a CAD program"
+            )
+        raise ValueError(message)
     # From an exterior zero at -0.5 to a cell centre at 0.5 with density
     # rho <= 1, a crossing is at -0.5 + threshold/rho, at least threshold - 0.5.
     overhang = np.array([-mesh.bounds[0], mesh.bounds[1] - xyz])

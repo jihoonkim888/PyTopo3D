@@ -99,6 +99,16 @@ def test_bodies_may_overlap_or_be_inside_out(cells):
     np.testing.assert_array_equal(cells(turned), cells(box(14)))
 
 
+def test_bodies_that_touch_are_joined_or_named(cells, tmp_path):
+    """Two boxes share a face, and two foils thinner than the shortest run overlap."""
+    long = trimesh.creation.box((8, 4, 4)).apply_translation((2, 0, 0))
+    np.testing.assert_array_equal(cells(long), cells(box(4), box(4, (4, 0, 0))))
+    with pytest.raises(ValueError, match="where bodies touch"):
+        topo.load_stl(tmp_path / "part.stl", pitch=1)
+    foils = [trimesh.creation.box(bounds=[[-2, -2, a], [2, 2, b]]) for a, b in ((0.25, 0.2506), (0.2504, 0.2512))]
+    assert cells(*foils).shape == (5, 5, 1)
+
+
 def test_an_opening_wider_than_a_cell_is_refused(cells):
     lid_missing = box(20)
     lid_missing.update_faces(lid_missing.face_normals[:, 2] < 0.5)
