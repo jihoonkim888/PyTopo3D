@@ -74,6 +74,10 @@ include = ["pytopo3d*"]
     "docs/lighten-a-part.md",
     "docs/flat-bracket.md",
     "docs/training-data.md",
+    "docs/loads-and-limits.md",
+    "docs/printing.md",
+    "docs/strength.md",
+    "docs/own-goals.md",
     "docs/limitations.md",
 ]
 

@@ -1,17 +1,39 @@
 # Limits of the solver
 
-- **One load case.** Adding forces combines them in one right-hand side.
-  Independent load cases, worst-case objectives and stress constraints
-  are outside the solver. Choose a different formulation for those tasks.
+- **Static loads.** Several [load cases](loads-and-limits.md), own weight and
+  turning loads are static. Forces without a case, or with the same one, act
+  together. There is no buckling, fatigue, vibration, impact, contact or
+  large deflection.
+- **The CPU for the wider problems.** Load cases, limits, own weight,
+  rules for the shape and [own goals](own-goals.md) use the CPU and the
+  [method of moving asymptotes](verification/general.md). Every case takes
+  its own solve in every update. The cases run side by side, but a single solve
+  uses one core. One load under one volume keeps the earlier optimizer and can
+  use a GPU.
+- **Local minima.** Each optimizer ends in some local minimum. On three small
+  problems the two differed by up to 10% in compliance, in both directions.
+  `infeasible` is a local answer as well.
 - **One GPU per solve.** The [batch example](../examples/15_gpu_batch.py)
   runs independent cases. Each grid, multigrid hierarchy and work space
   must fit on its own device.
-- **One objective.** The design minimizes compliance under a bound on
-  material volume. It cannot minimize mass under a stiffness constraint,
-  impose buckling limits or certify strength.
+- **Limits.** The built-in limits are volume and displacement. `optimize` warns if
+  a limit does not hold in the end. It cannot limit stress. The
+  [stress of a finished design](strength.md) is an estimate that reads low
+  in thin branches and small holes and high at round and slanted surfaces. It has
+  no finite value at a sharp inner corner.
+- **Materials.** One linear elastic material. Plastics creep, so a printed part
+  that carries a load for months keeps bending. Prints are weaker across their
+  layers. Neither is part of the analysis.
+- **Printing.** The [layer rule](printing.md) knows one slope, 45 degrees, and
+  the six directions of the grid. It ignores bridges, warping, print time and
+  the strength between layers. Reserved cells without a load are not carried,
+  since nothing gets stiffer by it. The thickness rule was checked on small grids.
+  No design made with these rules has been printed or loaded in a machine yet.
 - **Discretization.** The analysis uses small-strain isotropic elasticity
   on cubic hexahedra. The defaults are unit pitch, Poisson ratio 0.3,
-  unit solid modulus and a relative stiffness floor of 1e-9. The
+  unit solid modulus and a relative stiffness floor of 1e-9. A bent beam
+  comes out too stiff on a coarse grid. With eight cells over its height that
+  is 1% at a Poisson ratio of 0.3 and 6% at 0.48, with four cells 4% and 15%. The
   [CAD adapter](cad.md) maps selected planar and cylindrical faces of
   one solid to a grid. It cannot resolve assemblies, contact, arbitrary
   surface tractions or features smaller than the pitch. Unstructured
@@ -44,8 +66,11 @@
 - **Saved parts.** `export_part` gives the drawn size to the faces and holes
   that the design reaches. The outer borders of kept regions, excluded
   passages and all new surfaces follow the grid. A curved face is saved as
-  flat triangles, within 1/200 of the pitch for a CAD part. `summary` bends
-  whole cells and does not check strength.
+  flat triangles, within 1/200 of the pitch for a CAD part. A STEP file keeps
+  what is left of the drawn faces and has one flat face for every triangle of the
+  new surface. It has no smooth new surfaces, features or history. `summary` bends
+  whole cells. Cells that touch only along an edge look stiffer there than in the
+  file, so repeat it with half the pitch if its notes mention them.
 - **Pictures.** `topo.draw` ends the surface at the faces of the design
   space, where the exported STL can end half a cell further in. On a
   12 × 4 × 6 grid the drawn cantilever encloses 113 cells and its STL 77.

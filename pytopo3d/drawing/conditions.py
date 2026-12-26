@@ -70,6 +70,8 @@ class Conditions:
     passages: list  # regions that stay empty
     counts: tuple  # loads, supports and passages, also those that are not drawn
     available: int  # cells
+    weighs: bool = False  # it carries its own weight, which has no arrows
+    case: str = ""  # the only load case that is shown
 
     @property
     def boxed(self):
@@ -105,24 +107,34 @@ class Conditions:
     def caption(self):
         named = zip(self.counts, ("load", "support", "passage"))
         said = [f"{n:,} {name}{'s' * (n != 1)}" for n, name in named if n or name != "passage"]
-        return " + ".join(said)
+        if self.weighs:
+            said = ["own weight", *said[not self.counts[0] :]]
+        return f"case {self.case}: " * bool(self.case) + " + ".join(said)
 
 
-def read(problem):
-    """Turn the arrays of a Problem into symbols. The problem is not changed."""
+def read(problem, case=None):
+    """Turn the arrays of a Problem into symbols, with the loads of one case or of all. The problem is not changed."""
     turn = lambda a: np.moveaxis(np.asarray(a), 0, 1)
     inside, excluded = turn(problem.domain.inside), turn(problem.excluded)
-    fixed, force = turn(problem.fixed_dofs), turn(problem.nodal_forces)
+    fixed = turn(problem.fixed_dofs)
     solid = inside & ~excluded
     # A force on a held translation goes straight into the support. A node with no other is left out.
-    acting = np.where(((force != 0) & ~fixed).any(-1, keepdims=True), force, 0.0)
+    # What acts in every case is drawn once.
+    fields = problem._arrows
+    if case is not None:
+        name = problem._case_name(case)
+        fields = fields[:1] + [f for n, f in zip(problem._load_cases, fields[1:]) if n == name]
+    cases = [turn(f) for f in fields]
+    acting = [np.where(((f != 0) & ~fixed).any(-1, keepdims=True), f, 0.0) for f in cases]
+    cases = [np.any([f.any(-1) for f in kind], axis=0) for kind in (cases, acting)]
     holes, inner = _passages(~inside), _parts(excluded & inside)
     space, empty = inside.copy(), excluded & inside
     for box, part in holes:
         space[box] |= part
         empty[box] |= part
     blocks, supports, held = _supports(fixed, solid, empty)
-    loads, applied = _loads(acting, solid, empty)
+    found = [_loads(f, solid, empty) for f in acting if f.any()]
+    loads, applied = [load for some, _ in found for load in some], sum(n for _, n in found)
     for support in supports:
         support.busy = _under_arrows(support, loads, SPACING * max(solid.shape))
     return Conditions(
@@ -132,10 +144,12 @@ def read(problem):
         blocks=blocks,
         supports=supports,
         loads=loads,
-        reserved=_reserved(turn(problem.solid_mask), force.any(-1), acting.any(-1), blocks),
+        reserved=_reserved(turn(problem.solid_mask), *cases, blocks),
         passages=[Region(part, _low(box)) for box, part in _largest(holes + inner)],
         counts=(applied, held, len(holes) + len(inner)),
         available=int(solid.sum()),
+        weighs=problem._weight_per_volume is not None,
+        case=case or "",
     )
 
 
@@ -324,7 +338,9 @@ def _supports(fixed, solid, empty):
                 around = tuple(slice(max(s.start - 1, 0), s.stop + 1) for s in box)
                 nodes = np.zeros(told[around].shape, bool)
                 nodes[tuple(slice(s.start - a.start, s.stop - a.start) for s, a in zip(box, around))] = part
-                blocks.append(_skin(nodes, _low(around), solid, max(0, round(THIN * longest) - 1), bits))
+                # Thick enough to be seen, but no thicker than a quarter of the hole and one cell.
+                grow = min(max(0, round(THIN * longest) - 1), sorted(np.ptp(np.argwhere(part), axis=0))[1] // 4)
+                blocks.append(_skin(nodes, _low(around), solid, grow, bits))
                 _tell(told, edge, box, part, bits)
     for f in sorted(flats, key=lambda f: (-int(f.squares.sum()), BELOW.index((f.axis, f.end)))):
         if id(f) not in walls and (f.held & ~told[f.nodes] & ~edge[f.nodes]).any():

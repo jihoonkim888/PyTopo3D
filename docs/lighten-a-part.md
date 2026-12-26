@@ -47,7 +47,7 @@ cq.exporters.export(plate.union(arm).cut(bolts).cut(pin), "bracket.step")
 import pytopo3d as topo
 
 part = topo.load_step("bracket.step", pitch=4)
-problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
+problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33, density=2.7, strength=276))
 problem.fix(part.faces("xmin"))                                        # sits on the machine
 problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))  # 50 kg in N
 problem.preserve(part.faces("xmin"), depth=12)                         # the plate
@@ -60,19 +60,25 @@ problem.preserve(part.faces(type="cylinder", radius=6), depth=6)       # around 
   is 12 mm thick, so all of it stays. Keep at least two cells around a hole, or
   its wall can come out thinner than drawn.
 - `volume_fraction` counts the kept regions too.
-- `Material` takes the stiffness in N/mm² and the Poisson ratio. These are
-  for aluminum. The shape hardly depends on the stiffness, the sag does.
+- `Material` takes the stiffness in N/mm² and the Poisson ratio, then the density
+  in g/cm³ and the strength in N/mm². These are for aluminum 6061-T6. The shape
+  hardly depends on the stiffness, the deflection does.
 
 ## Find the shape
 
 ```python
-settings = topo.OptimizationSettings(rmin=1.5, projection=True, continuation_interval=20)
+settings = topo.OptimizationSettings(
+    rmin=1.5, projection=True, continuation_interval=20, gain_tolerance=0.001
+)
 result = topo.optimize(problem, settings)
 print(result.info["stop_reason"], topo.evaluate(problem, result)["flags"])
 ```
 
-Go on if it prints `converged []`. A flag names a check that failed, such as
-a lost load path. See [output checks](verification/output-quality.md).
+Go on if it prints `converged []` or `settled []`. A run settles once 50 more
+updates made the part less than 0.1% stiffer. That is what `gain_tolerance` asks
+for, and it can [halve a long run](verification/stopping.md#stop-on-a-small-gain).
+A flag names a check that failed, such as a lost load path. See
+[output checks](verification/output-quality.md).
 
 `result.draw()` shows the design in a notebook, and
 `result.draw().save("bracket.png")` writes a picture.
@@ -85,27 +91,33 @@ every face and hole that the design reaches has its drawn size.
 
 ```python
 result.export_part("bracket-light.stl")
-print(result.summary("bracket-light.stl", g_per_cm3=2.7))  # aluminum
+print(result.summary("bracket-light.stl"))
 ```
 
 ```text
 bracket-light.stl: one closed piece, 132 × 80 × 80 mm
 
-                          original   this design
-volume                     297 cm³       156 cm³
-weight                       803 g         421 g
-sag along the load      0.00813 mm     0.0201 mm
-largest movement        0.00995 mm     0.0236 mm
+                            original   this design
+volume                       297 cm³       156 cm³
+weight                         803 g         421 g
+deflection under load     0.00812 mm     0.0201 mm
+largest displacement      0.00996 mm     0.0236 mm
+largest stress              2.93 MPa      6.20 MPa
+safety factor                      -          44.5
 
 No material lies outside the original part, so every hole is open to its drawn size.
-Movements come from the 4 mm grid. Strength is not checked.
+Displacements and stresses come from the 4 mm grid. The stress leaves out what lies within 2 cells of a support or a load.
+The largest stress is at (32, -16, -28) mm. At a sharp inner corner it grows with every finer grid.
 ```
 
 The other surfaces show the cells of the grid. A finer `pitch` makes these
-smaller. The sag is the movement of the pin under the 50 kg. It says nothing
-about strength. Check the final file in a separate analysis before you load it.
+smaller. The deflection is how far the pin moves under the 50 kg. The stress is an
+[estimate from the grid](strength.md). Check the final file in a separate analysis
+before you load it.
 
-An existing file is never overwritten, so save the next version under a new name.
+For a CAD program save `bracket-light.step` as well. The bolt holes and the pin
+hole are still cylinders there. The new surface consists of small flat faces. An
+existing file is never overwritten, so save the next version under a new name.
 
 ## Start from an STL file
 
@@ -152,14 +164,15 @@ def arm_problem(height, fraction):
 flat, tall = arm_problem(12, 1.0), arm_problem(40, 12 / 40)
 stiffer = topo.optimize(tall, settings)
 now = topo.evaluate(flat, np.ones(flat.domain.shape))["physical"]["compliance"]
-print("sag", now / 5.9, stiffer.info["compliance"] / 5.9)  # mm
+print("deflection", now / 5.9, stiffer.info["compliance"] / 5.9)  # mm
 ```
 
-The sag drops from 2.3 mm to 0.14 mm with the same amount of plastic. Most of
+The deflection drops from 2.3 mm to 0.14 mm with the same amount of plastic. Most of
 the gain comes from the extra height.
 
 ## What this does not tell you
 
-PyTopo3D finds a stiff shape for one set of loads. It does not check
-strength, fatigue or buckling, and a part that meets several loads in turn
-needs a run for each. Read the [limits](limitations.md).
+This part is made for one load. If it meets several in turn, give each its own
+case, see [loads and limits](loads-and-limits.md). [Strength](strength.md) shows how
+to estimate the stress. Nothing here covers fatigue or buckling. Read the
+[limits](limitations.md).

@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier versions, which used it. `settings.to_dict()` writes
   `matrix_free=true` for the new default. See
   [migration](docs/verification/migration.md).
+- Loads on slanted and round CAD faces, and on those between two planes of the
+  grid, are spread over all eight nodes of each cell. They acted up to half a
+  cell in front of the face before. Designs with such loads can change. See
+  [migration](docs/verification/migration.md).
 
 ### Added
 
@@ -45,8 +49,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the holes and faces that it reaches have their drawn size on every grid.
   `trim_to` takes another shape, for example to give a design of one layer of
   cells its width. See [save a part](docs/python-api.md#save-a-part).
-- Print volume, weight and sag of a design next to those of the original with
+- Print volume, weight and deflection of a design next to those of the original with
   `result.summary("part.stl", g_per_cm3=2.7)` or `topo.summary`.
+- Stop a run once more updates hardly help. With `gain_tolerance=0.001` in
+  `OptimizationSettings`, `top3d` or `--gain-tolerance`, a run ends when 50
+  updates lowered the compliance by at most 0.1%. See
+  [stopping on a small gain](docs/verification/stopping.md#stop-on-a-small-gain).
+- Give loads that act at different times their own case with
+  `force(..., case="handling")`. The design is made for the worst case, or for a
+  weighted sum. `topo.draw(problem, case="handling")` shows one case alone. See
+  [loads and limits](docs/loads-and-limits.md).
+- Find the lightest design in which no point moves further than a limit. Leave
+  out `volume_fraction` and call `problem.limit_displacement(0.5)`.
+- Count the weight of the design itself with `problem.gravity()` and turn a
+  surface with `problem.torque`.
+- Design parts that print without supports with
+  `problem.self_supporting("+z")`, leave out thin branches with
+  `min_thickness`, and use `mirror` and `extrude`. `topo.printability` counts
+  supports in six directions. See [printing](docs/printing.md).
+- Estimate the von Mises stress and the safety factor in `summary`, or read the
+  stress at every node from `topo.stress`. `topo.materials` holds typical
+  values of five materials. See [strength](docs/strength.md).
+- Save a design as STEP with `export_part("part.step")`. The drawn faces and
+  holes stay exact.
+- Minimize or limit [your own function](docs/own-goals.md) of a design.
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`
@@ -65,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   builds for x86-64 and ARM on Linux, macOS and Windows. trimesh must be 4.5 or
   later.
 - Take every conda package from conda-forge in `environment.yml`.
+- `Problem(volume_fraction=...)` is now optional.
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
 - `plotly` is no longer a dependency.
@@ -98,6 +125,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through cell centres.
 - Leave closed cavities of an STL design space empty. They were filled with
   material.
+- Keep three layers of 1.4 mm with `preserve(face, depth=4.2)`. Rounding could
+  add a fourth.
 - Read parts of build123d 0.13 and later. It moved to OCP 8 in 0.13 and to
   nanocct in 0.15, and `from_cad` and `load_step` failed with both.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`

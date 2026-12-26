@@ -101,6 +101,7 @@ drawing.save("run.gif", fps=10)      # one saved state per frame
 | `info` | None | Dictionary from `top3d` for an array design |
 | `view` | (-55, 28) | Azimuth and elevation of the viewer in degrees. Azimuth 0 looks from positive x, 90 from positive y. |
 | `theme` | "auto" | "light", "dark", or automatic. The notebook and the page then follow their surroundings, and pictures are light. |
+| `case` | None | Name of a [load case](loads-and-limits.md) to show alone. By default the loads of all cases are drawn. |
 
 `Result.draw` takes the same options. A GIF needs `save_history=True` and
 shows at most 50 states unless you raise `frames`. A PNG needs about 2.5 GB

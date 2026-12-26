@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import scipy.sparse as sp
+import scipy.sparse.linalg
 
 from pytopo3d.core.compliance import element_compliance
 
@@ -21,6 +22,9 @@ class DensityEvaluator:
         gradient = (self.H.T @ (field.ravel(order="F") / self.Hs)).reshape(self.shape, order="F")
         gradient[self.obstacle_mask] = 0.0
         return gradient
+
+    def respond(self, modulus, loads, starts):
+        raise NotImplementedError("Several loads run on the CPU only")
 
     def evaluate(self, xPhys, penal: float, projection_derivative=None):
         """Return compliance and derivatives with respect to the design variables."""
@@ -84,13 +88,47 @@ class ComplianceEvaluator(DensityEvaluator):
         self.E0 = E0
         self.Emin = Emin
 
-    def _energy(self, modulus):
+    def _stiffness(self, modulus):
+        """Assembled stiffness between the free components."""
         xp = self.xp
         values = xp.kron(modulus.ravel(order="F"), self.KE.ravel())
         self.K.data.fill(0)
         xp.add.at(self.K.data, self.dup2uniq, values)
         free = self.freedofs0
-        Kff = self.K[free, :][:, free]
+        return self.K[free, :][:, free]
+
+    def _flat(self, field):
+        """A nodal field (component, z, y, x) in the order of the degrees of freedom."""
+        return np.asarray(field, dtype=float).transpose(1, 3, 2, 0).ravel()
+
+    def respond(self, modulus, loads, starts):
+        """Displacements under several loads as (component, z, y, x) fields. CPU only.
+
+        One factorization serves all loads, so the starting fields are not needed.
+        """
+        ny, nx, nz = self.shape
+        K, free = self._stiffness(modulus).tocsc(), self.freedofs0
+        factor = sp.linalg.splu(K, permc_spec="MMD_AT_PLUS_A", options=dict(SymmetricMode=True))
+        self.residual, fields = 0.0, []
+        for load in loads:
+            rhs, u = self._flat(load)[free], np.zeros(self.ndof)
+            if rhs.any():
+                u[free] = factor.solve(rhs)
+                miss = np.linalg.norm(K @ u[free] - rhs) / np.linalg.norm(rhs)
+                self.residual = max(self.residual, float(miss))
+            fields.append(u.reshape(nz + 1, nx + 1, ny + 1, 3).transpose(3, 0, 2, 1))
+        if not self.residual <= 1e-4:
+            raise RuntimeError(f"Linear solve failed: relative residual {self.residual:.3g}")
+        return fields
+
+    def mutual_energy(self, u, v):
+        """u_e' K v_e per cell for two fields of respond, without the modulus."""
+        u, v = (self._flat(f)[self.edofMat.astype(int) - 1] for f in (u, v))
+        return ((u @ self.KE) * v).sum(axis=1).reshape(self.shape, order="F")
+
+    def _energy(self, modulus):
+        xp = self.xp
+        Kff, free = self._stiffness(modulus), self.freedofs0
         rhs = self.F[free]
         try:
             uf = self.solver_func(Kff, rhs)

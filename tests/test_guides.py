@@ -24,13 +24,16 @@ def follow(tmp_path, monkeypatch):
     """Execute the Python blocks of a guide in order. A small update budget keeps it quick."""
     solve = topo.optimize
 
-    def run(name, updates, **numbers):
+    def run(name, updates, coarse=None, **numbers):
         def short(problem, settings):
             return solve(problem, dataclasses.replace(settings, maxloop=updates))
 
         monkeypatch.setattr(topo, "optimize", short)
         monkeypatch.chdir(tmp_path)
         text = (DOCS / name).read_text(encoding="utf-8")
+        if coarse:
+            assert text.count(coarse[0]) == 1
+            text = text.replace(*coarse)
         for key, value in numbers.items():
             text, found = re.subn(rf"^{key} = \d+$", f"{key} = {value}", text, flags=re.M)
             assert found == 1
@@ -54,6 +57,34 @@ def test_training_data(follow, tmp_path):
     np.testing.assert_allclose(
         names["again"]["physical"]["compliance"], sample["compliance"], rtol=1e-4
     )
+
+
+def test_loads_and_limits(follow, tmp_path):
+    names = follow("loads-and-limits.md", updates=4, coarse=("pitch=1.25", "pitch=2.5"))
+    assert set(names["result"].info["cases"]) == {"load", "wrench"}
+    assert [limit["at_most"] for limit in names["lightest"].info["limits"]] == [0.5, 0.7]
+    assert set(names["report"]["cases"]) == {"flight", "handling"}
+    assert (tmp_path / "loads.png").exists() and (tmp_path / "arm.stl").exists()
+
+
+def test_printing(follow, tmp_path):
+    pytest.importorskip("cadquery")
+    names = follow("printing.md", updates=6)
+    second = names["second"]
+    np.testing.assert_allclose(second.density, second.density[::-1], atol=1e-9)
+    assert (tmp_path / "bracket.stl").exists() and (tmp_path / "bracket.step").exists()
+
+
+def test_strength(follow, capsys):
+    names = follow("strength.md", updates=20)
+    assert names["stress"].shape == names["problem"].fixed_dofs.shape[:3]
+    assert "safety factor" in capsys.readouterr().out
+
+
+def test_own_goals(follow):
+    names = follow("own-goals.md", updates=6)
+    assert names["held"].info["limits"][1]["name"] == "tilt"
+    assert names["result"].info["goal"] == "compact"
 
 
 def test_flat_bracket(follow):

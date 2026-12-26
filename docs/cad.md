@@ -48,7 +48,10 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
   axis misses the wall. Only planar and cylindrical faces support this
   transfer. Other surfaces may bound the design volume.
 - `fix` constrains node translations. It does not simulate bolt contact
-  or reserve material. `force` splits one total among all selected faces
+  or reserve material. Fix the bores if the bolts alone hold the part, and the
+  whole back if it sits flat on something stiff. This choice matters more than
+  the grid. One bracket deflected by 0.014 mm on its bores and 0.008 mm on its back.
+- `force` splits one total among all selected faces
   by area. `problem.pressure(tip, 3.)` would apply 3 N/mm² inward, adding
   a force of −96 N along x. Force and pressure preserve their adjacent
   cells by default.
@@ -62,11 +65,12 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
 result = topo.optimize(problem, topo.OptimizationSettings(projection=True))
 result.export_part("bracket-light.stl")
 print(result.summary("bracket-light.stl", g_per_cm3=7.85))
+result.export_part("bracket-light.step")    # for a CAD program
 ```
 
 The design is trimmed once with the solid. The bores and faces that it
 reaches have their drawn size, whatever the pitch. `summary` prints the
-volume, the weight and the sag next to those of the original. See
+volume, the weight and the deflection next to those of the original. See
 [save a part](python-api.md#save-a-part) for the details.
 
 ## Why compare two mounting regions?
@@ -112,9 +116,16 @@ the adjacent cell centres with the selected CAD face. On axis i the
 sample weight is the grid face area times the absolute i component of
 the CAD normal. Crossing counts already scale with projected area, so
 summing the three contributions integrates the squared normal components.
-The adapter rescales each face's weights to its CAD area and distributes
-each sample equally to the four grid nodes. It uses the outward CAD
-normal at the crossing for pressure.
+The adapter rescales each face's weights to its CAD area. It spreads each
+sample over the eight nodes of its cell with the shape functions of the
+element at the crossing. This keeps the force and its moment exact, also for
+a crossing outside the cell. Some nodes behind a curved or slanted face then
+get a small force the other way. A face on a grid plane loads its four nodes
+alone. In one bracket on a 2.5 mm grid these opposing forces made up a tenth of
+the load of a bore. `topo.draw` shows each share where the face is. `fix` holds
+the four nodes in front of each crossing. The adapter uses the outward CAD normal
+at the crossing for pressure. The cells that a load on a round face reserves form
+one layer without gaps.
 
 Inspect `surface.mapping` before solving. Each entry gives the CAD and
 raw sampled areas, CAD and mapped centroids, and the largest offset from
@@ -123,9 +134,12 @@ is 52.15 mm² versus 50.27 mm² in CAD and the maximum offset is 0.323 mm.
 The tip area is 32 mm² with zero offset. Missing or ambiguous crossings,
 a raw area error over 25% or centroid displacement over one pitch can
 prevent transfer. These are coarse screens. Area normalization preserves
-a specified total force. Moments use the **mapped** nodes, and curved
+a specified total force, and its moment is that of the crossings. Curved
 pressure resultants depend on the sampled normals. Compare
 `problem.resultant(about=...)` with the intended force and moment.
+Version 0.6.1 and earlier put each sample on the four nodes in front of it
+alone, which moved the force by up to half a cell. See
+[migration](verification/migration.md).
 
 The solver still uses cubic elements. STL checks resample the output on
 that grid. They do not verify a continuous contact surface, local stress

@@ -19,7 +19,7 @@ from scipy.spatial import cKDTree
 from skimage.measure import find_contours
 
 import pytopo3d as topo
-from pytopo3d.core.physical import project
+from pytopo3d.core.physical import project, unproject
 from pytopo3d.drawing import Drawing, outline, save_space, surface
 from pytopo3d.drawing.conditions import read
 from pytopo3d.drawing.picture import Picture
@@ -267,37 +267,64 @@ def test_cut_edges_run_where_the_density_passes_the_level(cells):
         assert max(cKDTree(a).query(b)[0].max(), cKDTree(b).query(a)[0].max()) < 0.01  # thinned to 0.006
 
 
-@pytest.mark.parametrize("level", [0.5, 0.1])
-def test_light_is_the_sum_over_all_rays(level):
-    """The drawing leaves out rays that cannot matter. This adds up every one of them."""
-    rho, view = wavy(9, 7, 5), (-55, 28)
+def lit(rho, view=(-55, 28), level=0.5):
     s = surface.shape(rho, view, level=level)
-    v, n = s.vertices, s.normals
+    return s.vertices, s.normals, s.light
+
+
+@pytest.mark.parametrize("level", [0.5, 0.1])
+def test_light_is_that_of_very_many_rays(level):
+    """The drawing sends 45 rays to every corner. This sends 600 of them to some."""
+    rho, view = wavy(9, 7, 5), (-55, 28)
+    v, n, light = lit(rho, view, level)
+    some = np.random.default_rng(0).choice(np.flatnonzero(n @ surface.camera(*view)[2] > 0.05), 400, replace=False)
+    v, n, light = v[some], n[some], light[some]
     padded = np.pad(rho.astype(np.float32), 2)
     far, steep = 0.6 * max(padded.shape), max(4, 0.5 / level)
 
-    def arrives(way, steps):
-        t = 0.45 + (far - 0.45) * np.linspace(0, 1, steps) ** 1.6
-        width = np.minimum(np.r_[np.diff(t), t[-1] - t[-2]], 1.5)
+    def arrives(way):
+        t = np.arange(0.45, far, 0.5)
         at = (v + 1.5 + 0.35 * n)[:, None] + t[:, None] * way
         there = map_coordinates(padded, np.moveaxis(at, 2, 0).astype(np.float32), order=1)
-        return np.exp(-2.2 * (np.clip((there - level) * steep + 0.5, 0, 1) * width).sum(1))
+        return np.exp(-1.1 * np.clip((there - level) * steep + 0.5, 0, 1).sum(1))
+
+    def spiral(count):
+        k = np.arange(count) + 0.5
+        return k / count, np.pi * (1 + 5**0.5) * k
 
     right, up, eye = surface.camera(*view)
     lamp, second = outline.unit(-0.56 * right + 0.86 * up + 0.67 * eye), outline.unit(0.9 * right + 0.2 * up + 0.5 * eye)
     x = outline.unit(np.cross(lamp, [0, 0, 1.0]))
     y = np.cross(lamp, x)
-    lamps = [outline.unit(lamp + 0.11 * (np.cos(t) * x + np.sin(t) * y)) for t in np.arange(5) * 0.4 * np.pi]
-    i = np.arange(64) + 0.5
-    z, around = 1 - i / 32, np.pi * (1 + 5**0.5) * i
-    sky = np.stack([np.sqrt(1 - z * z) * np.cos(around), np.sqrt(1 - z * z) * np.sin(around), z], 1)
+    share, turn = spiral(40)
+    places = [lamp + 0.155 * np.sqrt(s) * (np.cos(a) * x + np.sin(a) * y) for s, a in zip(share, turn)]
+    key = np.clip(n @ lamp, 0, 1) * np.mean([arrives(outline.unit(way)) for way in places], 0)
+    share, turn = spiral(600)
+    z = 1 - 2 * share
+    sky = np.stack([np.sqrt(1 - z * z) * np.cos(turn), np.sqrt(1 - z * z) * np.sin(turn), z], 1)
     facing = np.clip(n @ sky.T, 0, 1)
-    key = np.clip(n @ lamp, 0, 1) * np.mean([arrives(way, 26) for way in lamps], 0)
-    shares = [w * (0.45 + 0.275 * (way[2] + 1)) * arrives(way, 14) for w, way in zip(facing.T, sky)]
+    shares = [w * (0.45 + 0.275 * (way[2] + 1)) * arrives(way) for w, way in zip(facing.T, sky)]
     ambient = np.sum(shares, 0) / facing.sum(1)
-    light = (0.85 * key + 0.1 * np.clip(n @ second, 0, 1) + 0.34 * ambient) * np.clip(ambient / 0.72, 0, 1) ** 0.35
-    np.testing.assert_allclose(s.light, light, atol=2e-3)
-    assert np.median(surface.tone(s.light)) > 0.3  # not black, also at a low level
+    full = (0.85 * key + 0.1 * np.clip(n @ second, 0, 1) + 0.34 * ambient) * np.clip(ambient / 0.72, 0, 1) ** 0.35
+    off = np.abs(surface.tone(light) - surface.tone(full))
+    assert off.mean() < 0.015 and np.quantile(off, 0.99) < 0.1
+    assert np.median(surface.tone(light)) > 0.3  # not black, also at a low level
+
+
+def test_a_shadow_has_no_patches():
+    rho = np.zeros((44, 40, 40))
+    rho[:4] = 1  # a wall
+    rho[4:, 14:26, 24:28] = 1  # and an arm in front of it
+    v, n, light = lit(rho, (-50, 14))
+    wall = (np.abs(v[:, 0] - 4) < 0.6) & (n[:, 0] > 0.99) & (v[:, 2] < 23)
+    v, grey = v[wall], surface.tone(light[wall])
+    under = np.abs(v[:, 1] - 20) < 4
+    height = np.round(v[under, 2]).astype(int)
+    down = np.array([grey[under][height == h].mean() for h in range(22, 2, -1)])
+    assert down[0] < down[-1] - 0.1 and (np.diff(down) > -0.01).all()
+    # A place looks like those around it.
+    near = cKDTree(v[:, 1:]).query_ball_point(v[:, 1:], 2.0)
+    assert np.abs(grey - [grey[i].mean() for i in near]).max() < 0.05
 
 
 def test_shape_meets_a_held_block_without_a_gap():
@@ -319,6 +346,18 @@ def test_projected_design_is_drawn_from_the_density_before_it():
 
 
 # A run -------------------------------------------------------------------------------
+
+
+def test_a_printed_design_does_not_show_its_layers():
+    """The layers come after the projection. Undone in full they would be steps on the surface."""
+    problem = beam()
+    rho = project(np.random.default_rng(0).random(SHAPE), 16.0, np)[0]
+    plain = topo.draw(problem, rho, info={"projection_beta": 16.0})
+    problem.self_supporting("+z")
+    printed = topo.draw(problem, rho, info={"projection_beta": 16.0})
+    np.testing.assert_allclose(plain._density, np.moveaxis(unproject(rho, 16.0), 0, 1))
+    np.testing.assert_allclose(printed._density, np.moveaxis(unproject(rho, 4.0), 0, 1))
+    assert plain._level == printed._level == pytest.approx(0.5)
 
 
 def test_replay_starts_with_the_passage_empty(solved):
@@ -497,6 +536,40 @@ def test_the_level_of_the_command_line_is_kept():
         assert not len(Drawing(beam(), np.full(SHAPE, density), level=level)._design.faces)
     assert len(Drawing(beam(), np.full(SHAPE, 0.00005), level=0.00001)._design.faces)
     assert len(surface.shape(np.ones((3, 2, 2)), (-55, 28), level=0.0).faces)
+
+
+def test_a_short_fold_is_drawn_only_at_an_outline():
+    picture = Picture(read(beam()), (-55, 28), fine=2)
+    depth, edge = np.full((200, 300), -np.inf), np.zeros((200, 300), bool)
+    depth[20:180, 20:280] = 0
+    edge[20, 20:280] = True  # the outline of the body
+    edge[60, 40:55] = True  # a dash
+    edge[100, 40:140] = True  # a long fold
+    edge[21:50, 200] = True  # a short one that begins at the outline
+    edge[20:26, 240] = True  # and a speck there
+    kept = picture._long(edge.copy(), depth, depth == 0)
+    assert kept[20, 20:280].all() and kept[100, 40:140].all() and kept[22:50, 200].all()
+    assert not kept[60].any() and not kept[22:26, 240].any()
+
+
+def test_a_head_without_its_arrow_is_no_mark():
+    problem = topo.Problem(topo.Box(20, 20, 20), volume_fraction=0.5)
+    problem.fixed_dofs[:, 0] = True
+    problem.nodal_forces[6:15, 6:15, 20, 2] = 1.0  # out of the top, in sight
+    conditions, body = read(problem), surface.shape(np.ones((20, 20, 20)), (-55, 28))
+    (load,) = conditions.loads
+    heads = []
+
+    class Counted(Picture):
+        def polygon(self, corners, depth, colour, lift):
+            heads.append(colour)
+
+    Counted(conditions, (-55, 28), fine=2, shape=body)
+    assert heads.count("pen") == len(load.points)
+    heads.clear()
+    load.points[: len(load.points) // 2, 2] = 15.5  # these end just above the top
+    Counted(conditions, (-55, 28), fine=2, shape=body)
+    assert heads.count("pen") == len(load.points) - len(load.points) // 2
 
 
 def test_dark_png(tmp_path):

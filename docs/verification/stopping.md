@@ -65,6 +65,35 @@ final changes were 0.008223, 0.006360 and 0.004953. In a separate diagnostic,
 substituting the reference OC update in the single-update run reproduced
 both reference iteration counts and both binary fields.
 
+## Stop on a small gain
+
+The last percent of stiffness can take most of the updates. Set
+`gain_tolerance=0.001` to stop once the compliance at the current state is at
+most 0.1% below its value 50 updates earlier. Both states must belong to the
+final stage. The current value must also lie within 0.1% of the lowest one of
+that stage, so that a run does not end while the compliance climbs. The result
+then reports `stop_reason="settled"`. Its layout can still move, so use the
+default rule for a comparison between solvers.
+[Huang and Xie](https://doi.org/10.1016/j.finel.2007.06.006) also stop on the
+change of the compliance over several iterations.
+
+The table applies the rule to the recorded compliance of ten packaged
+benchmarks. The rule changes no update, so these are the states at which a run
+would have ended.
+
+| Case | Updates with the default rule | Updates until settled | Compliance above the converged design |
+|---|---:|---:|---:|
+| Arch | 569 | 355 | 0.29% |
+| Canopy | 702 | 460 | 0.34% |
+| Clearance | 1,238 | 633 | 0.67% |
+| Dome | 563 | 463 | 0.16% |
+| Fork | 783 | 738 | 0.07% |
+| Pedestal | 425 | 260 | 0.11% |
+| Portal | 1,157 | 611 | 0.96% |
+| Rotor | 422 | 422 | 0% |
+| Spire | 496 | 496 | 0% |
+| Vault | 880 | 412 | 0.72% |
+
 ## Choice of count
 
 [Top3d](https://www.top3d.app/) checks a maximum design change.

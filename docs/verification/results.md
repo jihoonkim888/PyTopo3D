@@ -1,7 +1,9 @@
 # Numerical review and measured results
 
 For what is new in 0.7.0 see the [matrix-free CPU solver](cpu-matrix-free.md),
-[saved parts](parts.md) and [starting from another design](initial-guess.md).
+[saved parts](parts.md), [load cases and limits](general.md),
+[printing](printing.md), [stress](strength.md) and
+[starting from another design](initial-guess.md).
 For 0.6.0 see the [Dome and cantilever timings](gpu-performance.md),
 [GPU solver checks](../matrix-free.md) and [mount and gripper records](../industrial.md#recorded-results).
 See the [current stopping checks](stopping.md) for the paired Top3d
@@ -13,8 +15,9 @@ See the [development study](research-results.md) for CAD load transfer, independ
 All 57 GPU tests passed on an RTX 4090 with CuPy 14.3.0. Cantilever, MBB,
 Clearance, Pedestal and Rotor stopped after the same number of updates as with
 0.6.1 on the same machine. No density differed by more than 1e-5 and no cell
-changed sides at 0.5. In two runs each, the times of the three larger problems
-agreed within 10% and the memory was equal.
+changed sides at 0.5. In three runs each, the times of the three larger problems
+agreed within 10% and the memory was equal. For a problem with two load cases and
+its own weight, `summary`, `evaluate` and `stress` agreed with the CPU to 1e-7.
 
 ## Local 0.6.0 checks
 

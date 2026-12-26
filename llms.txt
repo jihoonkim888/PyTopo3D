@@ -1,10 +1,12 @@
 # PyTopo3D
 
-> Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The research API is available in PyTopo3D 0.6.0 and later.
+> Python 3D topology optimization by SIMP. Static loads, isotropic linear elasticity, stiffest design for a volume or lightest design for a limit on the displacement. The research API is available in PyTopo3D 0.6.0 and later.
 
 Install with python -m pip install pytopo3d==0.7.0 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.7.0" to read single-solid STEP files and shapes from CadQuery or build123d. To draw a part in Python, install cadquery too. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. Its matrix-free solver needs only NumPy and SciPy, and matrix_free=False selects a direct one. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy, from "pytopo3d[gpu]==0.7.0", and a visible device. To distribute independent solves, use one process per visible device.
 
-New in 0.7.0: result.export_part("part.stl") saves a design trimmed with the STEP or STL part it came from, so the holes and faces that it reaches have their drawn size. result.summary("part.stl", g_per_cm3=2.7) gives volume, weight and sag next to those of the original. topo.draw(problem) shows loads, supports and passages before a solve, topo.draw(problem, result) adds the design, and .save writes PNG, HTML or GIF. The drawn surface is not the exported STL. optimize and top3d accept initial_guess, a [y, x, z] density array to start near. For a projected result pass result.filtered_density. The start can change the final design.
+New in 0.7.0: result.export_part("part.stl") saves a design trimmed with the STEP or STL part it came from, so the holes and faces that it reaches have their drawn size. result.summary("part.stl", g_per_cm3=2.7) gives volume, weight and deflection next to those of the original. topo.draw(problem) shows loads, supports and passages before a solve, topo.draw(problem, result) adds the design, and .save writes PNG, HTML or GIF. The drawn surface is not the exported STL. optimize and top3d accept initial_guess, a [y, x, z] density array to start near. For a projected result pass result.filtered_density. The start can change the final design. OptimizationSettings(gain_tolerance=0.001) stops a run once more updates hardly help, which can halve a long run.
+
+Also new in 0.7.0: loads that act at different times get case="name" in problem.force, pressure or torque, and the design is made for the worst case. case="all" joins every other case and is not solved alone. Leave out volume_fraction and call problem.limit_displacement(mm) for the lightest part. No point then moves further. Set projection=True. problem.gravity needs Material(density=...). problem.self_supporting("+z"), min_thickness(mm), mirror and extrude shape a part for printing, and topo.printability counts supports. result.summary() gives weight, deflection, von Mises stress and a safety factor. topo.materials has PLA, ABS, aluminum, titanium and steel in N and mm. result.export_part("part.step") saves STEP. Use only the numbers the user gave. If a load, a support or a material is missing, ask. Draw the problem before you solve. Read stop_reason, limits and flags before you report a result, and repeat topo.summary of the saved STL with half the pitch.
 
 ## Start
 
@@ -20,13 +22,17 @@ New in 0.7.0: result.export_part("part.stl") saves a design trimmed with the STE
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
 - [Make a STEP or STL part lighter or stiffer and keep its mounting holes](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/lighten-a-part.md)
-- [Save a part with exact holes, its weight and its sag](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
+- [Save a part with exact holes, its weight and its deflection](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Design a flat bracket for 3D printing without supports](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/flat-bracket.md)
+- [Design for several load cases, or the lightest part under a deflection limit](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/loads-and-limits.md)
+- [Design a part that prints without supports, with a minimum thickness](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/printing.md)
+- [Estimate stress and the safety factor](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/strength.md)
+- [Use your own objective or constraint function](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/own-goals.md)
 - [Create 3D training data for machine learning](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/training-data.md)
 - [Draw a problem and its design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/drawing.md)
 - [Python API and STL workflow](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Supported problems](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/capabilities.md)
-- [Limits including multiple load cases and stress constraints](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/limitations.md)
+- [Limits of the solver, such as buckling, fatigue and stress constraints](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/limitations.md)
 - [Troubleshooting](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/troubleshooting.md)
 - [Load preservation and output verification](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/output-quality.md)
 - [Check binary and STL outputs](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/11_output_quality.py)

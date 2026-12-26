@@ -38,6 +38,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | continuation_interval | Positive update count between stages. Both ramps share the same clock. |
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
+| gain_tolerance, gain_steps | Default None and 50. With `gain_tolerance=0.001` a run also stops once the last 50 updates of the final stage lowered the compliance by at most 0.1%. See [stopping on a small gain](verification/stopping.md#stop-on-a-small-gain). |
 | use_gpu | Default False (CPU). True requires CuPy and a visible CUDA device. The returned density is a NumPy array on both paths. |
 | matrix_free | Default None selects the [matrix-free solver](matrix-free.md) on both devices, like True. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
 
@@ -50,7 +51,7 @@ Both request one final objective evaluation.
 | Field | Interpretation |
 |---|---|
 | solver | Backend actually used. Require "CuPy" for a GPU comparison. |
-| stop_reason | `converged` means the stopping rule was met, including at the last allowed update. `maxloop` means the budget expired first. A completely prescribed design is evaluated at step zero. |
+| stop_reason | `converged` means the stopping rule was met, including at the last allowed update. `settled` means that more updates hardly helped, as set by `gain_tolerance`. `maxloop` means the budget expired first. A completely prescribed design is evaluated at step zero. |
 | stable_steps, convergence_steps | Current and required counts. Both appear in callback states too. The counter is zero at initialization and at stage transitions. Any larger change resets it. |
 | fixed_design | True when prescribed material exhausts the budget. No free update is needed and `stable_steps` stays zero. |
 | iterations, change | Completed updates and final stopping measure. |
@@ -153,12 +154,59 @@ Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an
 example that supplies both arrays. An STL cannot specify supports or loads.
 
+## Several loads, limits and rules for the shape
+
+`topo.optimize` takes a `Problem`. Beyond one load and one volume a problem can
+hold the following. All of it is new in 0.7.0 and runs on the CPU.
+The guides on [loads and limits](loads-and-limits.md), [printing](printing.md) and
+[own goals](own-goals.md) show it at work.
+
+| Call | Meaning |
+|---|---|
+| `Problem(domain, volume_fraction=None, material=...)` | Without a volume fraction the design is as light as the limits allow. |
+| `Material(E, nu, density=None, strength=None, unit=None)` | Density in g/cm³ for `gravity` and `summary`, strength for the safety factor. With `unit="mm"` the modulus and the strength are in MPa, and a grid in cm or m converts them. `topo.materials` holds a few. |
+| `force(..., case="name")`, `pressure(..., case=...)`, `torque(surface, moment, case=...)` | Loads with the same case act together. `case="all"` acts in every case. Either all loads name a case or none does. |
+| `cases`, `resultant(about=(0, 0, 0), case="name")` | The nodal forces `[y, x, z, component]` of every case by name, and the force and the moment that those of one case add up to. Both leave the own weight out. |
+| `gravity(direction="-z", acceleration=9.80665)` | The own weight, in every case. Forces must be in newtons. |
+| `combine_cases("worst")`, `combine_cases("sum", name=weight)` | Make the largest deflection of any case small (default), or the weighted sum of the compliances. |
+| `limit_displacement(at_most, where=None, direction=None, case=None)` | No point of the design moves further than this, in one or all cases. `where="load"` bounds the deflection, `where=surface` the mean displacement of a surface, whose cells are then reserved unless `preserve=False`. |
+| `minimize(function)`, `limit(function, at_most)` | [Your own goal or limit](own-goals.md). |
+| `mirror("xy")`, `extrude("y")` | Both halves along x and along y alike, or one section all along y. The design space has to be alike as well. The solve is not faster. |
+| `self_supporting("+z")` | Every cell rests on the layer below, for printing along this direction. |
+| `min_thickness(length)` | No branches or walls thinner than this, in domain units, outside reserved cells. |
+
+The deflection is the mean displacement of the loaded points along the load.
+
+`result.info` then has the usual fields and these:
+
+| Field | Interpretation |
+|---|---|
+| cases | For each case `deflection`, `largest_displacement`, `compliance` and `force` (the sum of the applied forces and the own weight). |
+| limits | For each limit `name`, `value`, `at_most` and `met`. A limit counts as met up to 0.1% above its bound. |
+| goal, objective | What was minimized and its value. |
+| compliance | The largest compliance of any case. |
+| stop_reason | `converged` or `settled`, since `gain_tolerance` is 0.001 here unless you set it. `infeasible` means that the run found no design within the limits. |
+| returned_update | The update whose design came back. It is the last one unless that broke a limit which an earlier one met. |
+| update | `MMA`, the [method of moving asymptotes](verification/general.md). |
+
+`topo.optimize(problem, settings, callback=function)` calls the function in every
+update with a dict: `iteration`, `density`, `objective`, `compliance`,
+`volume_fraction`, `violation` (of the worst limit, as a share of its bound),
+`change`, `stable_steps`, `penal` and `projection_beta`. With a projection the
+objective and the compliance there are those of a [slightly thinned copy](verification/general.md#webs-that-hold-together-only-along-edges).
+`logging.getLogger("pytopo3d").setLevel(logging.WARNING)` silences the log.
+
+`topo.evaluate` reports every case under `cases`, puts the hardest one first and
+checks the limits on the solid cells. `topo.printability(problem, design,
+thickness=None)` counts material in mid-air for six printing directions, closed
+hollows and thin places.
+
 ## Save a part
 
-`export_part` saves a design as an STL trimmed with the part it came from.
+`export_part` saves a design as an STL or STEP file trimmed with the part it came from.
 Every face and hole that the design reaches comes out as drawn. The other
 surfaces show the cells of the grid, and a smaller pitch makes them finer.
-`summary` weighs the file and bends it under the load of the problem. Both are
+`summary` weighs an STL and bends it under the loads of the problem. Both are
 new in 0.7.0.
 
 ```python
@@ -182,6 +230,15 @@ existing file is kept and raises `FileExistsError`, so use a new name for every
 run. For a density array use `topo.export_part(problem, density, path)` and
 `topo.summary(problem, path)`.
 
+A path that ends in `.step` cuts the drawn CAD part once with the design. Its
+remaining faces stay exact, so a bolt hole is still a cylinder. Every triangle
+of the new surface becomes one flat face. A file with 15,000 of them takes about
+16 seconds and 34 MB, and 100,000 are the most. Other programs open and turn such a
+file slowly. A larger pitch gives fewer faces, and an STL is quicker to look at. This
+needs `pytopo3d[cad]` and a part from `load_step` or `from_cad`, a box, or a CAD solid
+or STEP file in `trim_to`. `summary` does not read STEP. Pass it the result, or save
+the design as STL as well.
+
 | Argument of export_part | Meaning |
 |---|---|
 | trim_to | The shape to trim with, as a closed trimesh mesh, a CAD solid or the path of a STEP or STL file. A mesh or STL uses the coordinates of the problem. A CAD solid counts in mm and a STEP file in its own unit, and both are converted. By default a grid from `load_step`, `from_cad` or `load_stl` uses its own part and a `Box` its faces. A problem loaded from a file has lost its part and needs it again. It may be wider than the grid, which gives a design of one layer of cells its width. |
@@ -200,14 +257,16 @@ Pass it the result instead.
 
 | Key | Meaning |
 |---|---|
-| design, original | `volume_cm3`, `weight_g` with `g_per_cm3`, `sag`, `largest_movement`, `largest_movement_at` and `solver`. The original is the part that the grid came from. A `Box` and a problem loaded from a file have none. |
+| design, original | `volume_cm3`, `weight_g` with `g_per_cm3` or `Material.density`, `deflection`, `largest_displacement`, `largest_displacement_at`, `largest_stress`, `largest_stress_at`, and `solver`. With `Material.strength` the design also has a `safety_factor`. The original is the part that the grid came from. A `Box` and a problem loaded from a file have none. With several load cases all but the first two are under `cases`. |
 | pieces, outside_original_cm3 | Separate bodies in the file and what lies outside the original. |
 | missing_kept_cells | Reserved cells without material, including those that a load reserves. |
 | notes | The sentences below the table. |
 
-`sag` is the movement of the loaded places along the load, averaged by force.
+`deflection` is the displacement of the loaded places along the load, averaged by force.
 It is absent if the forces point in different directions. The analysis takes
-every cell of the problem as full or empty. It says nothing about strength.
+every cell of the problem as full or empty. The stress is the von Mises stress away
+from supports and loads, see [how far to trust it](strength.md#how-far-to-trust-the-number).
+`topo.stress(problem, design, *, case=None)` returns it for every node.
 `topo.evaluate(..., stl_path=...)` compares an STL with the cells. A trimmed part
 differs from them along its faces on purpose, so check it with `summary`. The
 [study of saved parts](verification/parts.md) compares both functions with
@@ -258,6 +317,8 @@ volume screens fail. See [measured values](verification/output-quality.md#automa
 This snippet continues the projected export above. The assessment uses
 the supplied densities as they are. For custom problems include the original
 `force_field`, `support_mask`, `obstacle_mask` and resolved `solid_mask`.
+Next to `nodal_forces` and `fixed_dofs` a `body_force=(0, 0, -7.7e-5)` adds the
+weight of the material, here of steel in N/mm³.
 For custom STL levels pass the matching `threshold` to both checks.
 For geometry alone call `inspect_stl("part.stl", rho.shape, solid_mask=pads)`
 from `pytopo3d.core.quality` with the same boundary inputs. Pass `use_gpu=True` to request CuPy and set `stl_path`

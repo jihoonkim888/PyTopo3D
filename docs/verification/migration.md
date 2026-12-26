@@ -32,9 +32,20 @@
   same reason, or if only a sharp tip reaches into its last layer. So take the
   counts from the mask. An opening wider than a cell in the top or bottom raises
   an error where only a shell of cells came back before.
-- The first CPU solve that does not name a solver gives a notice, and so does the
-  first STL design space. The two notices of 0.6.0, on the stopping rule and on STL
-  smoothing, have retired. Both defaults stay.
+- Loads on slanted and round faces of a STEP or CAD part, and on faces between
+  two planes of the grid, now spread over all eight nodes of each cell that the
+  face crosses. Every share acts where the face is, no longer up to half a cell
+  in front of it. The cells that such a load
+  reserves now form one layer. Before, a round face could leave gaps where two of
+  them only shared an edge. A design with such loads can change, and the first of
+  them in a program brings a notice. Loads on grid planes and all supports stay
+  the same.
+- A saved problem with load cases, limits, own weight, rules for the shape, a
+  density or a strength has the schema `pytopo3d.problem/2`. Earlier versions
+  cannot read it. Other problems keep schema 1 and their fingerprint.
+- The first CPU solve that does not name a solver gives a notice. So do the first STL
+  design space and the first load on such a CAD face. The two notices of 0.6.0, on
+  the stopping rule and on STL smoothing, have retired. Both defaults stay.
 
 ## From 0.5.0 to 0.6.0
 
