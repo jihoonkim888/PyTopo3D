@@ -2,7 +2,6 @@
 
 import numpy as np
 import pytest
-import warnings
 import trimesh
 
 from pytopo3d.core.optimizer import top3d
@@ -92,20 +91,3 @@ def test_perforated_cantilever(tmp_path):
     assert abs(rho[region].mean() - 0.4) < 0.005
     surface = voxel_to_stl(rho, smooth_mesh=False)
     assert surface.is_watertight and surface.volume > 0
-
-
-def test_transition_notice_once_across_solve_and_export(monkeypatch):
-    from pytopo3d.utils import release_notice
-
-    monkeypatch.setattr(release_notice, "_warned", set())
-    with warnings.catch_warnings():
-        warnings.filterwarnings("error", message=r"PyTopo3D 0\.6\.0")
-        old = top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1, convergence_steps=1)
-        voxel_to_stl(old, smooth_mesh=False)
-    with pytest.warns(UserWarning, match=r"PyTopo3D 0\.6\.0") as notices:
-        warnings.simplefilter("always")
-        for _ in range(2):
-            rho = top3d(4, 3, 2, .6, 3., 1.6, .5, maxloop=1)
-            voxel_to_stl(rho)
-    assert sum("convergence_steps=1" in str(n.message) for n in notices) == 1
-    assert sum("smooth_mesh=True" in str(n.message) for n in notices) == 1

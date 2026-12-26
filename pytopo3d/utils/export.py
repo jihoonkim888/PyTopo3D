@@ -11,7 +11,6 @@ from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
 from .later import Later
-from .release_notice import warn_once
 
 plt = Later("matplotlib.pyplot")
 trimesh = Later("trimesh")
@@ -61,7 +60,7 @@ def voxel_to_stl(
     level: float = 0.5,
     padding: int = 1,
     fix_mesh: bool = True,
-    smooth_mesh: bool | None = None,
+    smooth_mesh: bool = False,
     smooth_iterations: int = 5,
     upscale_factor: Optional[int] = None,
     *,
@@ -114,10 +113,6 @@ def voxel_to_stl(
         raise ValueError("upscale_factor must be a positive integer or None")
     if not isinstance(preserve_boundaries, bool):
         raise TypeError("preserve_boundaries must be boolean")
-    if smooth_mesh is None:
-        if not preserve_boundaries:
-            warn_once("export")
-        smooth_mesh = False
     if preserve_boundaries:
         if (isinstance(projection_beta, bool) or not isinstance(projection_beta, Real)
                 or not 1 <= projection_beta <= 16):

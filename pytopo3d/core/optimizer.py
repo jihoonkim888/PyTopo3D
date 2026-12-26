@@ -9,7 +9,6 @@ from numbers import Integral, Real
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
-from pytopo3d.utils.release_notice import warn_once
 import scipy.sparse as sp
 
 
@@ -318,8 +317,6 @@ def top3d(
         nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask,
         nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
-    if convergence_steps == 3:
-        warn_once("stopping")
     solid_mask = resolve_solid_mask(
         shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
         obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,
