@@ -16,7 +16,7 @@ def cantilever(volume_fraction):
 
 
 def stand_in(result):
-    """A 0/1 prediction with a flaw: a finished design that is broken in two."""
+    """A design with a flaw, cut to 0 and 1: a finished one that is broken in two."""
     cells = (result.density >= 0.5).astype(float)
     cells[:, 5:7] = 0
     return cells
@@ -44,21 +44,21 @@ def run():
     full = topo.optimize(problem, settings)
 
     # Replace this line by your own array in [y, x, z] order, for example
-    # prediction = np.load("prediction.npy")
-    prediction = stand_in(full)
+    # other = np.load("design.npy")
+    other = stand_in(full)
 
     # Refine at the final settings. Keep the state before the first update.
     states = []
     short = replace(settings, maxloop=10, beta_continuation=False)
-    refined = topo.optimize(problem, short, initial_guess=prediction, callback=states.append)
+    refined = topo.optimize(problem, short, initial_guess=other, callback=states.append)
 
     # Evaluation needs full reserved cells and empty excluded cells. Work on a copy.
-    checked = np.where(problem.solid_mask, 1.0, prediction)
+    checked = np.where(problem.solid_mask, 1.0, other)
     checked[problem.obstacle_mask] = 0
     refinement = show(
         problem,
         {
-            "prediction": checked,
+            "other design": checked,
             "first state": states[0]["density"],
             "refined": refined,
             "full run": full,

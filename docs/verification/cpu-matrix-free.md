@@ -12,30 +12,29 @@ used one thread.
 
 An evaluation is one solve plus the filter and the gradient. The times are
 medians while the densities change slightly, as during an optimization.
-"Estimated work" is the [estimate that picks the solver](../matrix-free.md#on-the-cpu).
-"Default" is the solver that `matrix_free=None` selects.
 
-| Grid | Cells | Estimated work | SciPy (ms) | PyPardiso, 4 threads (ms) | Matrix-free (ms) | Default |
-|---|---:|---:|---:|---:|---:|---|
-| 8 × 6 × 6 | 288 | 2.9e7 | 14 | 6 | 5 | direct |
-| 13 × 9 × 9 | 1,053 | 3.8e8 | 135 | 25 | 13 | PyPardiso, else matrix-free |
-| 18 × 12 × 10 | 2,160 | 1.5e9 | 331 | 48 | 20 | matrix-free |
-| 24 × 14 × 13 | 4,368 | 6.3e9 | 1,071 | 125 | 36 | matrix-free |
-| 32 × 16 × 16 | 8,192 | 2.2e10 | 3,422 | 333 | 62 | matrix-free |
-| 40 × 16 × 16 | 10,240 | 2.7e10 | 5,332 | 486 | 72 | matrix-free |
-| 125 × 4 × 2 | 1,000 | 1.1e7 | 16 | 16 | 14 | direct |
-| 250 × 3 × 3 | 2,250 | 2.8e7 | 40 | 29 | 34 | direct |
-| 270 × 4 × 4 | 4,320 | 1.1e8 | 107 | 66 | 40 | PyPardiso, else matrix-free |
-| 150 × 7 × 7 | 7,350 | 1.1e9 | 514 | 170 | 74 | matrix-free |
-| 400 × 6 × 6 | 14,400 | 1.3e9 | not run | 305 | 137 | matrix-free |
-| 40 × 25 × 1 | 1,000 | 1.6e8 | 72 | 16 | 20 | PyPardiso, else matrix-free |
-| 60 × 36 × 1 | 2,160 | 6.7e8 | 213 | 36 | 40 | PyPardiso, else matrix-free |
-| 90 × 48 × 1 | 4,320 | 2.3e9 | 578 | 74 | 85 | matrix-free |
-| 120 × 80 × 1 | 9,600 | 1.4e10 | not run | 236 | 298 | matrix-free |
-| 60 × 40 × 2 | 4,800 | 3.1e9 | 749 | 91 | 52 | matrix-free |
+| Grid | Cells | SciPy (ms) | PyPardiso, 4 threads (ms) | Matrix-free (ms) |
+|---|---:|---:|---:|---:|
+| 8 × 6 × 6 | 288 | 14 | 6 | 5 |
+| 13 × 9 × 9 | 1,053 | 135 | 25 | 13 |
+| 18 × 12 × 10 | 2,160 | 331 | 48 | 20 |
+| 24 × 14 × 13 | 4,368 | 1,071 | 125 | 36 |
+| 32 × 16 × 16 | 8,192 | 3,422 | 333 | 62 |
+| 40 × 16 × 16 | 10,240 | 5,332 | 486 | 72 |
+| 125 × 4 × 2 | 1,000 | 16 | 16 | 14 |
+| 250 × 3 × 3 | 2,250 | 40 | 29 | 34 |
+| 270 × 4 × 4 | 4,320 | 107 | 66 | 40 |
+| 150 × 7 × 7 | 7,350 | 514 | 170 | 74 |
+| 400 × 6 × 6 | 14,400 | not run | 305 | 137 |
+| 40 × 25 × 1 | 1,000 | 72 | 16 | 20 |
+| 60 × 36 × 1 | 2,160 | 213 | 36 | 40 |
+| 90 × 48 × 1 | 4,320 | 578 | 74 | 85 |
+| 120 × 80 × 1 | 9,600 | not run | 236 | 298 |
+| 60 × 40 × 2 | 4,800 | 749 | 91 | 52 |
 
-On wide plates of one cell the matrix-free solver takes up to 26% longer than
-PyPardiso on four threads.
+The matrix-free solver was faster on every grid that SciPy ran. On plates of
+one cell and on one slender beam it took up to 26% longer than PyPardiso on four
+threads.
 
 ## A beam to convergence
 

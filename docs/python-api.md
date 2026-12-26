@@ -39,7 +39,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
 | use_gpu | Default False (CPU). True requires CuPy and a visible CUDA device. The returned density is a NumPy array on both paths. |
-| matrix_free | Default None picks a direct or a [matrix-free solver](matrix-free.md) on the CPU, by the size and shape of the grid, and the matrix-free solver on GPU. True always selects matrix-free. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
+| matrix_free | Default None selects the [matrix-free solver](matrix-free.md) on both devices, like True. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
 
 ## Interpret the result
 
@@ -141,12 +141,76 @@ assert not rho[~inside].any()
 mesh = topo.voxel_to_stl(rho, level=0.5, smooth_mesh=False)
 ```
 
-The importer samples and fills a surface. A 16 × 4 × 8 bounding box
-at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts from the mask.
+The importer sends 20 lines through every cell along each axis. A cell counts if
+one of them passes through the part there, so also if the part fills only some of
+it. Thin walls stay, but a rod thinner than a quarter of the pitch can be missed.
+Cavities stay empty. The cells are centered at whole multiples of the pitch, so a
+16 × 4 × 8 bounding box at pitch 1 gives a 17 × 5 × 9 grid here. Derive counts
+from the mask. An opening wider than a cell in the top or bottom raises an error.
+A missing side wall counts as closed.
 Keep the original mesh, pitch and transform if coordinates matter.
 Use this default loading only if the fixed face and loaded edge touch
 material. See [custom boundaries](../examples/08_bracket.py) for an
 example that supplies both arrays. An STL cannot specify supports or loads.
+
+## Save a part
+
+`export_part` saves a design as an STL trimmed with the part it came from.
+Every face and hole that the design reaches comes out as drawn. The other
+surfaces show the cells of the grid, and a smaller pitch makes them finer.
+`summary` weighs the file and bends it under the load of the problem. Both are
+newer than the 0.6.1 package.
+
+```python
+import pytopo3d as topo
+
+part = topo.load_step("bracket.step", pitch=4)  # the part of the guide below
+problem = topo.Problem(part, volume_fraction=0.5, material=topo.Material(70000, 0.33))
+problem.fix(part.faces("xmin"))
+problem.force(part.faces(type="cylinder", radius=6), total=(0, 0, -490))
+problem.preserve(part.faces("xmin"), depth=12)
+problem.preserve(part.faces(type="cylinder", radius=6), depth=6)
+settings = topo.OptimizationSettings(rmin=1.5, projection=True, continuation_interval=20)
+result = topo.optimize(problem, settings)
+result.export_part("bracket-light.stl")
+print(result.summary("bracket-light.stl", g_per_cm3=2.7))
+```
+
+[The guide](lighten-a-part.md#start-with-the-part) makes `bracket.step`. An
+existing file is kept and raises `FileExistsError`, so use a new name for every
+run. For a density array use `topo.export_part(problem, density, path)` and
+`topo.summary(problem, path)`.
+
+| Argument of export_part | Meaning |
+|---|---|
+| trim_to | The shape to trim with, as a closed trimesh mesh, a CAD solid or the path of a STEP or STL file. A mesh or STL uses the coordinates of the problem. A CAD solid counts in mm and a STEP file in its own unit, and both are converted. By default a grid from `load_step`, `from_cad` or `load_stl` uses its own part and a `Box` its faces. A problem loaded from a file has lost its part and needs it again. It may be wider than the grid, which gives a design of one layer of cells its width. |
+| threshold | Density at which material begins, 0.5 by default. |
+
+Keep at least two cells around a hole. The outer border of a kept region
+follows the grid, so a ring of one cell can come out thinner than drawn.
+Excluded passages follow the grid too. To cut them exactly, pass the part
+without these passages as `trim_to`. Loose pieces that no load or support
+touches are left out with a warning. Another warning appears if the file is open
+along a line, because the drawn part touches itself there or lies so far from
+the origin that an STL rounds its points together. `summary` refuses such a file.
+Pass it the result instead.
+
+`summary` returns a dict that prints as a table.
+
+| Key | Meaning |
+|---|---|
+| design, original | `volume_cm3`, `weight_g` with `g_per_cm3`, `sag`, `largest_movement`, `largest_movement_at` and `solver`. The original is the part that the grid came from. A `Box` and a problem loaded from a file have none. |
+| pieces, outside_original_cm3 | Separate bodies in the file and what lies outside the original. |
+| missing_kept_cells | Reserved cells without material, including those that a load reserves. |
+| notes | The sentences below the table. |
+
+`sag` is the movement of the loaded places along the load, averaged by force.
+It is absent if the forces point in different directions. The analysis takes
+every cell of the problem as full or empty. It says nothing about strength.
+`topo.evaluate(..., stl_path=...)` compares an STL with the cells. A trimmed part
+differs from them along its faces on purpose, so check it with `summary`. The
+[study of saved parts](verification/parts.md) compares both functions with
+finer grids and with tetrahedra.
 
 ## Boundary-preserving STL export
 
@@ -188,7 +252,7 @@ print(topo.verification_summary(report, info["stop_reason"], require_stl=True))
 print(report["binary"]["status"], report["stl"]["status"], report["flags"])
 ```
 
-On the small SciPy cantilever both reanalyses solve, but the gray and
+On this small cantilever both reanalyses solve, but the gray and
 volume screens fail. See [measured values](verification/output-quality.md#automatic-load-preservation).
 This snippet continues the projected export above. The assessment uses
 the supplied densities as they are. For custom problems include the original

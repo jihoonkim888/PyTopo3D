@@ -23,7 +23,7 @@ python -m pytest -q
 python examples/01_cantilever.py
 ```
 
-An editable install solves small grids with SciPy. To repeat the suite with
+The tests of the direct solver run on SciPy. To repeat the suite with
 PyPardiso on x86-64, install `-e ".[pardiso]"` in a second environment. For
 CUDA changes follow the [GPU test instructions](tests/gpu/README.md). For
 changes to drawings follow the [browser test instructions](tests/browser/README.md).
@@ -42,6 +42,15 @@ PYTOPO3D_V040_WHEEL="$ref_dir/pytopo3d-0.4.0-py3-none-any.whl" OPENBLAS_NUM_THRE
 
 The [control study](docs/verification/output-quality.md#control-checks)
 explains when different BLAS kernels affect an archived density trace.
+
+## Licence of contributions
+
+Contributions are released under the [MIT License](LICENSE). By opening a pull
+request you confirm that you may license your work this way. If you adapt code
+from elsewhere, name its source and licence and add them to
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+## Pull requests
 
 Keep each pull request focused. Add a test that fails before a fix, report
 the commands and results, and update examples affected by API changes.

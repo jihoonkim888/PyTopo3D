@@ -11,6 +11,10 @@ from pytopo3d.core.compliance import element_compliance
 class DensityEvaluator:
     """Common SIMP objective and filter adjoint for both stiffness operators."""
 
+    def displacement(self):
+        """Movement of every node [y, x, z, component] in the last state, as a NumPy array."""
+        raise NotImplementedError
+
     def _adjoint(self, field):
         """Pull a physical derivative back through M D^-1 H M."""
         field[self.obstacle_mask] = 0.0
@@ -102,5 +106,11 @@ class ComplianceEvaluator(DensityEvaluator):
             raise RuntimeError(f"Linear solve failed: relative residual {residual:.3g}")
         u = xp.zeros(self.ndof)
         u[free] = uf
+        self.u = u
         energy = element_compliance(u, self.edofMat, self.KE).reshape(self.shape, order="F")
         return energy
+
+    def displacement(self):
+        ny, nx, nz = self.shape
+        u = self.u if self.xp is np else self.xp.asnumpy(self.u)
+        return u.reshape(nz + 1, nx + 1, ny + 1, 3).transpose(2, 1, 0, 3)

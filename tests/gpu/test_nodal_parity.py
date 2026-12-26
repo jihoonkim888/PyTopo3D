@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import pytopo3d as topo
 from pytopo3d.core.optimizer import top3d
 from pytopo3d.core.quality import assess_design
 from tests.test_nodal_physics import bar
@@ -48,3 +49,21 @@ def test_directional_supports_and_material(matrix_free):
     for a, b in zip(cpu, gpu):
         np.testing.assert_allclose(a["density"], b["density"], rtol=0.0, atol=0.002)
         assert a["compliance"] == pytest.approx(b["compliance"], rel=1e-4)
+
+
+@pytest.mark.parametrize("matrix_free", [False, True])
+@pytest.mark.parametrize("force, modulus", [(3.0, 71000.0), (1e11, 2e12)])
+def test_movement_of_a_design(matrix_free, force, modulus):
+    """The matrix-free solver scales extreme units and keeps a halo around the grid."""
+    box = topo.Box(6, 3, 4, pitch=1)
+    problem = topo.Problem(box, volume_fraction=0.9, material=topo.Material(modulus, 0.3))
+    problem.fix(box.faces("xmin"))
+    problem.nodal_forces[1, -1, 2] = (0, 0, -force)
+    design = np.ones(box.shape)
+    design[:, 1:4, 3] = 0
+    cpu = topo.summary(problem, design, matrix_free=False)["design"]
+    gpu = topo.summary(problem, design, use_gpu=True, matrix_free=matrix_free)["design"]
+    assert "CuPy" in gpu["solver"]
+    for key in ("sag", "largest_movement"):
+        assert gpu[key] == pytest.approx(cpu[key], rel=1e-4)
+    assert gpu["largest_movement_at"] == cpu["largest_movement_at"]

@@ -7,11 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The CPU now uses the matrix-free solver by default. In the
+  [recorded comparisons](docs/verification/cpu-matrix-free.md) no thresholded
+  design changed, and one of twelve benchmarks took one update less. Pass
+  `matrix_free=False` or `--assembled` for the direct solver.
+- The `cad` extra installs the Open CASCADE kernel alone, which reads STEP.
+  It brings 3 packages instead of more than 30. Install `cadquery` yourself
+  to draw a part in Python.
+- PyPardiso is optional. Install `pytopo3d[pardiso]` for a faster direct
+  solver on x86-64. Without it the download is about a quarter of its size.
+- `stl_to_design_space` and `--design-space-stl` count every cell that the part
+  reaches into. A round or slanted part gains a few cells. A face on the border
+  of two cells no longer adds a layer beyond it, so a grid can be a cell smaller
+  than before. See [migration](docs/verification/migration.md).
+- `OptimizationSettings.load` selects the direct solver for saved CPU runs of
+  earlier versions, which used it. `settings.to_dict()` writes
+  `matrix_free=true` for the new default. See
+  [migration](docs/verification/migration.md).
+
 ### Added
 
 - Start `optimize` or `top3d` near another density array with
-  `initial_guess`, to refine a prediction or go on from a result after
-  the problem changes. `info["initial_guess"]` records how state zero
+  `initial_guess`, to go on from a result after the problem changes or
+  from a design made elsewhere. `info["initial_guess"]` records how state zero
   differs from the array. The start can change the final design. Runs
   without it are unchanged. See
   [starting from another design](docs/research.md#start-from-another-design).
@@ -19,8 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Result.filtered_density`.
 - Solve large grids on the CPU without assembling the stiffness matrix. The
   [matrix-free solver](docs/matrix-free.md#on-the-cpu) needs only NumPy and
-  SciPy and runs on every platform, including Apple silicon. Request it on
-  any grid with `matrix_free=True` or `--matrix-free`.
+  SciPy and runs on every platform, including Apple silicon.
+- Save a design as a part with `result.export_part("part.stl")` or
+  `topo.export_part`. It is trimmed with the STEP or STL part it came from, so
+  the holes and faces that it reaches have their drawn size on every grid.
+  `trim_to` takes another shape, for example to give a design of one layer of
+  cells its width. See [save a part](docs/python-api.md#save-a-part).
+- Print volume, weight and sag of a design next to those of the original with
+  `result.summary("part.stl", g_per_cm3=2.7)` or `topo.summary`.
 - Draw loads, supports, passages and the design in one picture with
   `topo.draw(problem, result)` or `result.draw()`. In a notebook the
   drawing turns under the pointer and replays a saved history. `save`
@@ -35,19 +61,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Pick the CPU solver by the size and shape of the grid. Grids that are
-  expensive to factorize now use the matrix-free solver. In the
-  [recorded comparisons](docs/verification/cpu-matrix-free.md) no thresholded
-  design changed, and one of twelve benchmarks took one update less. Pass
-  `matrix_free=False` or `--assembled` for the direct solver.
-- Make PyPardiso optional. Install `pytopo3d[pardiso]` to use it for small
-  grids on x86-64. Without it the download is about a quarter of its size.
-- Keep a stored `matrix_free=false` when loading CPU settings. It now selects
-  the direct solver. See [migration](docs/verification/migration.md).
+- `manifold3d` is a new required package of about 1 MB. It trims parts and has
+  builds for x86-64 and ARM on Linux, macOS and Windows. trimesh must be 4.5 or
+  later.
+- Take every conda package from conda-forge in `environment.yml`.
 - The CLI draws its PNG files and the GIF in the new way. File names and
   options stay the same. Each GIF frame shows one saved state.
 - `import pytopo3d` takes less than half as long. trimesh and matplotlib
   load when a function needs them.
+- The package now carries `THIRD_PARTY_NOTICES.txt` with the licence of
+  Top3d, the MATLAB program that PyTopo3D was ported from.
 - The package now carries two small cuts of the Old Standard font under
   the SIL Open Font License, so its licence reads `MIT AND OFL-1.1`. The
   code stays under MIT and your pictures under neither.
@@ -61,6 +84,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Show every line of a solve once in Google Colab, and in other notebooks
   after `logging.basicConfig()`.
+- Read STL files of filleted and spherical parts with `load_stl`. CAD programs
+  write triangles with two corners in one place there, and these counted as
+  gaps in the surface.
+- Read STL files whose bodies overlap with `load_stl`. They count as one.
+- Leave closed cavities of an STL design space empty. They were filled with
+  material.
+- Read parts of build123d 0.13 and later. It moved to OCP 8 in 0.13 and to
+  nanocct in 0.15, and `from_cad` and `load_step` failed with both.
 - Create the conda environment on Macs and ARM Linux. `environment.yml`
   asked for PyPardiso on ARM and CuPy on macOS, which have no builds there.
 

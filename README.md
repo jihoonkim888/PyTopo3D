@@ -51,7 +51,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 python -m pip install pytopo3d==0.6.1
 ```
 
-On ARM machines, including Apple silicon Macs, the CPU solver is SciPy instead of PyPardiso and is much slower. Start with a grid of a few thousand cells.
+In 0.6.1, ARM machines, including Apple silicon Macs, use SciPy instead of PyPardiso on the CPU, which is much slower. Start with a grid of a few thousand cells.
 
 For the CLI and example scripts, clone the repository and run `python -m pip install .` from its root.
 
@@ -155,7 +155,7 @@ For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim8
 
 We refined the grid on the same cantilever while keeping its dimensions, load and material budget fixed. The table shows the speedup of matrix-free CUDA over assembled CUDA on each GPU model.
 
-| Elements | RTX 4090 | A100 80 GB | RTX PRO 6000 |
+| Elements | RTX 4090 | A100 80 GB | RTX PRO 6000 Max-Q |
 | ---: | ---: | ---: | ---: |
 | 10,240 | 3.37× | 3.35× | 2.95× |
 | 34,560 | 7.02× | 6.26× | 6.06× |
@@ -196,4 +196,4 @@ If you use PyTopo3D, cite the [software archive](https://doi.org/10.5281/zenodo.
 }
 ```
 
-PyTopo3D builds on [Liu and Tovar’s Top3d](https://doi.org/10.1007/s00158-014-1107-x). See the [contribution guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/CONTRIBUTING.md), [changelog](https://github.com/jihoonkim888/PyTopo3D/blob/main/CHANGELOG.md) and [MIT license](https://github.com/jihoonkim888/PyTopo3D/blob/main/LICENSE).
+PyTopo3D began as a Python port of [Top3d](https://github.com/kliu99/Top3d) by [Liu and Tovar](https://doi.org/10.1007/s00158-014-1107-x). See the [contribution guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/CONTRIBUTING.md), [changelog](https://github.com/jihoonkim888/PyTopo3D/blob/main/CHANGELOG.md), [MIT license](https://github.com/jihoonkim888/PyTopo3D/blob/main/LICENSE) and [third-party notices](https://github.com/jihoonkim888/PyTopo3D/blob/main/THIRD_PARTY_NOTICES.txt).

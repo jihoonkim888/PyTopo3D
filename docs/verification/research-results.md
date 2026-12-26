@@ -106,8 +106,8 @@ separates the matched H8 comparison from the unresolved tetrahedral error.
 
 ## Reproduce the figures
 
-Use a checkout with `.[cad,gpu]` and a compatible CUDA device. Keep the
-`study` and `fields` directories separate. The commands below reproduce the single-update stopping rule.
+Use a checkout with `.[cad,gpu]`, `cadquery` and a compatible CUDA device.
+Keep the `study` and `fields` directories separate. The commands below reproduce the single-update stopping rule.
 Remove `--convergence-steps 1` for new runs. The nine large optimization runs may be expensive. If the
 original mode F directories are already available, use them in place of
 the second loop. Each must contain `report.json`, `preserved.stl` and

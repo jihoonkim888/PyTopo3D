@@ -152,13 +152,13 @@ def test_stationarity_diagnostic_respects_bounds_and_load_scaling():
 
 
 def test_reload_pre_streak_settings(tmp_path):
-    from dataclasses import asdict
+    from dataclasses import asdict, replace
 
     p, cfg = topo.benchmark("mbb")
     path = tmp_path / "settings.json"
     old = asdict(cfg)
     path.write_text(json.dumps(old))
-    assert topo.OptimizationSettings.load(path) == cfg
+    assert topo.OptimizationSettings.load(path) == replace(cfg, matrix_free=False)
     del old["convergence_steps"]
     path.write_text(json.dumps(old))
     legacy = topo.OptimizationSettings.load(path)

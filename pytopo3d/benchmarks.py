@@ -46,7 +46,7 @@ def benchmark(name):
     inside = ~masks.pop("obstacle_mask", np.zeros((ny, nx, nz), bool))
     # The archived gallery and pedestal were solved on unit H8 cells.
     p = Problem.from_cells(
-        Grid(inside),
+        Box(nx, ny, nz) if inside.all() else Grid(inside),
         volume_fraction=case["vf"],
         preserve_supports=name in ("spire", "portal", "pedestal"),
         **masks,

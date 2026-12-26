@@ -14,7 +14,6 @@ from time import perf_counter
 
 import numpy as np
 
-from pytopo3d.core._matrix_free_cpu import _factor_work, beats_direct
 from pytopo3d.core.optimizer import _boundary, _evaluator
 
 SHAPES = (
@@ -122,13 +121,12 @@ if __name__ == "__main__":
             name, dc = ("0 or 1", "") if void else ("0.05 to 1", f"{dc:.1e}")
             print(f"| {name} | {options.random} | {failed} | {c:.1e} | {dc} | {most} |", flush=True)
         raise SystemExit
-    print("| Grid | Cells | Estimated work | Direct (ms) | Matrix-free (ms) | CG | Chosen |")
-    print("|---|---:|---:|---:|---:|---:|---|")
+    print("| Grid | Cells | Direct (ms) | Matrix-free (ms) | CG | Direct solver |")
+    print("|---|---:|---:|---:|---:|---|")
     for shape in options.shape or SHAPES:
         name, direct, new, iterations = compare(tuple(shape), options.repeats)
-        chosen = "matrix-free" if beats_direct(shape, name) else name.split()[0]
         print(
-            f"| {' × '.join(map(str, shape))} | {np.prod(shape):,} | {_factor_work(shape):.1e} "
-            f"| {1e3 * direct:.0f} | {1e3 * new:.0f} | {iterations} | {chosen} |",
+            f"| {' × '.join(map(str, shape))} | {np.prod(shape):,} "
+            f"| {1e3 * direct:.0f} | {1e3 * new:.0f} | {iterations} | {name.split()[0]} |",
             flush=True,
         )

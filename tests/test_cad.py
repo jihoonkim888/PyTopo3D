@@ -3,6 +3,7 @@
 import runpy
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -149,12 +150,81 @@ def test_resolved_bracket_roundtrip(tmp_path):
     assert loaded.fingerprint() == problem.fingerprint()
 
 
+@pytest.mark.parametrize("unit, mm", [("mm", 1), ("cm", 10)])
+def test_a_step_part_comes_out_as_drawn(tmp_path, unit, mm):
+    """Bores of 2 mm radius on a grid of 1.3 mm, from every kind of drawing."""
+    path = tmp_path / "plate.step"
+    plate().val().exportStep(str(path))
+    part = topo.load_step(path, pitch=1.3 / mm, unit=unit)
+    problem = topo.Problem(part, volume_fraction=1.0)
+    problem.fix(part.faces("xmin"))
+    problem.force(part.faces(radius=2 / mm, point=(1 / mm - 2 / mm, 7 / mm, 2 / mm)), total=(0, 0, -1))
+    exact = plate().val().Volume() / mm**3
+    assert part.part.is_volume and part.part.volume == pytest.approx(exact, rel=1e-3)
+    for i, drawing in enumerate((None, path, plate())):
+        file = tmp_path / f"part-{i}.stl"
+        mesh = topo.export_part(problem, part.inside.astype(float), file, trim_to=drawing)
+        assert mesh.volume == pytest.approx(exact, rel=1e-3)
+        x, y, _ = mesh.vertices.T * mm
+        for centre in (-9, 1):
+            r = np.hypot(x - centre, y - 7)
+            assert r.min() == pytest.approx(2, abs=0.01)
+    report = topo.summary(problem, file, g_per_cm3=7.8)
+    assert report["design"]["volume_cm3"] == pytest.approx(plate().val().Volume() / 1000, rel=1e-3)
+    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-6)
+
+
+def test_a_slanted_face_through_cell_centres_loses_nothing(tmp_path):
+    """The file rounds its corners, which must not decide about the cells on the face."""
+    corners = [(0, 0), (4, 0), (4, 16), (24, 36), (40, 36), (40, 40), (0, 40)]
+    brace = cq.Workplane("XZ").polyline(corners).close().extrude(-12).translate((53.1, 19.9, -44.0))
+    part = topo.from_cad(brace, pitch=2.0)
+    problem = topo.Problem(part, volume_fraction=1.0)
+    problem.fix(part.faces("xmin"))
+    problem.force(part.faces("xmax"), total=(0, 0, -100))
+    problem.preserve(part.inside)
+    topo.export_part(problem, part.inside.astype(float), tmp_path / "part.stl")
+    report = topo.summary(problem, tmp_path / "part.stl")
+    assert report["missing_kept_cells"] == 0
+    assert report["design"]["sag"] == pytest.approx(report["original"]["sag"], rel=1e-9)
+
+
+@pytest.mark.parametrize("name", ["sphere", "cone", "fillets", "hollow"])
+def test_poles_and_tips_leave_a_closed_surface(tmp_path, name):
+    """The kernel meshes them with triangles that have two corners in one place."""
+    box = cq.Workplane("XY").box(12, 10, 8)
+    solid = {
+        "sphere": cq.Workplane("XY").sphere(5),
+        "cone": cq.Workplane("XY").add(cq.Solid.makeCone(5, 0, 9)),
+        "fillets": box.edges().fillet(2),
+        "hollow": box.cut(cq.Workplane("XY").sphere(3)),
+    }[name]
+    part = topo.from_cad(solid, pitch=1.1).part
+    assert part.is_volume and part.volume == pytest.approx(solid.val().Volume(), rel=2e-3)
+    cq.exporters.export(solid, str(tmp_path / "part.stl"))
+    assert topo.load_stl(tmp_path / "part.stl", pitch=1.1).part.is_volume
+
+
+def test_a_shape_brings_its_own_kernel(monkeypatch):
+    """build123d 0.15 makes its shapes with nanocct, while CadQuery and STEP files use OCP."""
+    from pytopo3d.cad import _kernel
+
+    nanocct = types.ModuleType("nanocct")
+    monkeypatch.setitem(sys.modules, "nanocct", nanocct)
+    shape = type("TopoDS_Solid", (), {"__module__": "nanocct.TopoDS"})()
+    assert _kernel(shape) is nanocct
+    assert _kernel(plate().val().wrapped).__name__ == _kernel().__name__ == "OCP"
+    with pytest.raises(TypeError, match="Expected a CadQuery, build123d or OCP solid"):
+        topo.from_cad("bracket.step", pitch=1.0)
+
+
 def test_build123d():
     b = pytest.importorskip("build123d")
     part = topo.from_cad(b.Box(6, 4, 2), pitch=0.1, unit="cm")
     assert part.shape == (4, 6, 2)
     np.testing.assert_allclose(part.origin, [-0.3, -0.2, -0.1])
     assert part.faces("ymin").area == pytest.approx(0.12)
+    assert part.part.is_volume and part.part.volume == pytest.approx(0.048)
 
 
 def test_mirrored_solid_preserves_outward_orientation():

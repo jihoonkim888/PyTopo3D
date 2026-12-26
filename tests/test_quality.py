@@ -127,7 +127,7 @@ def test_linear_failure_is_not_a_success(monkeypatch):
         raise RuntimeError("singular")
 
     monkeypatch.setattr(optimizer, "get_solver", lambda _: (fail, "failed"))
-    q = assess_design(np.ones((3, 4, 2)), volfrac=1)
+    q = assess_design(np.ones((3, 4, 2)), volfrac=1, matrix_free=False)
     assert q["flags"] == ["physical.solve_failed", "binary.solve_failed"]
 
 

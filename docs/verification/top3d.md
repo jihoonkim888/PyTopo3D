@@ -54,6 +54,15 @@ source of the observed divergence. The default comparison still reports
 failure. The diagnostic is confined to the script and does not modify the
 installed optimizer.
 
+### Where the code comes from
+
+PyTopo3D started in March 2025 as a port of Top3d. The element stiffness
+matrix is still a translation of its `lk_H8`, and the numbering of nodes and
+degrees of freedom follows it. The filter, the design update and the main loop
+have been rewritten since. Top3d in turn builds on the 88-line code by
+[Andreassen et al. (2011)](https://doi.org/10.1007/s00158-010-0594-7). See the
+[third-party notices](../../THIRD_PARTY_NOTICES.txt).
+
 ### Reproduce
 
 Use the development checkout with NumPy, SciPy and Octave. On the original 0.4.0 checkout omit `--legacy-stop`. The recorded comparison used

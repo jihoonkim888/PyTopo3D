@@ -43,9 +43,10 @@ def test_import_leaves_slow_libraries_alone():
 def test_slow_libraries_are_there_when_they_are_used():
     import trimesh
 
+    from pytopo3d import finish
     from pytopo3d.utils import export, import_design_space, stl_sampling
 
-    for module in (export, import_design_space, stl_sampling):
+    for module in (export, finish, import_design_space, stl_sampling):
         assert module.trimesh.Trimesh is trimesh.Trimesh
     assert trimesh.Trimesh in typing.get_args(typing.get_type_hints(pytopo3d.voxel_to_stl)["return"])
     with pytest.raises(AttributeError):

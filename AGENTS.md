@@ -29,6 +29,7 @@ Flat layout — the package and its packaging files both live at the repo root:
   - `cli/` — argument parsing (`parser.py`)
   - `preprocessing/` — geometry / design-space loading
   - `runners/` — experiment setup / orchestration (`experiment.py`, the path `main.py` actually uses)
+  - `finish.py` — `topo.export_part` and `topo.summary`. The surface is contoured once from the density and trimmed once with the drawn part. Nothing moves it before or afterwards, and only the density decides, not the list of kept cells.
   - `drawing/` — `topo.draw`: conditions as marks (`conditions.py`), outlines and surfaces (`outline.py`, `surface.py`), files (`picture.py`), the notebook and HTML (`page.py`, `view.js`). `picture.py` and `view.js` draw the same picture, so a change of a width or a rule belongs in both.
   - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `release_notice`, results manager, logger
   - `visualization/` — replaced by `drawing/`, to be removed in the release after 0.7.0
@@ -73,11 +74,12 @@ pytest          # from the repo root
 - `test_matrix_free_cpu.py` — the matrix-free CPU solver against assembled matrices and hand-computed cases
 - `test_packaging.py` — package discovery finds `pytopo3d` (regression for issue #6)
 - `test_stl_orientation.py` — STL axis-convention round-trip
+- `test_finish.py` — parts from `export_part` against the drawn shape, and `summary` against a bar with a known answer. `test_stl_fill.py` covers STL design spaces.
 - `test_drawing_conditions.py`, `test_drawing.py` — marks that `topo.draw` reads from a problem, and its shapes and files. No test compares pixels with a stored picture.
 - `tests/browser/` — the viewer in Chromium and JupyterLab. **Not part of CI** — run it after a change to `drawing/` (see `tests/browser/README.md`).
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
-CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone.
+CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone, except the documents that the package installs.
 
 ## Conventions and invariants you must respect
 
@@ -97,7 +99,7 @@ if HAS_CUPY and (... cp / cusp references ...):
 Breaking it (a stray `or`, a missing guard in a CPU branch) crashes CPU-only runs with `NameError` — this was issue #7. Keep the idiom in any new GPU code.
 
 ### 3. Determinism / golden master
-`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The CPU **solver**, though, is not fixed by default. `beats_direct` in `core/_matrix_free_cpu.py` sends grids that are expensive to factorize to the matrix-free solver. The others go to `utils/solver.py`, which uses `pypardiso.spsolve` whenever `pypardiso` is importable (the `[pardiso]` extra) and scipy `spsolve` otherwise. A test that compares numbers with an archived solve must pass `matrix_free=False`. CI deliberately installs deps **without** `pypardiso`, so the golden tests run on scipy `spsolve` and match the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
+`top3d` is deterministic (uniform initialization, no RNG), which is what makes `test_regression.py` possible. The default CPU **solver** is the matrix-free one for every grid. With `matrix_free=False` the solve goes to `utils/solver.py`, which uses `pypardiso.spsolve` whenever `pypardiso` is importable (the `[pardiso]` extra) and scipy `spsolve` otherwise. A test that compares closely with an archived solve must pass `matrix_free=False`. The golden test allows 2% of the cells to move and runs with both solvers. CI deliberately installs deps **without** `pypardiso`, so the golden test with `matrix_free=False` runs on scipy `spsolve` like the saved reference — do **not** add `pypardiso` to the CI test job, or the solver changes and the golden-master output drifts.
 
 The matrix-free CPU code avoids threaded BLAS in its loops (`BATCH`, `einsum`). Keep it that way: a pool of threads woken for thousands of small products made it ten times slower on a busy machine.
 

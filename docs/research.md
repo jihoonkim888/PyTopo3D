@@ -5,17 +5,16 @@ repository root. The [migration guide](verification/migration.md) covers
 stopping and STL defaults. See the [quickstart](quickstart.md) for the
 array API.
 
-On the CPU the size and shape of the grid decide between a direct and a
-matrix-free solver. Set `matrix_free=False` or `True` to decide yourself.
-For matrix-free CUDA, pass `use_gpu=True` to
-`OptimizationSettings` and to each call to `evaluate` or `compare`.
-For assembled CUDA, also set `matrix_free=False` on each call.
+The default solver never assembles the stiffness matrix. For a direct
+solver on the CPU set `matrix_free=False`. For matrix-free CUDA, pass
+`use_gpu=True` to `OptimizationSettings` and to each call to `evaluate` or
+`compare`. For assembled CUDA, also set `matrix_free=False` on each call.
 These evaluation calls default to CPU even for GPU-generated results.
 Save `settings.to_dict()` to JSON to record the selected backend and
-load the file with `topo.OptimizationSettings.load(path)`. When changing
-devices, use `dataclasses.replace(settings, use_gpu=False, matrix_free=None)`
-for CPU or set `use_gpu=True, matrix_free=None` for the default GPU solver.
-A saved `matrix_free=False` stays in force on the CPU and selects the direct solver.
+load the file with `topo.OptimizationSettings.load(path)`. A saved
+`matrix_free=False` stays in force on another device. Go back to the default
+with `dataclasses.replace(settings, use_gpu=True, matrix_free=None)`, or with
+`use_gpu=False` for the CPU.
 The evaluation and STL APIs accept roundoff up to 1e-12 outside [0, 1]
 and bound these values before checking masks. Larger excursions raise
 `ValueError`. The original array stays unchanged.
@@ -69,10 +68,11 @@ places it half a pitch inward. See the [analytical checks](verification/independ
   mask it is an inclusive centre-to-centre dilation radius. Neither rule
   reconstructs a continuous offset on a curved face.
 - `topo.load_stl("stock.stl", pitch=1)` samples centres from the minimum
-  STL corner and rejects ambiguous samples. A final partial interval can
-  extend beyond the part. Inspect bounds and occupancy. Grid face
-  selectors operate on the six outer planes. For bore walls and other
-  CAD faces see [STEP, CadQuery and build123d](cad.md).
+  STL corner and rejects ambiguous samples. Overlapping bodies count as one.
+  Bodies that only touch are refused, so join them in a CAD program first.
+  A final partial interval can extend beyond the part. Inspect bounds and
+  occupancy. Grid face selectors operate on the six outer planes. For bore
+  walls and other CAD faces see [STEP, CadQuery and build123d](cad.md).
 
 ## Run or replay
 
@@ -85,7 +85,10 @@ checks = topo.evaluate(replay, result, stl_path="beam.stl")
 print(checks["grid_verification"], checks["verification"], checks["flags"])
 ```
 
-`result.draw()` shows the design on these conditions.
+`result.draw()` shows the design on these conditions. For a part from STEP or
+STL, [`result.export_part`](python-api.md#save-a-part) trims the design with the
+part, so that its holes and faces keep their drawn size. A problem loaded from
+a file needs the part again as `trim_to`.
 
 Save the JSON and its neighbouring NPZ together under their original
 names. Their fingerprint covers the material, grid, masks and resolved
@@ -102,9 +105,10 @@ A short budget can therefore end with `maxloop` even if the last update
 was small. Read `result.info["stable_steps"]` and `result.info["stop_reason"]`.
 History frequency has no effect. For a saved run, use
 `topo.OptimizationSettings.load("settings.json")`. If the count is
-absent, the loader restores the historical single-update rule. New calls to
-`OptimizationSettings()` use three. See the [stopping study](verification/stopping.md)
-and the
+absent, the loader restores the historical single-update rule. CPU runs saved
+by 0.6.1 or earlier load with `matrix_free=False`, the solver they used. New
+calls to `OptimizationSettings()` use three updates and the matrix-free solver.
+See the [stopping study](verification/stopping.md) and the
 [array reference](python-api.md) for continuation, solver and history.
 
 ## Compare another method
@@ -153,9 +157,9 @@ The [limitations](limitations.md) also apply to an empty flag list.
 ## Start from another design
 
 `initial_guess` starts the optimizer near a density array instead of an
-even layout. Use it to refine a prediction or a sketch, or to go on from
-a result after the loads or the volume limit change. A problem you solve
-once needs no guess. The 0.6.1 package on PyPI does not have this option,
+even layout. Use it to go on from an earlier result after the loads or the
+volume limit change, or to pass a sketch or a design from another tool. A
+problem you solve once needs no guess. The 0.6.1 package on PyPI does not have this option,
 so install it from this checkout.
 
 **Choose the array.** Pass a design from another method as it is, in
@@ -167,7 +171,7 @@ the returned state. Without projection the two are equal.
 ```python
 from dataclasses import replace
 
-guess = (result.density >= .5).astype(float)  # or np.load("prediction.npy")
+guess = (result.density >= .5).astype(float)  # or np.load("design.npy")
 guess[:, 5:7] = 0                             # this stand-in is broken in two
 short = replace(settings, maxloop=10, beta_continuation=False, penal_continuation=False)
 refined = topo.optimize(replay, short, initial_guess=guess)

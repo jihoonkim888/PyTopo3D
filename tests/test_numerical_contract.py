@@ -166,7 +166,7 @@ def test_midrun_failure_preserves_requested_snapshots(monkeypatch):
 
     monkeypatch.setattr(optimizer.ComplianceEvaluator, "evaluate", fail_on_third)
     with pytest.raises(RuntimeError, match="failed solve") as exc:
-        top3d(**CASE, save_history=True, history_frequency=1)
+        top3d(**CASE, save_history=True, history_frequency=1, matrix_free=False)
     assert exc.value.history["iteration_history"] == [0, 1]
     assert exc.value.history["stop_reason"] == "failed"
 
@@ -227,7 +227,7 @@ def test_backend_exception_preserves_history(monkeypatch):
 
     monkeypatch.setitem(solvers, "cpu", fail_on_second)
     with pytest.raises(OptimizationError, match="factorization failed") as exc:
-        top3d(**CASE, save_history=True, history_frequency=1)
+        top3d(**CASE, save_history=True, history_frequency=1, matrix_free=False)
     assert exc.value.history["iteration_history"] == [0]
     assert exc.value.history["stop_reason"] == "failed"
     assert isinstance(exc.value.__cause__.__cause__, BackendError)

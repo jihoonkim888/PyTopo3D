@@ -1,8 +1,7 @@
 name: pytopo3d
 channels:
-  - defaults
   - conda-forge
-  - nvidia
+  - nodefaults
 dependencies:
   - python=3.10
   - numpy
@@ -18,7 +17,8 @@ dependencies:
   - tqdm
   - pip
   - pip:
-    - trimesh
+    - trimesh>=4.5
+    - manifold3d
     - psutil
     # CuPy has no macOS wheels.
     - cupy-cuda12x; sys_platform != 'darwin'

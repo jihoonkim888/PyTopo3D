@@ -5,8 +5,8 @@ that outline alone and give it a width afterwards. The part lies flat on the
 print bed, needs no supports, and the layers run along the load. One layer of
 cells is also much faster to solve than a full block.
 
-This guide designs a bracket for a 20 cm deep shelf. It carries 10 kg and
-hangs on two screws.
+This guide designs a bracket for a 20 cm deep shelf. The example load is
+10 kg, and two screws hold it.
 
 <p>
 <picture>
@@ -96,8 +96,9 @@ Print it lying on its side, with walls as thick as you can afford.
 ## Before you hang it
 
 PyTopo3D makes the bracket stiff. It does not check whether it breaks, and it
-knows nothing about the wall, the screws or the print. Hang a test weight
-first. Read the [limits](limitations.md).
+knows nothing about the wall, the screws or the print. Hang twice the load
+first, close to the floor and with nobody below. Read the
+[limits](limitations.md).
 
 For parts that differ through their width, see
 [make a STEP or STL part lighter](lighten-a-part.md).

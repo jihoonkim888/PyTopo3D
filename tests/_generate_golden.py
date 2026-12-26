@@ -43,7 +43,7 @@ def main():
 
 
 def _save(out_file, case):
-    xPhys = top3d(**case, preserve_loads=False)
+    xPhys = top3d(**case, preserve_loads=False, matrix_free=False)
     np.savez_compressed(
         out_file,
         density=xPhys,

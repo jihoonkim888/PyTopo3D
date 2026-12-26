@@ -18,9 +18,8 @@ from .utils.export import voxel_to_stl
 class OptimizationSettings:
     """Set rmin=R/domain.pitch for world radius R. CPU is the default.
 
-    matrix_free=None picks the faster solver for the grid on the CPU and the
-    matrix-free solver on CUDA. False assembles the stiffness matrix and True
-    never does. When switching devices, set matrix_free=None in dataclasses.replace.
+    By default neither device assembles the stiffness matrix. matrix_free=False
+    selects a direct solver on the CPU and assembled CUDA on a GPU.
     """
 
     rmin: float = 1.5
@@ -39,12 +38,12 @@ class OptimizationSettings:
     matrix_free: bool | None = None
 
     def to_dict(self):
-        """Pin the CUDA solver for replay. An automatic choice on the CPU stays open."""
+        """Name the solver that None selects, so that a replay does not depend on the default."""
         record = asdict(self)
         for key in ("use_gpu", "matrix_free"):
             if isinstance(record[key], np.bool_):
                 record[key] = bool(record[key])
-        if self.use_gpu and self.matrix_free is None:
+        if self.matrix_free is None:
             record["matrix_free"] = True
         return record
 
@@ -55,9 +54,10 @@ class OptimizationSettings:
         if not isinstance(record, dict):
             raise ValueError("Expected a settings object")
         record.setdefault("convergence_steps", 1)
-        # Saved GPU runs predating the selector used assembled CuPy.
-        if record.get("use_gpu"):
-            record.setdefault("matrix_free", False)
+        # Files without a choice are older than the matrix-free default of their device.
+        if not record.get("use_gpu") and record.get("matrix_free") is None:
+            record["matrix_free"] = False
+        record.setdefault("matrix_free", False)
         return cls(**record)
 
 
@@ -95,6 +95,18 @@ class Result:
     def export_stl(self, path, **kwargs):
         return export_stl(self.problem, self, path, **kwargs)
 
+    def export_part(self, path, **options):
+        """Save this design trimmed with the drawn part. See topo.export_part for the options."""
+        from .finish import export_part
+
+        return export_part(self.problem, self, path, **options)
+
+    def summary(self, path=None, **options):
+        """Weight and movement of a saved file or of this design. See topo.summary for the options."""
+        from .finish import summary
+
+        return summary(self.problem, self if path is None else path, **options)
+
     def draw(self, **options):
         """Draw this design on its problem. See topo.draw for the options."""
         from .drawing import draw
@@ -128,8 +140,8 @@ def _physics(problem):
 def optimize(problem, settings=None, *, initial_guess=None, callback=None):
     """Solve once. The result records the exact problem and actual final SIMP power.
 
-    initial_guess is a density array [y, x, z] to start near, such as a prediction
-    or the filtered_density of an earlier Result. See top3d for how it is used.
+    initial_guess is a density array [y, x, z] to start near, such as the filtered_density
+    of an earlier Result or a design from another tool. See top3d for how it is used.
     """
     if isinstance(initial_guess, Result):
         raise TypeError("Pass result.filtered_density as initial_guess")

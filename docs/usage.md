@@ -4,7 +4,7 @@ Run checkout examples from the repository root. See also the [quickstart](quicks
 
 This code performs 3D structural topology optimization using the SIMP (Solid Isotropic Material with Penalization) method. It is designed to be efficient by utilizing:
 
-- A matrix-free multigrid solver for large grids and a direct solver for small ones, on the CPU
+- A matrix-free multigrid solver on the CPU, with a direct solver as an option
 - An optional CUDA solver
 - Support for obstacle regions where no material can be placed
 - Flexible obstacle configuration via JSON files
@@ -49,6 +49,16 @@ pip install -e .
 # With GPU acceleration support
 pip install -e ".[gpu]"
 ```
+
+**Licences of optional packages**
+
+The code of PyTopo3D is under MIT and its two font files under the OFL. pip
+installs the packages below from their owners, under their own terms.
+`[pardiso]` brings Intel MKL and Intel's OpenMP runtime (proprietary, free of
+charge). `[gpu]` brings NVIDIA CUDA libraries (proprietary). `[cad]` brings
+Open CASCADE (LGPL-2.1 with an exception). `[validation]` brings TetGen
+(AGPL-3.0) for the checks in `scripts/`. If you bundle PyTopo3D in an app or a
+container, read these terms and keep the licence files of every package.
 
 ## Basic Usage
 
@@ -374,8 +384,8 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
 
 `--gpu` and `use_gpu=True` select matrix-free H8 and multigrid. Add
 `--assembled` or `matrix_free=False` for the earlier assembled solver.
-Without `--gpu` the grid decides between a direct and a matrix-free CPU
-solver. The same two options, `--assembled` and `--matrix-free`, override it.
+Without `--gpu` the CPU solver is matrix-free as well, and `--assembled`
+selects a direct one.
 Both GPU modes require CuPy and a visible CUDA device. See the [solver comparison](matrix-free.md). The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
 
 ### Experiment Management

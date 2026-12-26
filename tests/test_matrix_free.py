@@ -52,11 +52,12 @@ def test_gpu_defaults_and_archived_settings(tmp_path):
     cpu = topo.benchmark("mbb")[1]
     gpu = replace(cpu, use_gpu=True)
     assert cpu.matrix_free is None and gpu.matrix_free is None
-    assert cpu.to_dict()["matrix_free"] is None
+    # A saved record names the solver that None selects on either device.
+    assert cpu.to_dict()["matrix_free"] is True
     assert gpu.to_dict()["matrix_free"] is True
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(cpu.to_dict()))
-    assert replace(topo.OptimizationSettings.load(path), use_gpu=True) == gpu
+    assert topo.OptimizationSettings.load(path) == replace(cpu, matrix_free=True)
     # False names the direct solver on the CPU. A replay must not drop that choice.
     direct = replace(cpu, matrix_free=False)
     path.write_text(json.dumps(direct.to_dict()))
@@ -65,6 +66,9 @@ def test_gpu_defaults_and_archived_settings(tmp_path):
     pinned = topo.OptimizationSettings.load(path)
     assert pinned.matrix_free is True
     assert replace(pinned, use_gpu=False, matrix_free=None) == cpu
+    # 0.6.1 wrote null for its CPU default, which was a direct solver.
+    path.write_text('{"use_gpu": false, "matrix_free": null}')
+    assert topo.OptimizationSettings.load(path).matrix_free is False
     path.write_text('{"use_gpu": true}')
     legacy = topo.OptimizationSettings.load(path)
     assert legacy.matrix_free is False and legacy.convergence_steps == 1
@@ -87,7 +91,7 @@ def test_requested_gpu_cannot_silently_run_on_cpu(monkeypatch, option):
 def test_cli_gpu_default_and_explicit_assembled():
     from pytopo3d.cli.parser import parse_args
 
-    assert parse_args([]).matrix_free is None
+    assert parse_args([]).matrix_free is True
     assert parse_args(["--assembled"]).matrix_free is False
     assert parse_args(["--gpu"]).matrix_free
     assert parse_args(["--gpu", "--assembled"]).matrix_free is False
@@ -134,7 +138,7 @@ def test_device_visibility_and_dispatch(monkeypatch):
     assert optimizer._resolve_backend(True, True)
     assert not optimizer._resolve_backend(True, False)
     assert not optimizer._resolve_backend(np.bool_(True), np.bool_(False))
-    assert optimizer._resolve_backend(False, None) is None
+    assert optimizer._resolve_backend(False, None) is True
     assert optimizer._resolve_backend(np.bool_(False), np.bool_(True)) is True
     config = topo.OptimizationSettings(use_gpu=np.bool_(True), matrix_free=np.bool_(False))
     assert config.to_dict()["use_gpu"] is True

@@ -7,7 +7,7 @@ a flat end face. Two runs test how much material to keep at the mounts.
 From a source checkout, use a fresh output directory for each run.
 
 ```bash
-python -m pip install -e '.[cad]'
+python -m pip install -e '.[cad]' cadquery
 python examples/14_cad_bracket.py --out adjacent
 python examples/14_cad_bracket.py --out collars --collars
 ```
@@ -29,6 +29,8 @@ print(mounts.mapping, tip.mapping)
 print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
 ```
 
+- The `cad` extra reads STEP. To draw a part in Python, add `cadquery` as
+  above or `build123d`, which brings a kernel of its own.
 - Supply one valid closed solid. For an in-memory CadQuery workplane or
   shape, build123d shape or Open CASCADE solid, use
   `topo.from_cad(shape, pitch=1.)`. These objects are interpreted in mm.
@@ -54,6 +56,19 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
   domain for `preserve` or `exclude`. The second solid must use the same
   native mm frame. The design cannot grow into the sampled bore voids.
 
+## Save the part
+
+```python
+result = topo.optimize(problem, topo.OptimizationSettings(projection=True))
+result.export_part("bracket-light.stl")
+print(result.summary("bracket-light.stl", g_per_cm3=7.85))
+```
+
+The design is trimmed once with the solid. The bores and faces that it
+reaches have their drawn size, whatever the pitch. `summary` prints the
+volume, the weight and the sag next to those of the original. See
+[save a part](python-api.md#save-a-part) for the details.
+
 ## Why compare two mounting regions?
 
 At 1 mm pitch the bracket has 1,008 available cells. The material budget
@@ -65,11 +80,11 @@ fixed. Both runs use the same 1.5-cell filter radius and projection.
 
 | Mounting region | Total reserved cells | Updates | Physical compliance (N mm) | Binary compliance (N mm) | Components at 0.5 / sampled STL | Grid checks |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Adjacent cells | 128 | 211 | 1.25228 | 1.24514 | 11 / 11 | Failed |
-| CAD annuli | 192 | 230 | 1.42892 | 1.41982 | 1 / 1 | Passed |
+| Adjacent cells | 128 | 213 | 1.25226 | 1.24514 | 11 / 11 | Failed |
+| CAD annuli | 192 | 232 | 1.42888 | 1.41982 | 1 / 1 | Passed |
 
-Both SciPy runs converged and retained 404 cells at density 0.5. The closed
-STLs enclosed 378.89 and 377.98 mm³ for a budget of 403.20 mm³. Both
+Both runs converged and retained 404 cells at density 0.5. The closed
+STLs enclosed 378.89 and 377.97 mm³ for a budget of 403.20 mm³. Both
 trigger the additional volume screen. See the [two-resolution study](verification/research-results.md)
 for the 0.5 mm control. In the
 first, 64 cells around the fixed bores lie outside the largest

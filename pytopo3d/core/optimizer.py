@@ -9,11 +9,10 @@ from numbers import Integral, Real
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
-from pytopo3d.utils.release_notice import warn_060_once
+from pytopo3d.utils.release_notice import warn_once
 import scipy.sparse as sp
 
 
-from pytopo3d.core._matrix_free_cpu import beats_direct
 from pytopo3d.core.connectivity import _connectivity, _interfaces, restrains_rigid_motion
 from pytopo3d.core.evaluator import ComplianceEvaluator
 from pytopo3d.core.physical import DensityMap, _physical_density, initial_value, stages
@@ -126,10 +125,7 @@ def _boundary(
 
 
 def _resolve_backend(use_gpu, matrix_free):
-    """Validate the request before any solve and return whether to use matrix-free H8.
-
-    None on the CPU leaves the choice to the grid.
-    """
+    """Validate the request before any solve and return whether to use matrix-free H8."""
     if not isinstance(use_gpu, (bool, np.bool_)):
         raise ValueError("use_gpu must be boolean")
     if matrix_free is not None and not isinstance(matrix_free, (bool, np.bool_)):
@@ -145,8 +141,7 @@ def _resolve_backend(use_gpu, matrix_free):
             ) from exc
         if not devices:
             raise RuntimeError("GPU solver requires a visible CUDA device")
-        return bool(matrix_free is None or matrix_free)
-    return None if matrix_free is None else bool(matrix_free)
+    return bool(matrix_free is None or matrix_free)
 
 
 def _evaluator(
@@ -166,10 +161,7 @@ def _evaluator(
     if not np.isfinite(scale) or scale * 1e-9 < np.finfo(float).tiny:
         raise ValueError("Rescale young_modulus or pitch for float64 stiffness")
     nely, nelx, nelz = shape
-    matrix_free = _resolve_backend(use_gpu, matrix_free)
-    if matrix_free is None:
-        matrix_free = beats_direct(shape, get_solver(use_gpu)[1])
-    if matrix_free:
+    if _resolve_backend(use_gpu, matrix_free):
         if use_gpu:
             from ._matrix_free import MatrixFreeEvaluator
 
@@ -278,10 +270,10 @@ def top3d(
     Explicit nodal_forces and fixed_dofs have shape (nely+1, nelx+1, nelz+1, 3)
     with x,y,z components. Specify pads for these via solid_mask. pitch is the
     physical edge length in units consistent with forces and Young's modulus.
-    On the CPU matrix_free=None picks a direct or a matrix-free solver, whichever
-    is faster for the grid. Set True or False to decide. info["solver"] names the
-    one that ran. Set use_gpu=True for the matrix-free H8 CUDA solver. Add
-    matrix_free=False for assembled CUDA. GPU requests require CuPy and a
+    The default solver never assembles the stiffness matrix. Set
+    matrix_free=False for a direct solver. Set use_gpu=True for the matrix-free
+    H8 CUDA solver, and add matrix_free=False for assembled CUDA.
+    info["solver"] names the one that ran. GPU requests require CuPy and a
     visible CUDA device.
     rmin is still measured in cells. callback receives a snapshot dict at every
     state including the initial and returned states. Callback exceptions
@@ -327,7 +319,7 @@ def top3d(
         nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
     if convergence_steps == 3:
-        warn_060_once("stopping")
+        warn_once("stopping")
     solid_mask = resolve_solid_mask(
         shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
         obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,

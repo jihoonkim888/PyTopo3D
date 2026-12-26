@@ -47,7 +47,9 @@ The equations below describe the 0.4.0 path, available with
 `preserve_loads=False` and no passive solids. The 0.5.0 default
 reserves the load footprint using the [extended physical map](output-quality.md).
 Support preservation, projection and continuation remain optional.
-Connectivity is checked separately from convergence.
+Connectivity is checked separately from convergence. Kept and excluded
+cells are the passive elements of [Sigmund (2001)](https://doi.org/10.1007/s001580050176)
+and [Liu and Tovar (2014)](https://doi.org/10.1007/s00158-014-1107-x).
 
 Let M be the diagonal mask of designable cells, H_ij = max(0, rmin -
 distance(i,j)), D = diag(H 1). With 0 <= x <= 1, define

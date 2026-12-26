@@ -2,7 +2,7 @@
 
 > Python 3D topology optimization by SIMP and optimality criteria. One static load vector, isotropic linear elasticity, minimum compliance under a volume limit. The research API is available in PyTopo3D 0.6.0 and later.
 
-Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.6.1" for single-solid STEP, CadQuery and build123d geometry. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. The 0.6.1 package solves on the CPU with a direct solver, a repository checkout picks a matrix-free solver for larger grids and matrix_free=False keeps the direct one. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
+Install with python -m pip install pytopo3d==0.6.1 and use import pytopo3d as topo. Use "pytopo3d[cad]==0.6.1" for single-solid STEP, CadQuery and build123d geometry. The CLI and example scripts require a repository checkout. Nodal forces and directional restraints use [y, x, z, component] with components x, y, z. Optimize a Problem or evaluate an external field or world STL. Check stop reason, geometry, grid work and enclosed volume separately. CPU is the default. The 0.6.1 package solves on the CPU with a direct solver, a repository checkout uses a matrix-free solver for every grid, and matrix_free=False selects a direct one. Set use_gpu=True for matrix-free CUDA or add matrix_free=False for assembled CUDA. Both require CuPy and a visible device. To distribute independent solves, use one process per visible device.
 
 With a repository checkout, optimize and top3d also accept initial_guess, a [y, x, z] density array to start near. The 0.6.1 package does not have it. For a projected result pass result.filtered_density. The start can change the final design. topo.draw needs a checkout too. topo.draw(problem) shows loads, supports and passages before a solve, topo.draw(problem, result) adds the design, and .save writes PNG, HTML or GIF. The drawn surface is not the exported STL.
 
@@ -20,6 +20,7 @@ With a repository checkout, optimize and top3d also accept initial_guess, a [y, 
 
 - [CPU quickstart](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/quickstart.md)
 - [Make a STEP or STL part lighter or stiffer and keep its mounting holes](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/lighten-a-part.md)
+- [Save a part with exact holes, its weight and its sag, newer than 0.6.1](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/python-api.md)
 - [Design a flat bracket for 3D printing without supports](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/flat-bracket.md)
 - [Create 3D training data for machine learning](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/training-data.md)
 - [Draw a problem and its design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/drawing.md)
@@ -47,6 +48,7 @@ With a repository checkout, optimize and top3d also accept initial_guess, a [y, 
 - [Equations and physical assumptions](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/scope.md)
 - [Tests and measured results](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/results.md)
 - [Measured effect of starting from another design](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/initial-guess.md)
+- [Saved parts compared with finer grids and tetrahedra](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/parts.md)
 - [Stopping rules and paired Top3d checks](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/stopping.md)
 - [Legacy single-update control with a 12% density discrepancy](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/top3d.md)
 

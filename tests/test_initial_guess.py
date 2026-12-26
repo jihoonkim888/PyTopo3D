@@ -479,7 +479,7 @@ def test_filtered_density_without_projection_is_a_copy():
     assert topo.evaluate(p, result)["physical"]["status"] == "solved"
 
 
-def test_cpu_solvers_agree_from_a_broken_start(monkeypatch):
+def test_direct_solvers_agree_from_a_broken_start(monkeypatch):
     # Two loose halves are held only by the 1e-9 void stiffness, so roundoff in the
     # first solves separates the paths. Measured: 2.4e-6 at state zero, at most 2%
     # on the way and 1e-4 after ten updates.
@@ -488,7 +488,7 @@ def test_cpu_solvers_agree_from_a_broken_start(monkeypatch):
 
     p, settings = beam()
     cut = degraded(topo.optimize(p, settings).density)["cut"]
-    short = replace(settings, maxloop=10, tolx=0.0, beta_continuation=False)
+    short = replace(settings, maxloop=10, tolx=0.0, beta_continuation=False, matrix_free=False)
     runs = []
     for name, function in (("PyPardiso", None), ("SciPy", solver.seq_solve)):
         if function:

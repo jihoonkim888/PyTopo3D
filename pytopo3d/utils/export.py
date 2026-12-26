@@ -11,7 +11,7 @@ from scipy.ndimage import distance_transform_edt
 from skimage import measure
 
 from .later import Later
-from .release_notice import warn_060_once
+from .release_notice import warn_once
 
 plt = Later("matplotlib.pyplot")
 trimesh = Later("trimesh")
@@ -116,7 +116,7 @@ def voxel_to_stl(
         raise TypeError("preserve_boundaries must be boolean")
     if smooth_mesh is None:
         if not preserve_boundaries:
-            warn_060_once("export")
+            warn_once("export")
         smooth_mesh = False
     if preserve_boundaries:
         if (isinstance(projection_beta, bool) or not isinstance(projection_beta, Real)
@@ -233,6 +233,14 @@ def voxel_to_stl_tpms(
 ) -> Union[str, trimesh.Trimesh]:
     """
     Converts a 3D density mask from a numpy array or file to a STL mesh with a TPMS infill and a shell.
+
+    This is an illustrative construction. The result keeps neither the volume nor
+    the stiffness of the optimized design. Check the mesh before you print it.
+
+    The map from density to κ is a stiffness law for gyroid lattices by N. Strömberg,
+    Optimal grading of TPMS-based lattice structures with transversely isotropic elastic
+    bulk properties, Engineering Optimization 53(11), 1871-1883, 2021,
+    https://doi.org/10.1080/0305215X.2020.1837790. Here it sets the level κ of the gyroid.
 
     Args:
         input_npy_path: Path to the input numpy file containing the 3D density array or the array itself.

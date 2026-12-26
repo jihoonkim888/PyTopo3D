@@ -12,8 +12,12 @@ import os
 import numpy as np
 
 from .later import Later
+from .release_notice import warn_once
+from .stl_sampling import reached
 
 trimesh = Later("trimesh")
+LINES = 4  # x 4 lines run through every row of voxels, and four more along its edges
+LEAST = 1e-3  # of a voxel. A body that reaches less far into it only touches it
 
 
 def import_stl(stl_file: str) -> trimesh.Trimesh:
@@ -47,6 +51,12 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     Convert a mesh to a voxel representation.
     Resolution is determined entirely by the mesh and the pitch value.
 
+    A cell belongs to the body if one of 20 lines through it along x, y or z runs through
+    the body there. So thin walls count wherever they lie, but a rod thinner than a quarter
+    of a cell can pass between the lines. A cell that the body only touches does not count.
+    Closed cavities stay empty, and bodies may overlap. Openings narrower than a cell do no
+    harm.
+
     Parameters
     ----------
     mesh : trimesh.Trimesh
@@ -57,7 +67,7 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        Boolean array where True values represent the interior of the mesh.
+        Boolean array [x, y, z] where True values represent the interior of the mesh.
     """
     if not np.isfinite(pitch) or pitch <= 0:
         raise ValueError("pitch must be finite and positive")
@@ -66,23 +76,36 @@ def voxelize_mesh(mesh: trimesh.Trimesh, pitch: float = 1.0) -> np.ndarray:
     print(f"Mesh extents: {mesh_extents}")
     print(f"Mesh bounds: {mesh.bounds}")
 
-    # Create a voxel grid with specified pitch
-    voxel_grid = trimesh.voxel.creation.voxelize(
-        mesh=mesh,
-        pitch=pitch,
-        method="subdivide",
-    )
+    # Voxel centers lie at whole multiples of the pitch. Measure from the corner of the grid.
+    low = np.round(mesh.bounds[0] / pitch).astype(int)
+    shape = np.round(mesh.bounds[1] / pitch).astype(int) - low + 1
+    triangles = mesh.triangles / pitch - (low - 0.5)
+    inside = np.zeros(shape, dtype=bool)
+    edge = 0.5 - LEAST
+    for order in ([1, 2, 0], [2, 0, 1], [0, 1, 2]):  # lines along x, y and z
+        turned = triangles[:, :, order]
+        cells, readable = reached(turned, shape[order], LINES, LEAST)
+        for corner in ([edge, edge, 0], [edge, -edge, 0], [-edge, edge, 0], [-edge, -edge, 0]):
+            more, closed = reached(turned + corner, shape[order], 1, LEAST)
+            cells |= more
+            readable |= closed
+        inside |= cells.transpose(np.argsort(order))
+    if not readable.all():  # along z
+        raise ValueError(
+            "The STL surface is open, or some of its faces point the wrong way. "
+            "Repair it in a CAD or mesh program"
+        )
+    if not inside.any():
+        raise ValueError("The STL is thinner than a quarter of the pitch. Use a smaller pitch")
+    # The outermost layer is empty if the body only touches it or reaches it with a sharp tip.
+    for axis in range(3):
+        used = np.flatnonzero(inside.any(axis=tuple({0, 1, 2} - {axis})))
+        inside = inside.take(np.arange(used[0], used[-1] + 1), axis=axis)
 
-    # Fill the interior of the voxel grid to ensure a solid volume
-    # The fill() method operates in-place on voxel_grid.
-    voxel_grid.fill()
+    print(f"Voxel grid shape: {inside.shape}")
+    print(f"Voxel grid resolution determined by mesh and pitch: {inside.shape}")
 
-    # Print voxel grid information
-    voxel_matrix = voxel_grid.matrix
-    print(f"Voxel grid shape: {voxel_matrix.shape}")
-    print(f"Voxel grid resolution determined by mesh and pitch: {voxel_matrix.shape}")
-
-    return voxel_matrix
+    return inside
 
 
 def stl_to_design_space(
@@ -107,6 +130,7 @@ def stl_to_design_space(
     np.ndarray
         Boolean array where True values represent the design space.
     """
+    warn_once("stl_cells")
     # Import the STL file
     mesh = import_stl(stl_file)
 

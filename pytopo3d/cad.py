@@ -1,31 +1,47 @@
 """Optional Open CASCADE adapter for a single solid and its boundary faces."""
 
+from functools import cached_property
+from importlib import import_module
 from pathlib import Path
 
 import numpy as np
 
 from .geometry import Grid, Surface, _frame, _positive, _xyz
+from .utils.stl_sampling import drop_collapsed
 
 _MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
+_BINDINGS = "OCP", "nanocct"  # CadQuery uses the first, build123d the second since 0.15
 
 
-def _kernel():
-    try:
-        import OCP
-    except ImportError as exc:
-        raise ImportError("STEP and CAD input require the pytopo3d[cad] extra") from exc
-    return OCP
+def _kernel(shape=None):
+    """The Open CASCADE bindings that made a shape, or else the installed ones."""
+    if shape is not None:
+        name = type(shape).__module__.split(".")[0]
+        if name not in _BINDINGS:
+            raise TypeError("Expected a CadQuery, build123d or OCP solid")
+        return import_module(name)
+    for name in _BINDINGS:
+        try:
+            return import_module(name)
+        except ImportError as exc:
+            missing = exc
+    raise ImportError("STEP and CAD input require the pytopo3d[cad] extra") from missing
+
+
+def _coords(point):
+    """Numbers of a point or direction. What Coord() returns depends on the bindings."""
+    return np.array([point.X(), point.Y(), point.Z()])
 
 
 def _solid(shape):
     """Unwrap one CadQuery workplane, CadQuery/build123d shape or OCP solid."""
-    oc = _kernel()
     if hasattr(shape, "vals"):
         stack = shape.vals()
         if len(stack) != 1:
             raise ValueError("Expected one solid on the workplane")
         shape = stack[0]
     raw = getattr(shape, "wrapped", shape)
+    oc = _kernel(raw)
     if not isinstance(raw, oc.TopoDS.TopoDS_Shape) or raw.IsNull():
         raise TypeError("Expected a CadQuery, build123d or OCP solid")
     while raw.ShapeType() == oc.TopAbs.TopAbs_COMPOUND:
@@ -53,8 +69,43 @@ def _solid(shape):
     return raw
 
 
-def load_step(path, *, pitch, unit="mm"):
-    """Read one STEP solid. Coordinates and pitch are expressed in the requested unit."""
+def surface_mesh(shape, *, unit, tolerance):
+    """One closed trimesh mesh of a solid. Curves stay within the tolerance and 0.1 rad."""
+    import trimesh
+
+    solid, scale = _solid(shape), _MM[unit]
+    oc = _kernel(solid)
+    oc.BRepMesh.BRepMesh_IncrementalMesh(solid, tolerance * scale, False, 0.1, True)
+    points, faces, count = [], [], 0
+    for face in _faces(solid):
+        place = oc.TopLoc.TopLoc_Location()
+        mesh = oc.BRep.BRep_Tool.Triangulation_s(face, place)
+        if mesh is None:
+            raise ValueError("The CAD kernel could not mesh a face of the solid")
+        move = place.Transformation()
+        points += [_coords(mesh.Node(i + 1).Transformed(move)) for i in range(mesh.NbNodes())]
+        corners = np.array([mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())])
+        turn = -1 if face.Orientation() == oc.TopAbs.TopAbs_REVERSED else 1
+        faces.append(corners.reshape(-1, 3)[:, ::turn] - 1 + count)
+        count = len(points)
+    return drop_collapsed(trimesh.Trimesh(np.array(points) / scale, np.concatenate(faces)))
+
+
+def _faces(solid):
+    """The faces of a solid with their own type."""
+    oc = _kernel(solid)
+    # OCP 7.9 renamed Face_s to Face, and nanocct has it in the module. CadQuery adds
+    # the old alias on import, but reading a STEP file must work without importing it.
+    casts = getattr(oc.TopoDS, "TopoDS", oc.TopoDS)
+    cast = getattr(casts, "Face_s", None) or casts.Face
+    explorer = oc.TopExp.TopExp_Explorer(solid, oc.TopAbs.TopAbs_FACE)
+    while explorer.More():
+        yield cast(explorer.Current())
+        explorer.Next()
+
+
+def read_step(path):
+    """The one solid of a STEP file, in millimetres."""
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(path)
@@ -65,7 +116,12 @@ def load_step(path, *, pitch, unit="mm"):
     reader.SetSystemLengthUnit(1.0)  # OCCT transfers the file's declared units to mm.
     if reader.NbRootsForTransfer() != 1 or reader.TransferRoots() != 1 or reader.NbShapes() != 1:
         raise ValueError("Expected one transferable STEP shape")
-    return from_cad(reader.OneShape(), pitch=pitch, unit=unit)
+    return reader.OneShape()
+
+
+def load_step(path, *, pitch, unit="mm"):
+    """Read one STEP solid. Coordinates and pitch are expressed in the requested unit."""
+    return from_cad(read_step(path), pitch=pitch, unit=unit)
 
 
 def from_cad(shape, *, pitch, unit="mm"):
@@ -75,7 +131,7 @@ def from_cad(shape, *, pitch, unit="mm"):
 
 def _sample(solid, dimensions, origin, step):
     """Classify cell centres in native millimetres, including points on the solid."""
-    oc = _kernel()
+    oc = _kernel(solid)
     classifier = oc.BRepClass3d.BRepClass3d_SolidClassifier(solid)
     point = oc.gp.gp_Pnt()
     inside = np.empty(dimensions, dtype=bool)
@@ -109,7 +165,7 @@ def _exterior(inside):
 
 class _Face:
     def __init__(self, face):
-        oc = _kernel()
+        oc = _kernel(face)
         self.face = face
         self.surface = oc.BRepAdaptor.BRepAdaptor_Surface(face)
         kind = self.surface.GetType()
@@ -121,14 +177,14 @@ class _Face:
             # Mirroring a CAD solid can reverse the parametric frame as well
             # as the topological face orientation. Both affect the normal.
             self.sign *= 1 if plane.Direct() else -1
-            self.normal = self.sign * np.array(plane.Axis().Direction().Coord())
+            self.normal = self.sign * _coords(plane.Axis().Direction())
         elif kind == oc.GeomAbs.GeomAbs_Cylinder:
             self.kind = "cylinder"
             cylinder = self.surface.Cylinder()
             self.sign *= 1 if cylinder.Direct() else -1
             self.radius = cylinder.Radius()
-            self.axis = np.array(cylinder.Axis().Direction().Coord())
-            self.centre = np.array(cylinder.Location().Coord())
+            self.axis = _coords(cylinder.Axis().Direction())
+            self.centre = _coords(cylinder.Location())
         else:
             self.kind = "other"
 
@@ -140,7 +196,7 @@ class _Face:
         return self.sign * radial / np.linalg.norm(radial)
 
     def contains_point(self, xyz):
-        oc = _kernel()
+        oc = _kernel(self.face)
         vertex = oc.BRepBuilderAPI.BRepBuilderAPI_MakeVertex(oc.gp.gp_Pnt(*xyz)).Vertex()
         distance = oc.BRepExtrema.BRepExtrema_DistShapeShape(vertex, self.face)
         return distance.IsDone() and distance.Value() <= oc.Precision.Precision.Confusion_s()
@@ -158,26 +214,25 @@ class CADGrid(Grid):
     """A centre-sampled domain retaining its CAD solid for geometric selection."""
 
     def __init__(self, solid, *, pitch, unit):
-        oc = _kernel()
+        oc = _kernel(solid)
         _, pitch, unit = _frame((0, 0, 0), pitch, unit)
         self._scale = _MM[unit]
         bounds = oc.Bnd.Bnd_Box()
         oc.BRepBndLib.BRepBndLib.AddOptimal_s(solid, bounds, False, False)
-        self._lo, self._hi = np.array(bounds.Get()).reshape(2, 3)
+        self._lo, self._hi = _coords(bounds.CornerMin()), _coords(bounds.CornerMax())
         step = pitch * self._scale
         if step <= oc.Precision.Precision.Confusion_s():
             raise ValueError("Pitch must exceed the CAD kernel tolerance")
         dims = tuple(int(np.ceil(d - 1e-10)) for d in (self._hi - self._lo) / step)
         inside = _sample(solid, dims, self._lo, step)
         super().__init__(inside, self._lo / self._scale, pitch, unit)
-        self._faces = []
-        explorer = oc.TopExp.TopExp_Explorer(solid, oc.TopAbs.TopAbs_FACE)
-        # OCP 7.9 renamed Face_s to Face. CadQuery adds the old alias on
-        # import, but reading a STEP file must work without importing it.
-        cast_face = getattr(oc.TopoDS.TopoDS, "Face_s", None) or oc.TopoDS.TopoDS.Face
-        while explorer.More():
-            self._faces.append(_Face(cast_face(explorer.Current())))
-            explorer.Next()
+        self._solid = solid
+        self._faces = [_Face(face) for face in _faces(solid)]
+
+    @cached_property
+    def part(self):
+        """The solid as a closed mesh in the coordinates of the domain."""
+        return surface_mesh(self._solid, unit=self.unit, tolerance=self.pitch / 200)
 
     def mask(self, shape):
         """Select cells in this domain also inside another CAD solid (native mm)."""
@@ -234,7 +289,7 @@ class CADGrid(Grid):
                 matches = [
                     f
                     for f in matches
-                    if abs(f.surface.Plane().Location().Coord()[axis] - bound) <= 1e-6
+                    if abs(_coords(f.surface.Plane().Location())[axis] - bound) <= 1e-6
                 ]
         if radius is not None:
             r = _positive(radius, "radius") * self._scale
@@ -273,7 +328,7 @@ class CADGrid(Grid):
         )
 
     def _transfer(self, face, exterior, cells):
-        oc = _kernel()
+        oc = _kernel(face.face)
         tolerance = oc.Precision.Precision.Confusion_s()
         step = self.pitch * self._scale
         ray = oc.IntCurvesFace.IntCurvesFace_ShapeIntersector()
@@ -291,7 +346,7 @@ class CADGrid(Grid):
                     raise ValueError("Ambiguous CAD crossing. Refine the grid")
                 if not ray.NbPnt():
                     continue
-                normal = face.normal_at(np.array(ray.Pnt(1).Coord()))
+                normal = face.normal_at(_coords(ray.Pnt(1)))
                 # The ray count scales with projected area. The second cosine
                 # recovers area since the squared normal components sum to one.
                 cosine = normal @ direction
@@ -308,7 +363,7 @@ class CADGrid(Grid):
         props = oc.GProp.GProp_GProps()
         oc.BRepGProp.BRepGProp.SurfaceProperties_s(face.face, props)
         area = props.Mass() / self._scale**2
-        centroid = np.array(props.CentreOfMass().Coord()) / self._scale
+        centroid = _coords(props.CentreOfMass()) / self._scale
         sampled = float(np.sum(weights))
         xyz = np.vstack(nodes)
         a = np.repeat(weights, 4) * (area / sampled / 4.0)
