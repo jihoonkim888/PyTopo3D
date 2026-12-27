@@ -441,6 +441,40 @@ def test_a_design_between_two_exact_looks_comes_back_too():
     assert info["returned_update"] == 1 and all(limit["met"] for limit in info["limits"])
 
 
+def test_the_estimate_of_a_design_does_not_lag_behind_its_bound():
+    """The bound of the thinned copy can move in small steps. Where the design itself is does not depend on them."""
+    p = arm(None)
+    p.force(p.domain.faces("xmax"), total=(0, 0, -10))
+    p.limit_displacement(0.3)
+    model = Model(p, quick(projection=True))
+    model.limits[0].pace = 0.05
+    x = np.where(model.shaping.free, 0.6, 0.0)
+    measured = model(x, 8.0, 3.0).violation
+    assert model(x, 8.0, 3.0, fresh=False).violation == pytest.approx(measured, rel=1e-6)
+
+
+@pytest.mark.parametrize("sharp", [False, True])
+def test_a_run_that_is_cut_off_keeps_a_design_that_met_the_limits(sharp):
+    """Between two comparisons a design can look as if it met a limit, or as if it did not. Only the design itself counts."""
+    box = topo.Box(10, 3 if sharp else 4, 8)
+    p = topo.Problem(box, material=topo.Material(2000.0, 0.3))
+    p.fix(box.faces("xmin"))
+    p.force(box.faces("xmax"), total=(0, 0, -10))
+    full = topo.summary(p, np.ones(box.shape))["design"]["largest_displacement"]
+    p.limit_displacement((5 if sharp else 3) * full)
+    if not sharp:
+        p.self_supporting("+z")  # all else as it is by default
+    settings = dict(projection=True, projection_beta=8.0, beta_continuation=False) if sharp else {}
+    run = lambda n, **options: topo.optimize(p, topo.OptimizationSettings(maxloop=n, **settings), **options)
+    states = []
+    run(26, callback=states.append)
+    model = Model(p, topo.OptimizationSettings(**settings))
+    met = [model.report(model.shaping.finish(s["density"]), s["penal"])[2][0]["met"] for s in states]
+    assert any(met[:17])
+    for n in (17, 21, 26):
+        assert run(n).info["limits"][0]["met"]
+
+
 def test_forces_that_cancel_move_nothing():
     """The first design hangs in balance. Its derivative is zero, not undefined."""
     p = topo.Problem(topo.Box(1, 1, 1), volume_fraction=0.5, material=STEEL)

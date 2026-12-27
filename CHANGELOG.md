@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The error for a GPU request without CuPy says how to install CuPy and how to
   solve on the CPU instead.
 
+### Fixed
+
+- A run with a limit that `maxloop` cut off could return a design beyond the limit
+  although an earlier one had met it. This happened with a projection or a printing
+  direction. A run now goes back only to a design that was measured within its
+  limits, and it no longer loses one. This took 4% more solves on average in
+  [140 small problems](docs/verification/general.md#between-two-comparisons). Runs
+  that end on their own within their limits return the same design as before.
+- `violation` in callbacks and "limits met" in the log could be wrong by a wide
+  margin between two measurements, in one run for 130 updates.
+
 ## [0.7.0] - 2026-12-26
 
 ### Breaking changes

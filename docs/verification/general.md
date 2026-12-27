@@ -50,9 +50,10 @@ at most 0.1% over 50 updates and all limits are met, or by the usual rule on the
 change of the design. It ends as `infeasible` if a limit stays broken while the
 goal stands still and no design of the last stage had met all limits. That is a
 local answer. Another start or more room can still meet the limits. If the last
-design breaks a limit that an earlier one met, the best earlier one comes back, and
-`info["returned_update"]` tells which. Grids of three or four cells across can keep
-swinging around a limit until `maxloop`.
+design breaks a limit that an earlier one met, the best earlier one that was
+[measured](#between-two-comparisons) comes back, and `info["returned_update"]` tells
+which. Grids of three or four cells across can keep swinging around a limit until
+`maxloop`.
 
 ## Webs that hold together only along edges
 
@@ -85,6 +86,39 @@ four. A callback gets the density of the design with the values of its copy, as 
 log does. The history and `info` have the values of the design.
 
 `python -m scripts.verify_general cases firm` repeats the table.
+
+## Between two comparisons
+
+In the other four updates the loop estimates how far the design is from its limits,
+from its copy and the ratio of the two as last measured. A run does not go back to an
+estimate. Until one design of the last stage has been measured within all limits, the
+loop measures each of them. After that it measures those that look more than 0.1%
+better than the best so far. Each time takes one more solve per load case. The path of
+the optimizer and the update at which it stops stay the same.
+
+Version 0.7.0 took the bound of the copy for the estimate, which can lag far behind the
+ratio, and kept only the best design that seemed to meet its limits. One run of
+[our tests](../../tests/test_general.py), cut off after 250 updates, had 103 such designs
+in its last stage. 100 of them broke the limit, by up to 75%. Three others had met it. A
+lighter one that had not took their place, and the last design came back, 17% beyond the
+limit.
+
+We recorded 140 small problems of 360 to 2,208 cells and worked out what comes back if a
+run is cut off after any update of its last stage.
+
+| Settings | Problems | Could lose a design within the limits, 0.7.0 | Now | More solves |
+|---|---:|---:|---:|---:|
+| Defaults | 20 | 0 | 0 | 0% |
+| Defaults and a printing direction | 20 | 4 | 0 | 5.6% |
+| Defaults and a minimum thickness | 20 | 0 | 0 | 1.4% |
+| `projection=True` | 60 | 8 | 0 | 3.1% |
+| `projection=True` and a printing direction | 20 | 0 | 0 | 8.2% |
+
+With the defaults and nothing but a limit every design is measured anyway. No run with its
+full budget lost a design. The design that came back was mostly less than 1% beyond
+its limit, at worst 29%. A run that never meets its limits costs most, up to a third more
+solves. The arm with two limits below took 1,064 solves instead of 966 and ended at the
+same density to the last bit.
 
 ## Checks
 

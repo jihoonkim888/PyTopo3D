@@ -176,7 +176,8 @@ class Limit:
 
     The optimizer sees the smooth value of a thinned design. margin says how much larger that
     is than the exact value of the design itself. It follows the design in smaller steps
-    whenever it has gone up and down, or the two would chase each other without end.
+    whenever it has gone up and down, or the two would chase each other without end. ratio is
+    the same as last measured. It tells where a design is, also while the margin lags behind.
 
     slope gives the smooth value with its derivative in the displacements and the case, for a
     limit whose gradient takes a solve. All of these can then be solved at once.
@@ -185,7 +186,7 @@ class Limit:
     def __init__(self, name, at_most, smooth, exact=None, slope=None):
         self.name, self.at_most, self.smooth, self.slope = name, at_most, smooth, slope
         self.exact = exact or (lambda state: float(smooth(state)[0]))
-        self.margin, self.steady = 1.0, True
+        self.margin, self.ratio, self.steady = 1.0, 1.0, True
         self.restart()
 
     def restart(self):
@@ -196,7 +197,8 @@ class Limit:
         """Compare the two values, and return how far the exact one is above the bound."""
         own = self.exact(state)
         if own > 1e-6 * self.at_most and value > 0:
-            gap = float(np.log(np.clip(value / own, 1e-3, SOFTER) / self.margin))
+            self.ratio = value / own
+            gap = float(np.log(np.clip(self.ratio, 1e-3, SOFTER) / self.margin))
             if gap * self.last < 0:
                 self.pace = max(0.6 * self.pace, SLOWEST)
             self.last, self.steady = gap, abs(gap) < 3e-3
@@ -327,13 +329,19 @@ class Model:
         if others and (fresh or self.plain):
             itself = state if self.plain else State(self, whole, power, self.nominal_starts, whole)
             over += [li.renew(itself, value) for li, (value, _) in zip(others, found)]
-        else:
-            over += [value / (li.at_most * li.margin) - 1 for li, (value, _) in zip(others, found)]
+        else:  # an estimate
+            over += [value / (li.at_most * li.ratio) - 1 for li, (value, _) in zip(others, found)]
         for li, (value, gradient) in zip(others, found):
             bound = li.at_most * li.margin
             limits.append((value / bound - 1, back(gradient) / bound))
         steady = all(li.steady for li in others)
         return Evaluation(rho, state, volume, dv, parts, limits, max(over, default=0.0), steady)
+
+    def excess(self, rho, power):
+        """How far a design itself is above its worst limit. Leaves the starts of the search alone."""
+        whole = self.shaping.finish(rho)
+        state = State(self, whole, power, dict(self.nominal_starts), whole)
+        return max((li.exact(state) / li.at_most - 1 for li in self.limits), default=0.0)
 
     def report(self, rho, power):
         """Values of a finished design itself. The thinned design only served the search."""
@@ -469,9 +477,8 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
     stage, (_, beta, power) = 0, schedule[0]
     mma.restart(*_pace(beta))
     recent, least, scale = deque(maxlen=settings.gain_steps + 1), float("inf"), None
-    # Goal, update, variables and record of the best design within all limits in the final stage,
-    # and of the best one that is only thought to be.
-    best = guess = None
+    # Goal, update, variables and record of the best design measured within all limits in the final stage.
+    best = None
     stable_steps, change, reason, calling_user = 0, float("inf"), None, False
     step = kept = 0
     try:
@@ -484,13 +491,16 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
             scale = scale or max((float(np.abs(g).sum()) for _, g in now.parts), default=0.0) or abs(now.goal) or 1.0
             eligible = final_stage and step > schedule[stage][0]
             stable_steps = stable_steps + 1 if eligible and change <= settings.tolx else 0
-            met = now.violation <= MET
+            # The stopping rules follow the optimizer and the bounds it sees. Before a run ends
+            # the design itself is measured again.
+            seen = now.violation if fresh else max(v for v, _ in now.limits)
+            met = seen <= MET
             if fixed_design:
                 reason = "converged" if met else "infeasible"
             elif stable_steps >= settings.convergence_steps and met:
                 reason = "converged"
             elif final_stage:
-                recent.append((now.goal, now.violation))
+                recent.append((now.goal, seen))
                 least = min(least, now.goal) if met else least
                 if len(recent) > settings.gain_steps:
                     then, before = recent[0]
@@ -498,21 +508,19 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                     if met and before <= 10 * MET and max(then - now.goal, now.goal - least) <= gain_tolerance * abs(now.goal):
                         reason = "settled"
                     elif (
-                        min(v for _, v in recent) > MET and before - now.violation <= 0.01 * now.violation
+                        min(v for _, v in recent) > MET and before - seen <= 0.01 * seen
                         and max(goals) - min(goals) <= 0.01 * abs(now.goal)
                     ):
                         reason = "infeasible"
             if (reason or step == settings.maxloop) and not fresh:
                 # Look again with the design itself before the run ends.
                 now, fresh = model(x, beta, power), True
+            met = now.violation <= MET
+            if final_stage and not fresh and (best is None or met and now.goal < best[0] - GAIN * abs(best[0])):
+                # Only a measured design can come back. Until there is one, every design is measured.
+                now.violation = model.excess(now.rho, power)
                 met = now.violation <= MET
-            if (
-                guess and not met and (reason == "infeasible" or step == settings.maxloop)
-                and (best is None or guess[0] < best[0]) and model(guess[2], beta, power).violation <= MET
-            ):
-                best = guess
-            known = best if fresh else guess
-            better = final_stage and met and (known is None or now.goal < known[0])
+            better = final_stage and met and (best is None or now.goal < best[0])
             if reason == "infeasible" and (best or better) and not fixed_design:
                 reason = "settled"  # it had met them before
             elif reason in ("converged", "settled") and not fixed_design and not (met and now.steady):
@@ -530,8 +538,7 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                 penal=power, projection_beta=beta,
             )
             if better:
-                found = now.goal, step, x.copy(), record
-                best, guess = (found, guess) if fresh else (best, found)
+                best = now.goal, step, x.copy(), record
             if callback is not None:
                 calling_user = True
                 callback(dict(
