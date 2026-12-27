@@ -1,11 +1,17 @@
 name: CI
 
-# Runs for pull requests, and for main after a merge. Changes to text and pictures
-# alone are skipped, except for the documents that the package installs, since pip
-# fails without them and test_guides.py runs most of them. Notebooks count as code,
-# since test_examples.py checks them. Start a run for any other branch from the
-# Actions tab.
+# Runs for pull requests, for main after a merge, and every Monday to try the newest
+# versions of the dependencies. Changes to text and pictures alone are skipped, except
+# for the documents that the package installs, since pip fails without them and
+# test_guides.py runs most of them. Notebooks count as code, since test_examples.py
+# checks them. Start a run for any other branch from the Actions tab.
+#
+# Apple silicon has its own workflow, apple-silicon.yml.
 on:
+  schedule:
+    # GitHub turns this off after 60 days without activity in the repository. Turn it on
+    # again in the Actions tab.
+    - cron: "17 3 * * 1"
   push:
     branches: [main]
     paths:
@@ -50,7 +56,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        # The oldest and the newest supported version. The oldest also gets older versions
+        # of NumPy and SciPy. The other jobs use 3.12.
+        python-version: ["3.10", "3.14"]
 
     steps:
       - uses: actions/checkout@v6
@@ -137,7 +145,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Apple silicon, os: macos-latest, machine: arm64 }
+          - { name: ARM Linux, os: ubuntu-24.04-arm, machine: aarch64 }
           - { name: Windows, os: windows-latest, machine: AMD64 }
     defaults:
       run:
@@ -150,36 +158,8 @@ jobs:
           cache: pip
       - name: Install the package
         run: python -m pip install .
-      - name: Run an installed-package solve outside the checkout
-        run: |
-          cd "$RUNNER_TEMP"
-          python - <<'PY'
-          import platform
-          import numpy as np
-          import pytopo3d as topo
-          assert platform.machine() == "${{ matrix.machine }}"
-          problem, settings = topo.benchmark("mbb")
-          result = topo.optimize(problem, settings)
-          assert "matrix-free" in result.info["solver"]
-          assert result.info["stop_reason"] == "converged"
-          assert topo.evaluate(problem, result)["physical"]["status"] == "solved"
-          for name in ("design.png", "design.html"):
-              assert result.draw().save(name).stat().st_size > 20_000
-          # Compare the default solver with SciPy, the only direct one here.
-          problem = topo.Problem.from_cells(topo.Box(16, 12, 12), volume_fraction=0.35)
-          new, direct = (
-              topo.optimize(
-                  problem, topo.OptimizationSettings(rmin=2.0, maxloop=5, matrix_free=choice)
-              )
-              for choice in (None, False)
-          )
-          assert direct.info["solver"].startswith("SciPy")
-          np.testing.assert_allclose(new.density, direct.density, atol=1e-6)
-          # Save a part, read it back and print the table with its symbols.
-          beam = topo.optimize(topo.Problem.from_cells(topo.Box(12, 4, 6), volume_fraction=0.4))
-          beam.export_part("part.stl")
-          print(beam.summary("part.stl", g_per_cm3=1.24))
-          PY
+      - name: Solve, draw and save a part with the installed package
+        run: python scripts/check_install.py --machine ${{ matrix.machine }}
 
   research-checks:
     name: STEP and independent elasticity (Python 3.12)

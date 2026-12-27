@@ -81,7 +81,9 @@ pytest          # from the repo root
 - `tests/browser/` — the viewer in Chromium and JupyterLab. **Not part of CI** — run it after a change to `drawing/` (see `tests/browser/README.md`).
 - `tests/gpu/` — CPU/GPU parity. **Not part of CI** — it needs a CUDA GPU and is run manually (see `tests/gpu/README.md`).
 
-CI is `.github/workflows/ci.yml`: CPU only, Python 3.10–3.12, plus a real `pip install .` + solve to guard the packaging. It runs on pull requests and on `main`, and skips changes to text and pictures alone, except the documents that the package installs.
+CI is `.github/workflows/ci.yml`: CPU only. The suite runs on Python 3.10 and 3.14, the oldest and the newest supported version, plus a real `pip install .` + solve to guard the packaging, also on Windows and ARM Linux. It runs on pull requests, on `main` and every Monday with the newest dependencies, and skips changes to text and pictures alone, except the documents that the package installs.
+
+Apple silicon has its own workflow, `apple-silicon.yml`, because GitHub often has no free Mac. A run that was cancelled without any steps got no machine and says nothing about the code.
 
 ## Conventions and invariants you must respect
 

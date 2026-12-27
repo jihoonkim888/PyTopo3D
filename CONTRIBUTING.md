@@ -14,7 +14,7 @@ behaviour. Remove private geometry, credentials and machine paths.
 
 ## Develop and test
 
-From a clean checkout on Python 3.10 to 3.12, create a virtual environment,
+From a clean checkout on Python 3.10 to 3.14, create a virtual environment,
 then run these commands.
 
 ```sh

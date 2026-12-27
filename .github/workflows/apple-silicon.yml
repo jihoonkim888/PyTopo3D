@@ -1,0 +1,32 @@
+name: Apple silicon
+
+# GitHub often has no free Mac. It then cancels the job after 15 minutes without a single
+# step, which says nothing about the code. This check is therefore not part of ci.yml. It
+# runs every Sunday and for pull requests that change what pip installs. Start it from the
+# Actions tab at any other time, or run it again if it got no machine.
+on:
+  schedule:
+    - cron: "23 7 * * 0"
+  pull_request:
+    paths:
+      - pyproject.toml
+      - setup.py
+      - scripts/check_install.py
+      - .github/workflows/apple-silicon.yml
+  workflow_dispatch:
+
+jobs:
+  install:
+    name: Install on Apple silicon (Python 3.12)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the package
+        # Any dependency without a build for the system fails the job.
+        run: python -m pip install .
+      - name: Solve, draw and save a part with the installed package
+        run: python scripts/check_install.py --machine arm64
