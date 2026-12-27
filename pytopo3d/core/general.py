@@ -178,7 +178,7 @@ class Limit:
     The optimizer sees the smooth value of a thinned design. margin says how much larger that
     is than the exact value of the design itself. It follows the design in smaller steps
     whenever it has gone up and down, or the two would chase each other without end. ratio is
-    the same as last measured. It tells where a design is, also while the margin lags behind.
+    what the last comparison found. It tells where a design is, also while the margin lags behind.
 
     slope gives the smooth value with its derivative in the displacements and the case, for a
     limit whose gradient takes a solve. All of these can then be solved at once.

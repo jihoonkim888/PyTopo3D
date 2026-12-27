@@ -90,7 +90,7 @@ log does. The history and `info` have the values of the design.
 ## Between two comparisons
 
 In the other four updates the loop estimates how far the design is from its limits,
-from its copy and the ratio of the two as last measured. A run does not go back to an
+from its copy and the ratio of the two at the last comparison. A run does not go back to an
 estimate. Until one design of the last stage has been measured within all limits, the
 loop measures each of them. After that it measures those that look more than 0.1%
 better than the best so far and at most 0.3% beyond a limit. The path of the optimizer
@@ -116,16 +116,18 @@ It works out what comes back if a run is cut off after any update of its last st
 | `projection=True`, limits on the deflection | 20 | 2 | 0 | 4.0% | 16% |
 
 With the defaults and nothing but a limit every design is measured anyway. With 0.7.0 a
-design up to 29% beyond its limit came back. No cut returns a design more than 0.1%
-heavier than with 0.7.0. The arm with two limits [below](#the-arm-of-the-guide) took
-1,064 solves instead of 966 and ended at the same density to the last bit.
+design up to 29% beyond its limit came back. No cut of these problems returns a design more
+than 0.1% heavier than with 0.7.0. It can happen in others, since a design that meets its
+limits but is estimated further beyond them is passed over. The arm with two limits
+[below](#the-arm-of-the-guide) took 1,064 solves instead of 966 and ended at the same
+density to the last bit.
 
 A measurement takes one solve per load case, and a limit of your own can need another
 for its derivative. A run that never meets its limits is measured in every update of its
 last stage. With one limit on the largest displacement in every case that is 36% more
 solves there. With limits on the deflection it is 67%, since an update takes fewer solves
-to begin with. Short runs also pay more: one with such a limit and a single stage took 250
-solves instead of 197 for its 133 updates.
+to begin with. Short runs also pay more: 15 small beams with such a limit and a single
+stage, which ended after 44 to 183 updates, took 15% to 60% more.
 
 An estimate can still be wrong. Of the designs that callbacks and the log called met
 between two comparisons, 14% were not, after 73% with 0.7.0. `info["limits"]` is

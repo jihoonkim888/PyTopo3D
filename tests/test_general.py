@@ -461,8 +461,8 @@ def within(problem, settings, states):
 
 
 @pytest.mark.parametrize(("size", "room", "sharp", "cuts"), [
-    ((10, 3, 8), 5, True, (17, 21, 26)),  # one that only seemed to meet the limit is lighter
-    ((10, 4, 8), 3, False, (17, 21, 26)),  # one that met it did not seem to
+    ((10, 3, 8), 5, True, (17, 21, 26)),  # one that met the limit did not seem to
+    ((10, 4, 8), 3, False, (17, 21, 26)),  # one that only seemed to meet it is lighter
     ((8, 3, 8), 2, False, (35, 40)),  # one that only seems to meet it is lighter by less than 0.1%
 ])
 def test_a_run_that_is_cut_off_keeps_a_design_that_met_the_limits(size, room, sharp, cuts):

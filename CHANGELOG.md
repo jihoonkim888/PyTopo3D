@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own within their limits return the same design as before.
 - Between two measurements `violation` in callbacks and "limits met" in the log are
   estimates. They could be wrong by a wide margin, in one run for 130 updates. They
-  now follow the last measurement and are wrong less often.
+  now follow the last comparison and are wrong less often.
 
 ## [0.7.0] - 2026-12-26
 
