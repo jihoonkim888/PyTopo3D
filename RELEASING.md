@@ -26,6 +26,7 @@ Cut a release only when one of these holds; otherwise let changes accumulate on 
 - [ ] Check the README, notebook install cells, migration notes and changelog against the version to publish. Verify the README links and images on main.
 - [ ] For a silently-changed behaviour, emit a one-time transition warning for one release and remove it the next (see the `0.2.0` STL axis-convention change for the pattern).
 - [ ] CI (the CPU test matrix) is green on `main`.
+- [ ] The last run of the *Apple silicon* workflow that got a machine is green. If the installation changed since, start a new one from the Actions tab.
 - [ ] For a risky breaking change, consider shipping a release candidate (e.g. `0.3.0rc1`) first.
 
 ## How to publish

@@ -8,7 +8,7 @@ See the [problem-based API](research.md) to save loads and compare designs.
 
 ## Install
 
-Use Python 3.10 to 3.12 for the tested CPU path. Install the package from
+Use Python 3.10 to 3.14 for the tested CPU path. Install the package from
 PyPI. Confirm the version in your active interpreter.
 
 ```sh
