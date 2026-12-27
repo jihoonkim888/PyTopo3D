@@ -1,6 +1,6 @@
 # Releasing PyTopo3D
 
-PyTopo3D publishes to [PyPI](https://pypi.org/project/pytopo3d/) automatically when a GitHub Release is published — see `.github/workflows/publish.yml` (PyPI Trusted Publishing via OIDC, no stored token).
+PyTopo3D publishes to [PyPI](https://pypi.org/project/pytopo3d/) when a GitHub Release is published and the upload is approved — see `.github/workflows/publish.yml` (PyPI Trusted Publishing via OIDC, no stored token).
 
 ## When to release
 
@@ -31,9 +31,19 @@ Cut a release only when one of these holds; otherwise let changes accumulate on 
 
 ## How to publish
 
-1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`.
-2. Create a GitHub Release whose tag is `vX.Y.Z`, targeting `main`. Publishing the release triggers `publish.yml`, which builds the sdist + wheel and uploads them via Trusted Publishing.
-3. Verify the new version is live at <https://pypi.org/simple/pytopo3d/>. **Do not** trust the JSON API at `/pypi/pytopo3d/json` for this — it is heavily cached and can lag for minutes.
+1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`. The pull request that changes the version also builds the sdist and the wheel, installs each of them and solves with it. If something else was merged since, start *Publish to PyPI* from the Actions tab to repeat this on `main`. That uploads nothing.
+2. Create a GitHub Release whose tag is `vX.Y.Z`, or `vX.Y.Zrc1` for a release candidate, targeting `main`. Publishing the release triggers `publish.yml`, which builds the two files again, compares the tag with their version and its commit with `main`, tries both and uploads them via Trusted Publishing. The upload waits for an approval in the Actions tab. Approve it only if the run shows a build and installations that passed. A tag on an older commit runs the workflow of that commit, which may have no checks.
+3. Verify that the sdist and the wheel of the new version are both live at <https://pypi.org/simple/pytopo3d/>. **Do not** trust the JSON API at `/pypi/pytopo3d/json` for this — it is heavily cached and can lag for minutes.
+
+### If a release fails
+
+Before the upload, PyPI has received nothing. Zenodo archives the release all the same.
+
+- **A network or runner problem.** Choose *Re-run failed jobs*.
+- **A wrong tag or commit, while the version is right.** A new run keeps both and fails again. Delete the release and its tag, then publish it again with the right ones.
+- **Anything else.** Fix it on `main` and release under the next number. A new run would use the old commit again.
+
+If the upload itself fails, PyPI may already have one of the two files. Choose *Re-run failed jobs*, which sends the same files again. *Re-run all jobs* builds different files, and PyPI refuses those under a name that it already has.
 
 ## Reproducibility
 
