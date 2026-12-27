@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The error for a GPU request without CuPy says how to install CuPy and how to
   solve on the CPU instead.
+- Python 3.13 and 3.14 are supported. The tests run on 3.10 and 3.14, the
+  oldest and the newest supported version.
 
 ## [0.7.0] - 2026-12-26
 
