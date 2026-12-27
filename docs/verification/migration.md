@@ -7,6 +7,13 @@
   or later and run `python -m pip install . --group notebooks` for Jupyter, or
   `python -m pip install . --group validation` for scikit-fem and TetGen. Anywhere
   else, install `jupyterlab`, or `scikit-fem` and `tetgen`, by name.
+- A problem with limits and a projection, a printing direction or a minimum thickness
+  can return another design if the run ends beyond a limit, as with a small `maxloop`.
+  It now goes back only to a design that was
+  [measured within the limits](general.md#between-two-comparisons). A run that ends
+  within its limits returns the same design after the same updates. It takes more
+  solves, 5% on average in small problems and 15% to 60% in short runs with a limit on
+  the deflection. In callbacks `violation` changes in some updates.
 
 ## From 0.6.1 to 0.7.0
 

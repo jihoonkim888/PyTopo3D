@@ -21,6 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python 3.13 and 3.14 are supported. The tests run on 3.10 and 3.14, the
   oldest and the newest supported version.
 
+### Fixed
+
+- A run with a limit that `maxloop` cut off could return a design beyond the limit
+  although an earlier one had met it. This happened with a projection or a printing
+  direction. A run now goes back only to a design that was measured within its
+  limits, and it no longer loses one. This took 5% more solves on average in
+  [160 small problems](docs/verification/general.md#between-two-comparisons), and can
+  take up to two thirds more if a run never meets its limits. Runs that end on their
+  own within their limits return the same design as before.
+- Between two measurements `violation` in callbacks and "limits met" in the log are
+  estimates. They could be wrong by a wide margin, in one run for 130 updates. They
+  now follow the last comparison and are wrong less often.
+
 ## [0.7.0] - 2026-12-26
 
 ### Breaking changes

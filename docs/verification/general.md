@@ -50,9 +50,10 @@ at most 0.1% over 50 updates and all limits are met, or by the usual rule on the
 change of the design. It ends as `infeasible` if a limit stays broken while the
 goal stands still and no design of the last stage had met all limits. That is a
 local answer. Another start or more room can still meet the limits. If the last
-design breaks a limit that an earlier one met, the best earlier one comes back, and
-`info["returned_update"]` tells which. Grids of three or four cells across can keep
-swinging around a limit until `maxloop`.
+design breaks a limit that an earlier one met, the best earlier one that was
+[measured](#between-two-comparisons) comes back, and `info["returned_update"]` tells
+which. Grids of three or four cells across can keep swinging around a limit until
+`maxloop`.
 
 ## Webs that hold together only along edges
 
@@ -85,6 +86,52 @@ four. A callback gets the density of the design with the values of its copy, as 
 log does. The history and `info` have the values of the design.
 
 `python -m scripts.verify_general cases firm` repeats the table.
+
+## Between two comparisons
+
+In the other four updates the loop estimates how far the design is from its limits,
+from its copy and the ratio of the two at the last comparison. A run does not go back to an
+estimate. Until one design of the last stage has been measured within all limits, the
+loop measures each of them. After that it measures those that look more than 0.1%
+better than the best so far and at most 0.3% beyond a limit. The path of the optimizer
+and the update at which it stops stay the same.
+
+Version 0.7.0 took the bound of the copy for the estimate, which can lag far behind the
+ratio, and kept only the best design that seemed to meet its limits. One run of
+[our tests](../../tests/test_general.py), cut off after 250 updates on Apple silicon with
+SciPy 1.15.3, had 103 such designs in its last stage. 100 of them broke the limit, by up
+to 75%. Three had met it. A lighter one that had not took their place, and the last
+design came back, 17% beyond the limit.
+
+`python -m scripts.verify_general cut` solves 160 small problems of 360 to 2,208 cells.
+It works out what comes back if a run is cut off after any update of its last stage.
+
+| Settings | Problems | Could lose a design within the limits, 0.7.0 | Now | More solves | At most |
+|---|---:|---:|---:|---:|---:|
+| Defaults | 20 | 0 | 0 | 0% | 0% |
+| Defaults and a printing direction | 20 | 4 | 0 | 10.9% | 19% |
+| Defaults and a minimum thickness | 20 | 0 | 0 | 1.5% | 3% |
+| `projection=True` | 60 | 8 | 0 | 3.3% | 17% |
+| `projection=True` and a printing direction | 20 | 0 | 0 | 8.7% | 33% |
+| `projection=True`, limits on the deflection | 20 | 2 | 0 | 4.0% | 16% |
+
+With the defaults and nothing but a limit every design is measured anyway. With 0.7.0 a
+design up to 29% beyond its limit came back. No cut of these problems returns a design more
+than 0.1% heavier than with 0.7.0. It can happen in others, since a design that meets its
+limits but is estimated further beyond them is passed over. The arm with two limits
+[below](#the-arm-of-the-guide) took 1,064 solves instead of 966 and ended at the same
+density to the last bit.
+
+A measurement takes one solve per load case, and a limit of your own can need another
+for its derivative. A run that never meets its limits is measured in every update of its
+last stage. With one limit on the largest displacement in every case that is 36% more
+solves there. With limits on the deflection it is 67%, since an update takes fewer solves
+to begin with. Short runs also pay more: 15 small beams with such a limit and a single
+stage, which ended after 44 to 183 updates, took 15% to 60% more.
+
+An estimate can still be wrong. Of the designs that callbacks and the log called met
+between two comparisons, 14% were not, after 73% with 0.7.0. `info["limits"]` is
+always measured.
 
 ## Checks
 
