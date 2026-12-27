@@ -3,8 +3,9 @@ name: Publish to PyPI
 # Publishes the package to PyPI when a GitHub Release is published. A version on PyPI can
 # never be replaced, so the files are tried before the upload:
 #
-#   build    makes the sdist and the wheel and compares their version with the tag
-#   check    installs each of the two files in an empty environment and solves with it
+#   build    makes the sdist and the wheel, and compares the tag with their version and
+#            its commit with main
+#   check    installs the two files in empty environments and solves with them
 #   publish  uploads the same two files
 #
 # A pull request that changes the packaging or the version runs the first two jobs, and
@@ -21,6 +22,8 @@ name: Publish to PyPI
 #
 # One-time setup on GitHub (Settings > Environments > pypi):
 #   add a required reviewer. The third job then waits until that person approves it.
+#   Under "Deployment branches and tags", allow only tags that match v*. Otherwise a branch
+#   with a changed copy of this file could ask for the approval as well.
 #
 # To release: bump `version` in pyproject.toml, then create a GitHub Release whose
 # tag is e.g. `v0.1.1`. PyPI rejects re-uploading an existing version, so the version
@@ -46,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # includes main, with which a release is compared
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -62,7 +67,7 @@ jobs:
           pip install twine
           twine check dist/*
 
-      - name: Compare the version with the tag
+      - name: Compare the tag with the version and with main
         if: github.event_name == 'release'
         env:
           TAG: ${{ github.event.release.tag_name }}
@@ -70,6 +75,10 @@ jobs:
           version=$(basename dist/*.whl | cut -d - -f 2)
           if [ "$TAG" != "v$version" ]; then
             echo "::error::The tag is $TAG, but pyproject.toml gives version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The commit of $TAG is not on main."
             exit 1
           fi
 
@@ -81,20 +90,23 @@ jobs:
           if-no-files-found: error
 
   check:
-    name: Install the ${{ matrix.file }} and solve
+    name: Install the ${{ matrix.file }} on Python ${{ matrix.python }} and solve
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { file: wheel, ending: whl }
-          - { file: sdist, ending: tar.gz }
+          # The oldest and the newest supported Python. On these, CI adds packages for the
+          # tests, which could hide that the package does not ask for one that it needs.
+          - { file: wheel, ending: whl, python: "3.10" }
+          - { file: wheel, ending: whl, python: "3.14" }
+          - { file: sdist, ending: tar.gz, python: "3.12" }
     steps:
       # There is no checkout here, so Python can only find the installed package.
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
 
       - uses: actions/download-artifact@v8
         with:
