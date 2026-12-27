@@ -30,9 +30,11 @@ Cut a release only when one of these holds; otherwise let changes accumulate on 
 
 ## How to publish
 
-1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`.
-2. Create a GitHub Release whose tag is `vX.Y.Z`, targeting `main`. Publishing the release triggers `publish.yml`, which builds the sdist + wheel and uploads them via Trusted Publishing.
+1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`. The pull request that changes the version also builds the sdist and the wheel, installs each of them and solves with it. If something else was merged since, start *Publish to PyPI* from the Actions tab to repeat this on `main`. That uploads nothing.
+2. Create a GitHub Release whose tag is `vX.Y.Z`, targeting `main`. Publishing the release triggers `publish.yml`, which builds and tries the two files again, compares their version with the tag and uploads them via Trusted Publishing. With a required reviewer on the environment `pypi`, the upload waits for an approval in the Actions tab.
 3. Verify the new version is live at <https://pypi.org/simple/pytopo3d/>. **Do not** trust the JSON API at `/pypi/pytopo3d/json` for this — it is heavily cached and can lag for minutes.
+
+If the build or a check fails, PyPI has received nothing, but Zenodo has already archived the release. Run the job again if the files are not the cause. Otherwise fix the cause on `main` and release under the next number.
 
 ## Reproducibility
 
