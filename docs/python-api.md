@@ -195,7 +195,7 @@ update with a dict: `iteration`, `density`, `objective`, `compliance`,
 `change`, `stable_steps`, `penal` and `projection_beta`. With a projection the
 objective and the compliance there are those of a [slightly thinned copy](verification/general.md#webs-that-hold-together-only-along-edges).
 With a projection or a rule for printing `violation` is [an estimate](verification/general.md#between-two-comparisons)
-in some updates.
+in some updates. A value of zero or less is then no proof that the design meets its limits.
 `logging.getLogger("pytopo3d").setLevel(logging.WARNING)` silences the log.
 
 `topo.evaluate` reports every case under `cases`, puts the hardest one first and

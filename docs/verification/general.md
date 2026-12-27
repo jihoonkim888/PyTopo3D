@@ -93,32 +93,43 @@ In the other four updates the loop estimates how far the design is from its limi
 from its copy and the ratio of the two as last measured. A run does not go back to an
 estimate. Until one design of the last stage has been measured within all limits, the
 loop measures each of them. After that it measures those that look more than 0.1%
-better than the best so far. Each time takes one more solve per load case. The path of
-the optimizer and the update at which it stops stay the same.
+better than the best so far and at most 0.3% beyond a limit. The path of the optimizer
+and the update at which it stops stay the same.
 
 Version 0.7.0 took the bound of the copy for the estimate, which can lag far behind the
 ratio, and kept only the best design that seemed to meet its limits. One run of
-[our tests](../../tests/test_general.py), cut off after 250 updates, had 103 such designs
-in its last stage. 100 of them broke the limit, by up to 75%. Three others had met it. A
-lighter one that had not took their place, and the last design came back, 17% beyond the
-limit.
+[our tests](../../tests/test_general.py), cut off after 250 updates on Apple silicon with
+SciPy 1.15.3, had 103 such designs in its last stage. 100 of them broke the limit, by up
+to 75%. Three had met it. A lighter one that had not took their place, and the last
+design came back, 17% beyond the limit.
 
-We recorded 140 small problems of 360 to 2,208 cells and worked out what comes back if a
-run is cut off after any update of its last stage.
+`python -m scripts.verify_general cut` solves 160 small problems of 360 to 2,208 cells.
+It works out what comes back if a run is cut off after any update of its last stage.
 
-| Settings | Problems | Could lose a design within the limits, 0.7.0 | Now | More solves |
-|---|---:|---:|---:|---:|
-| Defaults | 20 | 0 | 0 | 0% |
-| Defaults and a printing direction | 20 | 4 | 0 | 5.6% |
-| Defaults and a minimum thickness | 20 | 0 | 0 | 1.4% |
-| `projection=True` | 60 | 8 | 0 | 3.1% |
-| `projection=True` and a printing direction | 20 | 0 | 0 | 8.2% |
+| Settings | Problems | Could lose a design within the limits, 0.7.0 | Now | More solves | At most |
+|---|---:|---:|---:|---:|---:|
+| Defaults | 20 | 0 | 0 | 0% | 0% |
+| Defaults and a printing direction | 20 | 4 | 0 | 10.9% | 19% |
+| Defaults and a minimum thickness | 20 | 0 | 0 | 1.5% | 3% |
+| `projection=True` | 60 | 8 | 0 | 3.3% | 17% |
+| `projection=True` and a printing direction | 20 | 0 | 0 | 8.7% | 33% |
+| `projection=True`, limits on the deflection | 20 | 2 | 0 | 4.0% | 16% |
 
-With the defaults and nothing but a limit every design is measured anyway. No run with its
-full budget lost a design. The design that came back was mostly less than 1% beyond
-its limit, at worst 29%. A run that never meets its limits costs most, up to a third more
-solves. The arm with two limits below took 1,064 solves instead of 966 and ended at the
-same density to the last bit.
+With the defaults and nothing but a limit every design is measured anyway. With 0.7.0 a
+design up to 29% beyond its limit came back. No cut returns a design more than 0.1%
+heavier than with 0.7.0. The arm with two limits [below](#the-arm-of-the-guide) took
+1,064 solves instead of 966 and ended at the same density to the last bit.
+
+A measurement takes one solve per load case, and a limit of your own can need another
+for its derivative. A run that never meets its limits is measured in every update of its
+last stage. With one limit on the largest displacement in every case that is 36% more
+solves there. With limits on the deflection it is 67%, since an update takes fewer solves
+to begin with. Short runs also pay more: one with such a limit and a single stage took 250
+solves instead of 197 for its 133 updates.
+
+An estimate can still be wrong. Of the designs that callbacks and the log called met
+between two comparisons, 14% were not, after 73% with 0.7.0. `info["limits"]` is
+always measured.
 
 ## Checks
 

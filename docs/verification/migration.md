@@ -11,8 +11,9 @@
   can return another design if the run ends beyond a limit, as with a small `maxloop`.
   It now goes back only to a design that was
   [measured within the limits](general.md#between-two-comparisons). A run that ends
-  within its limits returns the same design after the same updates and takes a few
-  percent more solves. In callbacks `violation` changes in some updates.
+  within its limits returns the same design after the same updates. It takes more
+  solves, 5% on average in small problems and about a quarter in short runs with a
+  limit on the deflection. In callbacks `violation` changes in some updates.
 
 ## From 0.6.1 to 0.7.0
 

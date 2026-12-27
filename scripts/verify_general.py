@@ -1,12 +1,14 @@
 """Measure what docs/verification/general.md, printing.md and strength.md report.
 
 Run `python -m scripts.verify_general [part ...]` from the repository root. The parts are
-optimizers, cases, firm, light, thickness, supports, stress and step. They take from one
-minute to half an hour on one thread.
+optimizers, cases, firm, light, cut, thickness, supports, stress and step. They take from one
+minute to an hour on one thread.
 """
 
 import argparse
+import itertools
 import logging
+import sys
 import tempfile
 import time
 import warnings
@@ -94,8 +96,15 @@ def cases(names=("worst case", "limits", "flight", "handling", "one case")):
               f"{r.info['volume_fraction']:.4f}, {r.info['connectivity']['components']} piece(s), {saved(runs[name], r)}", flush=True)
 
 
-def light(numbers=range(40)):
-    """Lightest designs of 40 random cantilevers, and their saved parts on a grid twice as fine. Half an hour."""
+def limited(p, room, response="largest_displacement", **options):
+    """Limit every case to room times its displacement in the full part."""
+    for name, case in topo.summary(p, np.ones(p.domain.shape))["design"]["cases"].items():
+        p.limit_displacement(room * case[response], case=name, **options)
+    return p
+
+
+def cantilevers(numbers=range(40)):
+    """Random cantilevers with one to three loads: the limited problem, its settings, its room and one like it."""
     rng = np.random.default_rng(11)
     for i in range(40):
         size = [int(rng.integers(*ends)) for ends in ((12, 25), (4, 9), (6, 13))]
@@ -115,18 +124,145 @@ def light(numbers=range(40)):
                 p.torque(box.faces("xmax"), (30, 0, 0), case="turn")
             return p
 
-        p = problem(1.0)
-        full = topo.summary(p, np.ones(p.domain.shape))["design"]["cases"]
-        for name, case in full.items():
-            p.limit_displacement(room * case["largest_displacement"], case=name)
-        r = topo.optimize(p, topo.OptimizationSettings(rmin=rmin, projection=True, continuation_interval=interval, maxloop=900))
+        settings = topo.OptimizationSettings(rmin=rmin, projection=True, continuation_interval=interval, maxloop=900)
+        yield i, limited(problem(1.0), room), settings, room, problem
+
+
+def light(numbers=range(40)):
+    """Lightest designs of 40 random cantilevers, and their saved parts on a grid twice as fine. Half an hour."""
+    for i, p, settings, room, problem in cantilevers(numbers):
+        r = topo.optimize(p, settings)
         with tempfile.TemporaryDirectory() as folder:
             topo.export_part(p, r.density, Path(folder) / "part.stl")
             fine = topo.summary(problem(0.5, volume_fraction=1.0), Path(folder) / "part.stl")["design"].get("cases", {})
         reached = max(li["value"] / li["at_most"] for li in r.info["limits"])
-        moved = [fine.get(n, {}).get("largest_displacement", np.nan) / li["at_most"] for n, li in zip(full, r.info["limits"])]
-        print(f"{i}: {size} cells, {len(full)} loads, {room:g} times the full part, {r.info['stop_reason']} in {r.info['iterations']}, "
+        moved = [fine.get(n, {}).get("largest_displacement", np.nan) / li["at_most"] for n, li in zip(p.cases, r.info["limits"])]
+        size = list(p.domain.dimensions)
+        print(f"{i}: {size} cells, {len(p.cases)} loads, {room:g} times the full part, {r.info['stop_reason']} in {r.info['iterations']}, "
               f"volume {r.info['volume_fraction']:.3f}, {reached:.4f} of the limit, saved part {max(moved):.3f}", flush=True)
+
+
+def shelves(settings=GREY, rule=None, response="largest_displacement", numbers=range(20), **options):
+    """Random brackets with one or two loads on the end of their top. The last eight are only 3 or 4 cells across."""
+    for i in numbers:
+        rng = np.random.default_rng([23, i] if i < 12 else [29, i - 12])
+        size = [int(rng.integers(*ends)) for ends in ((12, 21), (4, 9) if i < 12 else (3, 5), (8, 14))]
+        room = float(rng.choice([2.0, 3.0, 5.0, 8.0]))
+        box = topo.Box(*size, pitch=1.0)
+        end = box.faces("zmax", where=np.indices(box.shape)[1] >= size[0] - 3)
+        p = topo.Problem(box, material=topo.Material(2000.0, 0.3))
+        p.fix(box.faces("xmin"))
+        p.force(end, total=(0, 0, -10), case="down")
+        if rng.integers(0, 2):
+            p.force(end, total=(0, 6, 0), case="side")
+        limited(p, room, response, **options)
+        if rule:
+            getattr(p, rule[0])(rule[1])
+        yield p, settings
+
+
+def watch(p, settings):
+    """Solve and note every design of the last stage. Returns the notes and the solves, those of measurements apart.
+
+    before is what 0.7.0 took for the excess of a design between two comparisons, said is what
+    the log says now and truth what a measurement says. back is the update that the loop would
+    go back to from here.
+    """
+    notes, solves, last, purpose = [], dict(run=0, measure=0, check=0), {}, ["run"]
+    usual, solve = general.Model, general.State._solve
+
+    def counted(state, loads, keys):
+        solves[purpose[0]] += len(loads)
+        return solve(state, loads, keys)
+
+    class Watched(general.Model):
+        def __call__(self, x, beta, power, fresh=True):
+            now = super().__call__(x, beta, power, fresh)
+            last.update(model=self, now=now, power=power, fresh=fresh, measured=fresh)
+            return now
+
+        def excess(self, rho, power):
+            purpose[0], last["measured"] = "measure", True
+            found = super().excess(rho, power)
+            purpose[0] = "run"
+            return found
+
+    def look(state):
+        now, truth = last["now"], state["violation"]
+        if not last["measured"]:
+            purpose[0] = "check"
+            truth = usual.excess(last["model"], now.rho, last["power"])
+            purpose[0] = "run"
+        best = sys._getframe(1).f_locals["best"]
+        notes.append(dict(
+            update=state["iteration"], stage=(state["projection_beta"], state["penal"]), goal=state["objective"],
+            fresh=last["fresh"], before=max(v for v, _ in now.limits), said=state["violation"], truth=truth,
+            back=best and best[1],
+        ))
+
+    general.Model, general.State._solve = Watched, counted
+    try:
+        topo.optimize(p, settings, callback=look)
+    finally:
+        general.Model, general.State._solve = usual, solve
+    return [n for n in notes if n["stage"] == notes[-1]["stage"]], solves["run"], solves["measure"]
+
+
+def cuts(notes):
+    """What comes back with 0.7.0 and now from a run cut off beyond a limit, if a design had met them all before.
+
+    With 0.7.0 that is the best design it had compared, or the best one that only seemed to
+    meet the limits, if it does. None stands for the last design, which breaks a limit.
+    """
+    lighter = lambda *designs: min((d for d in designs if d), key=lambda d: d["goal"], default=None)
+    holds = lambda design: design if design and design["truth"] <= general.MET else None
+    compared = guess = back = None
+    passed, by_update = False, {n["update"]: n for n in notes}
+    for n in notes:
+        if passed and not holds(n):
+            yield n, lighter(compared, holds(guess)), holds(by_update.get(back))
+        passed, back = passed or bool(holds(n)), n["back"]
+        if n["fresh"]:
+            compared = lighter(compared, holds(n))
+        elif n["before"] <= general.MET:
+            guess = lighter(guess, n)
+
+
+def compare(problems):
+    """The numbers that cut prints for some problems."""
+    r = dict(problems=0, lost=[0, 0], beyond=0.0, heavier=0, solves=0, more=0, most=0.0, met=[0, 0], wrong=[0, 0])
+    for p, settings in problems:
+        notes, solves, more = watch(p, settings)
+        ends = list(cuts(notes))
+        r["problems"] += 1
+        r["lost"] = [r["lost"][0] + any(not old for _, old, _ in ends), r["lost"][1] + any(not new for *_, new in ends)]
+        r["beyond"] = max([r["beyond"], *(n["truth"] for n, old, _ in ends if not old)])
+        r["heavier"] += sum(bool(old and new and new["goal"] > 1.001 * old["goal"]) for _, old, new in ends)
+        r["solves"], r["more"], r["most"] = r["solves"] + solves, r["more"] + more, max(r["most"], more / solves)
+        for i, key in enumerate(("before", "said")):
+            called = [n["truth"] > general.MET for n in notes if not n["fresh"] and n[key] <= general.MET]
+            r["met"][i], r["wrong"][i] = r["met"][i] + len(called), r["wrong"][i] + sum(called)
+    return r
+
+
+def cut():
+    """What comes back from 160 small problems if they are cut off after any update of the last stage. An hour."""
+    sharp, up = replace(GREY, projection=True), ("self_supporting", "+z")
+    rows = {
+        "defaults": shelves(),
+        "defaults and a printing direction": shelves(rule=up),
+        "defaults and a minimum thickness": shelves(rule=("min_thickness", 3.0)),
+        "projection": itertools.chain(shelves(sharp), ((p, settings) for _, p, settings, *_ in cantilevers())),
+        "projection and a printing direction": shelves(sharp, up),
+        "projection and a limit on the deflection": shelves(sharp, response="deflection", where="load"),
+    }
+    for name, problems in rows.items():
+        r = compare(problems)
+        wrong = [f"{w / max(m, 1):.0%}" for w, m in zip(r["wrong"], r["met"])]
+        print(f"{name}: {r['problems']} problems, {r['lost'][0]} could lose a design within the limits with 0.7.0 (what came back was "
+              f"up to {r['beyond']:.0%} beyond) and {r['lost'][1]} now, {r['heavier']} cuts return a design over 0.1% heavier than with "
+              f"0.7.0, {r['more'] / r['solves']:.1%} more solves, at most {r['most']:.0%}, called met between two comparisons but not: "
+              f"{wrong[0]} with 0.7.0, {wrong[1]} now", flush=True)
 
 
 def firm():
@@ -265,7 +401,7 @@ def step():
             print(f"pitch {pitch}: mesh with {len(mesh.faces):,} triangles, {time.perf_counter() - t:.1f} s, {path.stat().st_size / 1e6:.0f} MB")
 
 
-PARTS = {f.__name__: f for f in (optimizers, cases, firm, light, thickness, supports, stress, step)}
+PARTS = {f.__name__: f for f in (optimizers, cases, firm, light, cut, thickness, supports, stress, step)}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

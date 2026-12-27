@@ -453,26 +453,52 @@ def test_the_estimate_of_a_design_does_not_lag_behind_its_bound():
     assert model(x, 8.0, 3.0, fresh=False).violation == pytest.approx(measured, rel=1e-6)
 
 
-@pytest.mark.parametrize("sharp", [False, True])
-def test_a_run_that_is_cut_off_keeps_a_design_that_met_the_limits(sharp):
-    """Between two comparisons a design can look as if it met a limit, or as if it did not. Only the design itself counts."""
-    box = topo.Box(10, 3 if sharp else 4, 8)
+def within(problem, settings, states):
+    """Whether the design of each state meets all limits, measured apart from the run."""
+    model = Model(problem, settings)
+    limits = [model.report(model.shaping.finish(s["density"]), s["penal"])[2] for s in states]
+    return [all(limit["met"] for limit in of_one) for of_one in limits]
+
+
+@pytest.mark.parametrize(("size", "room", "sharp", "cuts"), [
+    ((10, 3, 8), 5, True, (17, 21, 26)),  # one that only seemed to meet the limit is lighter
+    ((10, 4, 8), 3, False, (17, 21, 26)),  # one that met it did not seem to
+    ((8, 3, 8), 2, False, (35, 40)),  # one that only seems to meet it is lighter by less than 0.1%
+])
+def test_a_run_that_is_cut_off_keeps_a_design_that_met_the_limits(size, room, sharp, cuts):
+    """Between two comparisons the loop only estimates where a design is. Only the design itself counts."""
+    box = topo.Box(*size)
     p = topo.Problem(box, material=topo.Material(2000.0, 0.3))
     p.fix(box.faces("xmin"))
     p.force(box.faces("xmax"), total=(0, 0, -10))
-    full = topo.summary(p, np.ones(box.shape))["design"]["largest_displacement"]
-    p.limit_displacement((5 if sharp else 3) * full)
+    p.limit_displacement(room * topo.summary(p, np.ones(box.shape))["design"]["largest_displacement"])
     if not sharp:
         p.self_supporting("+z")  # all else as it is by default
     settings = dict(projection=True, projection_beta=8.0, beta_continuation=False) if sharp else {}
     run = lambda n, **options: topo.optimize(p, topo.OptimizationSettings(maxloop=n, **settings), **options)
     states = []
-    run(26, callback=states.append)
-    model = Model(p, topo.OptimizationSettings(**settings))
-    met = [model.report(model.shaping.finish(s["density"]), s["penal"])[2][0]["met"] for s in states]
-    assert any(met[:17])
-    for n in (17, 21, 26):
+    run(cuts[0], callback=states.append)
+    assert any(within(p, topo.OptimizationSettings(**settings), states[:-1]))
+    for n in cuts:
         assert run(n).info["limits"][0]["met"]
+
+
+def test_a_light_design_that_only_seems_to_miss_a_limit_counts():
+    """The estimate is off by a few tenths of a percent. That must not cost a run its lightest design."""
+    box = topo.Box(14, 3, 12)
+    end = box.faces("zmax", where=np.indices(box.shape)[1] >= 11)
+    p = topo.Problem(box, material=topo.Material(2000.0, 0.3))
+    p.fix(box.faces("xmin"))
+    p.force(end, total=(0, 0, -10), case="down")
+    p.force(end, total=(0, 6, 0), case="side")
+    for name, case in topo.summary(p, np.ones(box.shape))["design"]["cases"].items():
+        p.limit_displacement(3 * case["largest_displacement"], case=name)
+    p.self_supporting("+z")
+    settings, states = topo.OptimizationSettings(maxloop=30), []
+    info = topo.optimize(p, settings, callback=states.append).info
+    met = within(p, settings, states)
+    assert not met[-1] and all(limit["met"] for limit in info["limits"])
+    assert info["objective"] <= 1.01 * min(s["objective"] for s, ok in zip(states, met) if ok)
 
 
 def test_forces_that_cancel_move_nothing():

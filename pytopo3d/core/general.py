@@ -36,6 +36,7 @@ THIN, MARGIN = 0.75, 0.25
 # docs/verification/general.md.
 FIRM = 0.65
 RENEW = 5  # updates between two comparisons of the thinned design with the design itself
+NEAR = 3e-3  # in between, a design estimated beyond a limit by up to this part of its bound may meet it
 SOFTER = 4.0  # a thinned design softer than this many times the design itself holds it back
 SLOWEST = 0.05  # smallest step of the comparison, see Limit
 TORN = 30.0  # a thinned design this many times softer than the design itself has come apart
@@ -515,12 +516,16 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
             if (reason or step == settings.maxloop) and not fresh:
                 # Look again with the design itself before the run ends.
                 now, fresh = model(x, beta, power), True
+            measured = fresh
+            if final_stage and not fresh and (
+                best is None or now.violation <= NEAR and now.goal < best[0] - GAIN * abs(best[0])
+            ):
+                # Until a design has been measured within its limits, every design is measured. After
+                # that, those that look better and seem to meet the limits or nearly so.
+                now.violation, measured = model.excess(now.rho, power), True
             met = now.violation <= MET
-            if final_stage and not fresh and (best is None or met and now.goal < best[0] - GAIN * abs(best[0])):
-                # Only a measured design can come back. Until there is one, every design is measured.
-                now.violation = model.excess(now.rho, power)
-                met = now.violation <= MET
-            better = final_stage and met and (best is None or now.goal < best[0])
+            # An estimate is not enough to come back to.
+            better = final_stage and measured and met and (best is None or now.goal < best[0])
             if reason == "infeasible" and (best or better) and not fixed_design:
                 reason = "settled"  # it had met them before
             elif reason in ("converged", "settled") and not fixed_design and not (met and now.steady):
