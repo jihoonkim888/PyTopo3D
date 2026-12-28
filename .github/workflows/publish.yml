@@ -6,7 +6,7 @@ name: Publish to PyPI
 #   build    makes the sdist and the wheel, and compares the tag with their version and
 #            its commit with main
 #   check    installs the two files in empty environments and solves with them
-#   mac      runs all tests on Apple silicon, see apple-silicon.yml
+#   mac      runs the tests on Apple silicon, see apple-silicon.yml
 #   publish  uploads the same two files if all of the above passed
 #
 # A pull request that changes the packaging or the version runs all jobs but the last, and

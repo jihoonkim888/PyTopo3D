@@ -1,8 +1,8 @@
 name: Apple silicon
 
-# Installs the package on a Mac with Apple silicon and runs all tests there. publish.yml
-# calls this file, so nothing reaches PyPI before it passed. It also runs every Sunday.
-# Start it from the Actions tab at any other time.
+# Installs the package on a Mac with Apple silicon and runs the test suite there, with the
+# tests for STEP files. publish.yml calls this file, so nothing reaches PyPI before it
+# passed. It also runs every Sunday. Start it from the Actions tab at any other time.
 #
 # GitHub often has no free Mac. It then cancels the job after 15 minutes without a single
 # step, which says nothing about the code. Choose "Re-run failed jobs" until it got one.
@@ -28,9 +28,14 @@ jobs:
         run: python -m pip install .
       - name: Solve, draw and save a part with the installed package
         run: python scripts/check_install.py --machine arm64
-      - name: Install the test tools and fetch the historical solver
+      - name: Install what the tests need
+        # Without build123d, which brings another version of the CAD kernel than CadQuery.
+        # On a Mac, Python crashes with both in one process, even without this package.
         run: |
-          python -m pip install setuptools pytest
+          python -m pip install --upgrade pip  # 25.1 is the first with --group
+          python -m pip install ".[cad]" --group validation cadquery setuptools pytest
+          # pytest would only skip the tests of a package that cannot be imported.
+          python -c "import cadquery, manifold3d, skfem, tetgen"
           python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP" pytopo3d==0.4.0
       - name: Run the tests
         env:  # as in ci.yml

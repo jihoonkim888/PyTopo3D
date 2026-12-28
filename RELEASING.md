@@ -31,7 +31,7 @@ Cut a release only when one of these holds; otherwise let changes accumulate on 
 
 ## How to publish
 
-1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`. The pull request that changes the version also builds the sdist and the wheel, installs each of them, solves with it and runs all tests on Apple silicon. If something else was merged since, start *Publish to PyPI* from the Actions tab to repeat this on `main`. That uploads nothing.
+1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`. The pull request that changes the version also builds the sdist and the wheel, installs each of them, solves with it and runs the tests on Apple silicon. If something else was merged since, start *Publish to PyPI* from the Actions tab to repeat this on `main`. That uploads nothing.
 2. Create a GitHub Release whose tag is `vX.Y.Z`, or `vX.Y.Zrc1` for a release candidate, targeting `main`. Publishing the release triggers `publish.yml`, which builds the two files again, compares the tag with their version and its commit with `main`, repeats the checks and uploads the files via Trusted Publishing. The upload needs every check to pass, also the one on Apple silicon, and then an approval in the Actions tab. Approve it only if the run shows these checks. A tag on an older commit runs the workflow of that commit, which may have no checks.
 3. Verify that the sdist and the wheel of the new version are both live at <https://pypi.org/simple/pytopo3d/>. **Do not** trust the JSON API at `/pypi/pytopo3d/json` for this — it is heavily cached and can lag for minutes.
 
