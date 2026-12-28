@@ -81,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loading a second kernel in the same process.
 - Reversing the density projection now preserves the 0.5 cutoff exactly
   for drawings and recovered starting fields on all platforms.
-- CUDA multigrid now adds support corrections in a fixed order. Repeated
+- CUDA multigrid now sums cell stiffnesses at supports in a fixed order. Repeated
   runs on the same device could otherwise give different solid cells on
   a nearly disconnected design.
 

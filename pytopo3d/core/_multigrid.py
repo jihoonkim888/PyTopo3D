@@ -117,26 +117,26 @@ def kernel_assembly():
 if HAS_CUPY:
     assembly = kernel_assembly()
     # One thread owns each coefficient of a restrained coarse element.
-    # Atomic updates from several fine cells used to arrive in arbitrary
-    # order, enough to change the final mask on nearly disconnected designs.
-    correct_blocks = cp.RawKernel(r"""
-    extern "C" __global__ void correct_blocks(
-        int count, const int* parents, const int* rows, const double* delta,
-        const double* weights, double* blocks) {
+    # Sum the masked contributions directly in local H8 order. Subtracting
+    # unmasked terms after assembly can lose precision at the supports.
+    restrained_blocks = cp.RawKernel(r"""
+    extern "C" __global__ void restrained_blocks(
+        int count, const int* parents, const int* rows, const double* masked,
+        const double* full, const double* weights, double* blocks) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
         if (i >= count * 300) return;
         int group = i / 300, col = i % 300;
-        int dest = parents[group] * 300 + col;
-        double value = blocks[dest];
+        int parent = parents[group];
+        double value = 0.0;
         #pragma unroll
         for (int k = 0; k < 8; ++k) {
             int row = rows[group * 8 + k];
-            if (row >= 0)
-                value += __dmul_rn(delta[300LL * row + col], weights[row]);
+            double entry = row < 0 ? full[k * 300 + col] : masked[300LL * row + col];
+            value += __dmul_rn(entry, weights[parent * 8 + k]);
         }
-        blocks[dest] = value;
+        blocks[parent * 300 + col] = value;
     }
-    """, "correct_blocks")
+    """, "restrained_blocks")
 
 
 def stencil27():
@@ -227,17 +227,17 @@ class Level:
             self.mat = cp.empty_like(base.mat, dtype=S)
             # For unrestrained elements only eight possible interpolation tables are needed.
             self.bundle = cp.asarray(
-                np.stack([(trilinear(v).T @ base.KE @ trilinear(v))[_TRI] for v in V])
+                np.stack([(trilinear(v).T @ base.KE @ trilinear(v))[_TRI] for v in V]),
+                dtype=D, order="C",
             )
-            # For each element touching a restraint, correct the unmasked
-            # block using all 24 DOFs. Rollers need a different mask per axis.
+            # Form the actual block for each element touching a restraint.
+            # Rollers need a different mask per axis.
             bc = base.mask[:, 1:-1, 1:-1, 1:-1]
             mx = [
                 bc[:, z : z + n[2], y : y + n[1], x : x + n[0]]
                 for z, y, x in children()
             ]
             fix = cp.nonzero(cp.any(sum(mx) != 8, axis=0))
-            self.adj = fix
             near = cp.stack([m[(slice(None),) + fix].T for m in mx], axis=1).reshape(
                 -1, 24
             )
@@ -247,15 +247,14 @@ class Level:
             T = cp.asarray(np.asarray([trilinear(v) for v in V]))[which]
             masked = T * near[:, :, None]
             reduced = masked.transpose(0, 2, 1) @ (cp.asarray(base.KE) @ masked)
-            self.delta = cp.ascontiguousarray(reduced[:, self.tri[0], self.tri[1]] - self.bundle[which])
-            # Each parent has at most eight children. Keep their corrections
-            # in (z, y, x) array order, skipping absent or unrestrained cells.
+            self.restrained = cp.ascontiguousarray(reduced[:, self.tri[0], self.tri[1]], dtype=D)
+            # Each parent has eight slots in the same order as bundle and
+            # values. Padding gets zero weight. Unrestrained cells use bundle.
             nx, ny, _ = self.child.n
             parent = ((z // 2) * ny + y // 2) * nx + x // 2
             self.parents, group = cp.unique(parent.astype(cp.int32), return_inverse=True)
-            slot = 4 * (z % 2) + 2 * (y % 2) + x % 2
             self.rows = cp.full((self.parents.size, 8), -1, dtype=cp.int32)
-            self.rows[group.ravel(), slot] = cp.arange(parent.size, dtype=cp.int32)
+            self.rows[group.ravel(), which] = cp.arange(parent.size, dtype=cp.int32)
         else:
             self.A = cp.empty((243, self.N), S)
             self.power = cp.random.RandomState(321).standard_normal(self.sz, dtype=S)
@@ -316,9 +315,9 @@ class Level:
             block = self.blocks
             cp.matmul(values.reshape(-1, 8), self.bundle, out=block)
             if self.parents.size:
-                correct_blocks(
+                restrained_blocks(
                     grid(self.parents.size * 300), (256,),
-                    (np.int32(self.parents.size), self.parents, self.rows, self.delta, q[self.adj], block),
+                    (np.int32(self.parents.size), self.parents, self.rows, self.restrained, self.bundle, values, block),
                 )
             parent = block.reshape(p.cellshape + (300,))
         else:

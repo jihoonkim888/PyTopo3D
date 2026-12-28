@@ -74,13 +74,20 @@ pairs. Both settings produced both masks.
 
 Several fine cells touching a support can contribute to one coarse
 stiffness entry. Their atomic additions could round differently depending
-on thread order. A diagnostic with the same additions in fixed cell order
-gave the same mask at update 249 in all ten runs. The CUDA implementation
-now assigns each affected entry to one thread, which adds up to eight
-corrections in that order. All five pairs then matched at update 249.
-The result still had three components and failed the load path check.
-This experiment covers one device and software stack. It does not establish
-bitwise agreement between platforms.
+on thread order. Fixing the order of those additions gave the same mask
+at update 249 in all ten runs. But the `mixed` case then missed the
+relative tolerance of 0.0001. Its downward load gave a maximum displacement
+of 0.27013911 with standard CUDA and 0.27011048 with automatic selection.
+A separate CPU run gave 0.27011051.
+
+The old calculation added a correction to an unrestricted stiffness
+block. To avoid cancellation near supports, one CUDA thread now sums
+the actual contributions of up to eight children for each affected
+coefficient, in local H8 order. With the same settings the two `mixed`
+values were 0.27011050 and 0.27011048. All five `shape` pairs matched
+at update 253. The result still had three components and failed the
+load path check. This repeatability experiment covers one device and
+software stack. It does not establish bitwise agreement between platforms.
 
 ### What reuse saves
 

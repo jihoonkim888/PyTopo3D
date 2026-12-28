@@ -63,28 +63,37 @@ def test_displacement_and_oblique_load(nu):
     assert np.linalg.norm(actual - expected) / np.linalg.norm(expected) < 1e-4
 
 
-def test_repeated_parent_corrections_follow_fine_cell_order():
-    """Several restrained children contribute to each entry of one parent."""
+def test_restrained_parents_sum_their_children_in_h8_order():
+    """Use the actual fine-grid supports to find restrained cells independently."""
     from pytopo3d.core._multigrid import children
 
     ev, _ = make_case(9, 5, 3, nu=0.3)
     ev.evaluate(cp.linspace(0.2, 0.9, 135).reshape(ev.shape), 3.0)
     level = ev.system.pre
-    q = level.base.mat[level.base.cells]
-    shape = level.child.cellshape
-    values = cp.zeros(shape + (8,), dtype=cp.float64)
-    for j, (z, y, x) in enumerate(children()):
-        part = q[z::2, y::2, x::2]
-        values[:part.shape[0], :part.shape[1], :part.shape[2], j] = part
-    base = cp.empty_like(level.blocks)
-    cp.matmul(values.reshape(-1, 8), level.bundle, out=base)
-    expected = base.get()
-    parent = np.ravel_multi_index(tuple(i.get() // 2 for i in level.adj), shape)
-    assert np.unique(parent).size < parent.size
-    np.add.at(expected, parent, level.delta.get() * q[level.adj].get()[:, None])
+    q = level.base.mat[level.base.cells].get()
+    free = level.base.mask[:, 1:-1, 1:-1, 1:-1].get()
+    fixed = [
+        (z, y, x) for z, y, x in np.ndindex(q.shape)
+        if not free[:, z:z+2, y:y+2, x:x+2].all()
+    ]
+    masked = dict(zip(fixed, level.restrained.get(), strict=True))
+    parents = sorted({(z // 2, y // 2, x // 2) for z, y, x in fixed})
+    assert len(parents) < len(fixed)
+    indices = np.ravel_multi_index(np.array(parents).T, level.child.cellshape)
+    np.testing.assert_array_equal(level.parents.get(), indices)
+    expected = np.zeros(level.blocks.shape)
+    full = level.bundle.get()
+    for row, parent in enumerate(np.ndindex(level.child.cellshape)):
+        for k, offset in enumerate(children()):
+            cell = tuple(2 * np.array(parent) + offset)
+            if all(i < n for i, n in zip(cell, q.shape)):
+                expected[row] += q[cell] * masked.get(cell, full[k])
     for _ in range(3):
         level.setup()
-        np.testing.assert_array_equal(level.blocks.get(), expected)
+        actual = level.blocks.get()
+        # The other cells use a matrix product, which can fuse the multiply and add.
+        np.testing.assert_allclose(actual, expected, rtol=1e-14, atol=1e-14)
+        np.testing.assert_array_equal(actual[indices], expected[indices])
 
 
 @pytest.mark.parametrize("dims", [(9, 5, 1), (33, 17, 9)])
