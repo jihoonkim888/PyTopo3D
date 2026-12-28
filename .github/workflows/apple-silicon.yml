@@ -1,23 +1,21 @@
 name: Apple silicon
 
+# Installs the package on a Mac with Apple silicon and runs all tests there. publish.yml
+# calls this file, so nothing reaches PyPI before it passed. It also runs every Sunday.
+# Start it from the Actions tab at any other time.
+#
 # GitHub often has no free Mac. It then cancels the job after 15 minutes without a single
-# step, which says nothing about the code. This check is therefore not part of ci.yml. It
-# runs every Sunday and for pull requests that change what pip installs. Start it from the
-# Actions tab at any other time, or run it again if it got no machine.
+# step, which says nothing about the code. Choose "Re-run failed jobs" until it got one.
+# For the same reason this is not part of ci.yml.
 on:
+  workflow_call:
   schedule:
     - cron: "23 7 * * 0"
-  pull_request:
-    paths:
-      - pyproject.toml
-      - setup.py
-      - scripts/check_install.py
-      - .github/workflows/apple-silicon.yml
   workflow_dispatch:
 
 jobs:
-  install:
-    name: Install on Apple silicon (Python 3.12)
+  tests:
+    name: Install and test (Python 3.12)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
@@ -30,3 +28,12 @@ jobs:
         run: python -m pip install .
       - name: Solve, draw and save a part with the installed package
         run: python scripts/check_install.py --machine arm64
+      - name: Install the test tools and fetch the historical solver
+        run: |
+          python -m pip install setuptools pytest
+          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP" pytopo3d==0.4.0
+      - name: Run the tests
+        env:  # as in ci.yml
+          PYTOPO3D_V040_WHEEL: ${{ runner.temp }}/pytopo3d-0.4.0-py3-none-any.whl
+          OPENBLAS_NUM_THREADS: "1"
+        run: pytest -v

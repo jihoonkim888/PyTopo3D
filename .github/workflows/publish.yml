@@ -6,10 +6,11 @@ name: Publish to PyPI
 #   build    makes the sdist and the wheel, and compares the tag with their version and
 #            its commit with main
 #   check    installs the two files in empty environments and solves with them
-#   publish  uploads the same two files
+#   mac      runs all tests on Apple silicon, see apple-silicon.yml
+#   publish  uploads the same two files if all of the above passed
 #
-# A pull request that changes the packaging or the version runs the first two jobs, and
-# so does a start from the Actions tab. Only a release reaches the third.
+# A pull request that changes the packaging or the version runs all jobs but the last, and
+# so does a start from the Actions tab. Only a release reaches that one.
 #
 # Uses PyPI Trusted Publishing (OIDC) -- no API token is stored in the repo.
 #
@@ -21,7 +22,7 @@ name: Publish to PyPI
 #     Environment name: pypi
 #
 # One-time setup on GitHub (Settings > Environments > pypi):
-#   add a required reviewer. The third job then waits until that person approves it.
+#   add a required reviewer. The last job then waits until that person approves it.
 #   Under "Deployment branches and tags", allow only tags that match v*. Otherwise a branch
 #   with a changed copy of this file could ask for the approval as well.
 #
@@ -37,6 +38,8 @@ on:
       - pyproject.toml
       - setup.py
       - MANIFEST.in
+      - scripts/check_install.py
+      - .github/workflows/apple-silicon.yml
       - .github/workflows/publish.yml
   workflow_dispatch:
 
@@ -131,9 +134,13 @@ jobs:
               assert result.draw().save(name).stat().st_size > 20_000
           PY
 
+  mac:
+    name: Apple silicon
+    uses: ./.github/workflows/apple-silicon.yml
+
   publish:
     name: Upload to PyPI
-    needs: check
+    needs: [check, mac]
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     environment:
