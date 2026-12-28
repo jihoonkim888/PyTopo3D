@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An explicit SciPy comparison still selects SciPy when PyPardiso is present.
 - STEP reads and box construction reuse a loaded CAD kernel to avoid
   loading a second kernel in the same process.
+- Reversing the density projection now preserves the 0.5 cutoff exactly
+  for drawings and recovered starting fields on all platforms.
 
 ## [0.7.0] - 2026-12-26
 

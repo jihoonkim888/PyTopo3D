@@ -446,11 +446,11 @@ def test_filtered_density_undoes_the_returned_projection(monkeypatch, maxloop, t
     np.testing.assert_allclose(original(field, beta, np)[0], result.density, rtol=0, atol=1e-12)
 
 
-@pytest.mark.parametrize("beta", [0, 1, 16.0])
-def test_unproject_keeps_ends_and_returns_a_new_array(beta):
+@pytest.mark.parametrize("beta", [0, 1, 4.0, 16.0])
+def test_unproject_keeps_ends_and_midpoint_and_returns_a_new_array(beta):
     rho = np.array([[[0.0, 1.0, 0.5, 1e-20, np.nextafter(1.0, 0.0), 1 + 1e-13]]])
     field = unproject(rho, beta)[0, 0]
-    assert field[0] == 0 and field[1] == field[5] == 1 and field[2] == pytest.approx(0.5)
+    assert field[0] == 0 and field[1] == field[5] == 1 and field[2] == 0.5
     assert field.min() >= 0 and field.max() <= 1
     # Near zero the projection is a line through the origin.
     slope = beta / (np.sinh(beta)) if beta else 1.0

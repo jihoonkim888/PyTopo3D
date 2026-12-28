@@ -71,6 +71,9 @@ def unproject(rho, beta):
         # Solve from the nearer end, where the projection is flat and 2 rho - 1 rounds.
         near = np.minimum(field, 1 - field)
         near = (np.log1p(near * np.expm1(beta)) - np.log1p(near * np.expm1(-beta))) / (2 * beta)
+        # The symmetric projection fixes 0.5 for every beta. Roundoff in
+        # the logarithms must not move this point across the solid cutoff.
+        near[field == 0.5] = 0.5
         field = np.where(field > 0.5, 1 - near, near)
     return field
 
