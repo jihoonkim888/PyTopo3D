@@ -52,7 +52,7 @@ Clamp the left face of a beam, load the opposite lower edge and use up to 40% of
 Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 
 ```sh
-python -m pip install pytopo3d==0.7.0
+python -m pip install pytopo3d==0.8.0
 ```
 
 The CPU solver needs nothing else and runs on Linux, macOS and Windows. On a MacBook Air with an M3 chip, a beam of 10,240 cells [converges in 35 seconds](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/cpu-matrix-free.md#apple-m3).
@@ -151,17 +151,22 @@ Use [`topo.Problem`](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/res
 
 - Run `python -m pip install "pytopo3d[cad]"` to select [planar or cylindrical STEP faces](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/cad.md).
 - [Generate a dataset](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/13_benchmarks.py) with settings, density fields, iteration histories and verification reports.
-- Run `python -m pip install "pytopo3d[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). The checkout also supports [several loads and displacement limits on CUDA](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/acceleration.md). To run separate designs, see [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py).
+- Run `python -m pip install "pytopo3d[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). PyTopo3D also supports [several loads and displacement limits on CUDA](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/acceleration.md). To run separate designs, see [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py).
 
 For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim888/PyTopo3D/blob/main/llms.txt) links to supported tasks and runnable examples. Record the solver and stop reason. A `maxloop` stop means the run used its update budget without meeting the convergence rule.
 
-### Choosing a solver in this checkout
+### Choosing a solver
 
 Call `topo.optimize(problem)` to choose automatically. Small problems stay on
 the CPU. Larger ones can use a visible CUDA device with enough free memory.
 For a particular device, set `acceleration="cpu"` or `"cuda"` in
 `topo.OptimizationSettings`. Apple GPU smoothing is available explicitly
-with `"metal"`. The published 0.7.0 release defaults to CPU.
+with `"metal"`. Evaluation and comparison default to CPU.
+
+Upgrading from 0.7.0? Use `use_gpu=False` to keep the earlier CPU
+selection. The [migration guide](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/migration.md)
+covers the new default, the removal of `pytopo3d.visualization` and the
+checks on a design after thresholding.
 
 ```python
 import pytopo3d as topo

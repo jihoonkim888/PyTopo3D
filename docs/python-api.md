@@ -1,8 +1,7 @@
 # Python API
 
-This page describes the checkout. Install it with `python -m pip install .` from
-the repository root. The new [accelerator settings](verification/acceleration.md)
-are absent from 0.7.0. For the problem-based API, see [research workflows](research.md).
+Run `python -m pip install pytopo3d==0.8.0` for the
+[accelerator settings](verification/acceleration.md). For the problem-based API, see [research workflows](research.md).
 The following sections cover the array interface.
 
 Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
@@ -11,14 +10,15 @@ Start with the [working cantilever](quickstart.md). The array solve function is 
 topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
       obstacle_mask=None, force_field=None, support_mask=None,
       tolx=0.01, maxloop=2000, save_history=False, history_frequency=10,
-      use_gpu=False, *, return_info=False, matrix_free=None, convergence_steps=3, solid_mask=None,
+      use_gpu=None, *, return_info=False, matrix_free=None, convergence_steps=3, solid_mask=None,
       preserve_loads=None, preserve_supports=False,
       projection=False, projection_beta=16.0, beta_continuation=True,
       penal_continuation=False, continuation_interval=50,
       nodal_forces=None, fixed_dofs=None, young_modulus=1.,
       poisson_ratio=.3, pitch=1., callback=None, initial_guess=None,
       gain_tolerance=None, gain_steps=50, cuda_graph=False, metal_preconditioner=False,
-      cuda_graph_fallback=False, cuda_kcycle=False, cuda_solver_fallback=True)
+      cuda_graph_fallback=False, cuda_kcycle=False, cuda_solver_fallback=True,
+      acceleration="auto", solver=None)
 ```
 
 | Argument | Meaning |
@@ -44,7 +44,7 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
 | gain_tolerance, gain_steps | Default None and 50. With `gain_tolerance=0.001` a run also stops once the last 50 updates of the final stage lowered the compliance by at most 0.1%. See [stopping on a small gain](verification/stopping.md#stop-on-a-small-gain). |
-| acceleration | Checkout default `"auto"`. Use `"cpu"`, `"cuda"` or `"metal"` to require a device. See [selection and replay](matrix-free.md). |
+| acceleration | Default `"auto"`. Use `"cpu"`, `"cuda"` or `"metal"` to require a device. See [selection and replay](matrix-free.md). |
 | solver | Optional `topo.SolverSettings(method="standard")` for a reference run. See the [solver controls](matrix-free.md) for research comparisons. |
 | use_gpu | Legacy choice. False fixes CPU, True requires CUDA and CuPy. Omit for automatic selection. The density is a NumPy array. |
 | matrix_free | Default None selects the [matrix-free solver](matrix-free.md) on both devices, like True. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
@@ -250,7 +250,7 @@ result.export_part("bracket-light.stl")
 print(result.summary("bracket-light.stl", g_per_cm3=2.7))
 ```
 
-Reading a STEP file needs `python -m pip install "pytopo3d[cad]==0.7.0"`.
+Reading a STEP file needs `python -m pip install "pytopo3d[cad]==0.8.0"`.
 [The guide](lighten-a-part.md#start-with-the-part) makes `bracket.step`. An
 existing file is kept and raises `FileExistsError`, so use a new name for every
 run. For a density array use `topo.export_part(problem, density, path)` and

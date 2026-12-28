@@ -21,10 +21,10 @@ Indianapolis:
 
 lk_H8 in pytopo3d/utils/stiffness.py is a translation of the function of the
 same name. The default load and the numbering of nodes and degrees of freedom
-in pytopo3d/utils/assembly.py, the element energies in
-pytopo3d/core/compliance.py and the cube drawing in
-pytopo3d/visualization/display.py follow Top3d closely. Releases up to 0.3.1
-also follow its density filter and its design update.
+in pytopo3d/utils/assembly.py and the element energies in
+pytopo3d/core/compliance.py follow Top3d closely. The cube drawing in
+pytopo3d/visualization/display.py did too until its removal in 0.8.0.
+Releases up to 0.3.1 also follow its density filter and its design update.
 
 The licence file of Top3d follows. Its copyright line names no holder and is
 reproduced as it is.

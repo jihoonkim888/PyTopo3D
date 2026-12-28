@@ -97,6 +97,24 @@ def test_own_limit_example():
     assert free.info["compliance"] < held.info["compliance"] < 1.3 * free.info["compliance"]
 
 
+def test_array_api_documents_the_current_defaults():
+    import ast
+    import inspect
+
+    import pytopo3d as topo
+
+    page = (ROOT / "docs/python-api.md").read_text(encoding="utf-8")
+    example = page.split("```python\n", 1)[1].split("```", 1)[0]
+    signature = example.strip().removeprefix("topo.")
+    args = ast.parse(f"def {signature}: pass").body[0].args
+    names = [p.arg for p in args.args + args.kwonlyargs]
+    defaults = [ast.literal_eval(value) for value in args.defaults + args.kw_defaults]
+    params = inspect.signature(topo.top3d).parameters
+    assert names == list(params)
+    assert [p.arg for p in args.kwonlyargs] == [p.name for p in params.values() if p.kind == p.KEYWORD_ONLY]
+    assert defaults == [p.default for p in params.values() if p.default is not p.empty]
+
+
 def test_notebook_sources():
     notebooks = sorted((ROOT / "notebooks").glob("*.ipynb"))
     assert len(notebooks) >= 6

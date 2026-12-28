@@ -5,11 +5,11 @@ path from load to support. Check `info["connectivity"]["load_path"]`,
 each limit and the exported part before comparing times.
 
 These measurements cover the checkout based on `4ef1d03`. The numerical
-code at that revision matches `130ed15`. The new options require the checkout.
+code at that revision matches `130ed15`. The new options shipped in 0.8.0.
 
 ## Automatic selection
 
-These results are for the checkout. [Choose or pin a solver](../matrix-free.md).
+These results describe the 0.8.0 policy. [Choose or pin a solver](../matrix-free.md).
 The benchmark harness still uses its historical CPU control when no backend
 flag is supplied. To exercise the new default on the same cases as an
 existing CUDA implementation, run the following on an assigned device.

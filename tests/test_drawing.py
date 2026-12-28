@@ -752,7 +752,7 @@ def test_a_failed_picture_does_not_stop_a_run(tmp_path, monkeypatch, caplog):
     assert space.any()
 
 
-def test_previous_module_points_to_the_new_one():
-    sys.modules.pop("pytopo3d.visualization", None)
-    with pytest.warns(DeprecationWarning, match="topo.draw"):
-        importlib.import_module("pytopo3d.visualization")
+def test_draw_is_public_and_the_deprecated_renderer_is_retired():
+    assert callable(topo.draw)
+    with pytest.raises(ModuleNotFoundError, match="pytopo3d.visualization"):
+        importlib.import_module("pytopo3d.visualization.display")

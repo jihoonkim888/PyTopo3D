@@ -75,11 +75,6 @@ class Surface:
         self._front, self._spots, self._layer = self.nodes, self.points, self.cells
 
     @property
-    def _reaches_behind(self):
-        """Whether a load also acts on nodes behind the surface, as it did not before 0.7.0."""
-        return bool((self._front != self.nodes).any())
-
-    @property
     def area(self):
         return float(self.weights.sum())
 

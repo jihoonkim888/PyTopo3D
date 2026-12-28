@@ -4,9 +4,9 @@
   turning loads are static. Forces without a case, or with the same one, act
   together. There is no buckling, fatigue, vibration, impact, contact or
   large deflection.
-- **Several loads and limits.** Each load needs an equilibrium check. The checkout can reconstruct dependent loads from independent solves. The
+- **Several loads and limits.** Each load needs an equilibrium check. The solver can reconstruct dependent loads from independent solves. The
   [method of moving asymptotes](verification/general.md), shape rules and
-  [user functions](own-goals.md) run on the CPU. In the checkout, matrix-free
+  [user functions](own-goals.md) run on the CPU. Matrix-free
   CUDA can solve the equilibrium and adjoint equations. Assembled CUDA is
   limited to the single-load OC optimizer. See the [support table](verification/acceleration.md).
 - **Local minima.** Each optimizer ends in some local minimum. On three small

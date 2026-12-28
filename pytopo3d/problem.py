@@ -13,7 +13,6 @@ from .core.printing import AXES, extent
 from .geometry import Grid, Surface, _positive, _xyz
 from .utils.assembly import body_forces, build_force_vector, build_supports, incident_nodes
 from .utils.describe import describe
-from .utils.release_notice import warn_once
 
 SIDES = ("+x", "-x", "+y", "-y", "+z", "-z")
 METRES = {"mm": 1e-3, "cm": 1e-2, "m": 1.0}
@@ -264,8 +263,6 @@ class Problem:
             raise ValueError("A force cannot be zero")
         share = (surface.weights / surface.area)[:, None]
         self._apply(case, surface, share * total, "force", total)
-        if surface._reaches_behind:
-            warn_once("cad_loads")
         if preserve:
             self.solid_mask |= surface._layer
 
@@ -330,8 +327,6 @@ class Problem:
             raise ValueError("pressure must be finite and nonzero")
         forces = -float(value) * surface.normals * surface.weights[:, None]
         self._apply(case, surface, forces, "pressure", float(value) * surface.area)
-        if surface._reaches_behind:
-            warn_once("cad_loads")
         if preserve:
             self.solid_mask |= surface._layer
 
