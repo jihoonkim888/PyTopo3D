@@ -15,9 +15,10 @@ from pytopo3d.cad import read_solids, solid_volume
 
 @pytest.mark.skipif(find_spec("build123d") is None, reason="build123d is optional")
 def test_a_part_goes_in_and_comes_back(tmp_path):
-    if sys.platform == "darwin" and find_spec("OCP") is not None:
-        # Loading both native kernels in one macOS process can abort inside a
-        # build123d boolean operation. Exercise the same round trip in isolation.
+    if find_spec("OCP") is not None:
+        # Other tests may already have imported OCP during collection. Start
+        # with just build123d's kernel so a second import is detectable on
+        # every platform and cannot abort a macOS test run.
         subprocess.run(
             [sys.executable, "-c",
              "import sys; from tests.test_build123d import _round_trip, Path; _round_trip(Path(sys.argv[1]))",
@@ -32,6 +33,7 @@ def _round_trip(tmp_path):
     import build123d as b
 
     kernels = set(sys.modules) & {"OCP", "nanocct"}
+    assert len(kernels) == 1
     part = topo.from_cad(b.Box(6, 4, 2), pitch=0.1, unit="cm")
     assert part.shape == (4, 6, 2)
     np.testing.assert_allclose(part.origin, [-0.3, -0.2, -0.1])

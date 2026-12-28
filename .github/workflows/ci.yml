@@ -190,13 +190,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Check a standalone STEP installation without VTK
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          python -m venv "$RUNNER_TEMP/step"
-          "$RUNNER_TEMP/step/bin/python" -m pip install . pytest "cadquery-ocp-novtk>=7.9,<9"
-          "$RUNNER_TEMP/step/bin/python" -m pytest -q tests/test_step.py
-      - name: Read and write a STEP file with the cad extra alone
+      - name: Read a STEP file with the cad extra alone
         run: |
           python -m pip install ".[cad]" pytest
           python -c "import importlib.util as u; assert not u.find_spec('cadquery')"

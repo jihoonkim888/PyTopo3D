@@ -1,17 +1,5 @@
 # From STEP faces to a checked design
 
-For STEP input and output, install `python -m pip install "pytopo3d[cad]"`.
-The base package can already solve boxes and STL grids. Keeping the CAD
-kernel optional lets these installations run without Open CASCADE or VTK.
-
-For a standalone STEP workflow without VTK, the checkout also works with
-`python -m pip install . "cadquery-ocp-novtk>=7.9,<9"` in a fresh environment.
-Choose one OCP distribution per environment. Both the regular and VTK-free
-wheels provide the same Python module. Use the regular one with CadQuery.
-On macOS we observed a native crash when CadQuery and build123d loaded two
-different Open CASCADE kernels in one process. Use separate processes for
-the two modeling libraries and exchange STEP files.
-
 The [bracket example](../examples/14_cad_bracket.py) creates a single
 tapered solid in CadQuery, writes STEP and reloads it. It fixes the walls
 of two 4 mm diameter bores and distributes a total of 100 N downwards over
@@ -43,6 +31,9 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
 
 - The `cad` extra reads STEP. To draw a part in Python, add `cadquery` as
   above or `build123d`, which brings a kernel of its own.
+  On macOS we observed a native crash when CadQuery and build123d loaded two
+  different Open CASCADE kernels in one process. Use separate processes for
+  the two modeling libraries and exchange STEP files.
 - Supply one valid closed solid. For an in-memory CadQuery workplane or
   shape, build123d shape or Open CASCADE solid, use
   `topo.from_cad(shape, pitch=1.)`. These objects are interpreted in mm.

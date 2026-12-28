@@ -57,17 +57,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Matrix-free CUDA can now correct the remaining imbalance on a nearly
-  detached part after a successful CG iteration fails the true residual check.
-- A design could pass verification with an unmet limit if the excess was
-  below the 2% screening threshold. Verification now checks each reported
-  limit on the result and its solid cells.
-- Nearly detached material can move far enough for roundoff to dominate
-  the computed forces. Matrix-free solves can recheck them after removing
-  rigid motion. CUDA also checks residual work on these designs.
-- An explicit SciPy comparison still selects SciPy when PyPardiso is present.
-- STEP export recognizes the shape list in OCP 8. When a CAD kernel is already
-  loaded, STEP reads and boxes reuse it to avoid loading a second kernel.
 - A run with a limit that `maxloop` cut off could return a design beyond the limit
   although an earlier one had met it. This happened with a projection or a printing
   direction. A run now goes back only to a design that was measured within its
@@ -78,6 +67,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Between two measurements `violation` in callbacks and "limits met" in the log are
   estimates. They could be wrong by a wide margin, in one run for 130 updates. They
   now follow the last comparison and are wrong less often.
+- Matrix-free CUDA can now correct the remaining imbalance on a nearly
+  detached part after a successful CG iteration fails the true residual check.
+- A design could pass verification with an unmet limit if the excess was
+  below the 2% screening threshold. Verification now checks each reported
+  limit on the result and its solid cells.
+- Nearly detached material can move far enough for roundoff to dominate
+  the computed forces. Matrix-free solves can recheck them after removing
+  rigid motion. CUDA also checks residual work on these designs.
+- An explicit SciPy comparison still selects SciPy when PyPardiso is present.
+- STEP reads and box construction reuse a loaded CAD kernel to avoid
+  loading a second kernel in the same process.
 
 ## [0.7.0] - 2026-12-26
 
