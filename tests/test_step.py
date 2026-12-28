@@ -36,6 +36,6 @@ def test_a_step_file_from_the_drawing_to_the_part(tmp_path):
     from pytopo3d.cad import read_solids, solid_volume
 
     result.export_part(tmp_path / "part.step")
-    bodies = read_solids(tmp_path / "part.step")
-    assert bodies and all(solid_volume(body) > 0 for body in bodies)
-    assert sum(map(solid_volume, bodies)) <= drawn * (1 + 1e-3)
+    volumes = [solid_volume(body) for body in read_solids(tmp_path / "part.step")]
+    assert volumes and min(volumes) > 0
+    assert sum(volumes) == pytest.approx(mesh.volume, rel=1e-2)
