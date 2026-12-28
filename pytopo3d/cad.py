@@ -130,8 +130,10 @@ def cut_solid(solid, bodies, *, unit):
 
 
 def _shapes(oc, items):
-    """A list as the kernel takes it. OCP has a name for it, and nanocct the template."""
+    """OCP 7, OCP 8 and nanocct expose the same shape list under different names."""
     named = getattr(oc.TopTools, "TopTools_ListOfShape", None)
+    if named is None:
+        named = getattr(getattr(oc, "collections", None), "List_TopoDS_Shape", None)
     out = named() if named else oc.NCollection.NCollection_List[oc.TopoDS.TopoDS_Shape]()
     for item in items:
         out.Append(item)
