@@ -8,12 +8,8 @@ from typing import Union
 
 import numpy as np
 
-# Check if CuPy is available for GPU acceleration
-try:
-    import cupy as cp
-    HAS_CUPY = True
-except ImportError:
-    HAS_CUPY = False
+from pytopo3d.utils.optional import HAS_CUPY, cp, cuda_input
+
 
 def element_compliance(
     U: Union[np.ndarray, "cp.ndarray"], 
@@ -40,10 +36,8 @@ def element_compliance(
         Returns same type as input arrays.
     """
     # Check if inputs are on GPU
-    inputs_on_gpu = HAS_CUPY and any(
-        isinstance(arr, cp.ndarray) for arr in [U, edofMat, KE]
-    )
-    
+    inputs_on_gpu = HAS_CUPY and cuda_input(U, edofMat, KE)
+
     if inputs_on_gpu:
         # Ensure all arrays are on GPU
         if not isinstance(U, cp.ndarray):
@@ -61,14 +55,12 @@ def element_compliance(
         else:
             KE_gpu = KE
             
-        nele = edofMat_gpu.shape[0]
         # edofMat is 1-based indexing, so subtract 1 for 0-based U
         Ue = U_gpu[edofMat_gpu.astype(int) - 1]  # shape (nele, 24)
         ce = cp.sum((Ue @ KE_gpu) * Ue, axis=1)
         return ce
     else:
         # CPU version (unchanged)
-        nele = edofMat.shape[0]
         # edofMat is 1-based indexing, so subtract 1 for 0-based U
         Ue = U[edofMat.astype(int) - 1]  # shape (nele, 24)
         ce = np.sum((Ue @ KE) * Ue, axis=1)

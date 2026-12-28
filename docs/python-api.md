@@ -1,6 +1,9 @@
-# Python API for 0.7.0
+# Python API
 
-Install with `python -m pip install pytopo3d==0.7.0`. For the problem-based API, see [research workflows](research.md). The following sections cover the array interface.
+This page describes the checkout. Install it with `python -m pip install .` from
+the repository root. The new [accelerator settings](verification/acceleration.md)
+are absent from 0.7.0. For the problem-based API, see [research workflows](research.md).
+The following sections cover the array interface.
 
 Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
 
@@ -13,7 +16,9 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
       projection=False, projection_beta=16.0, beta_continuation=True,
       penal_continuation=False, continuation_interval=50,
       nodal_forces=None, fixed_dofs=None, young_modulus=1.,
-      poisson_ratio=.3, pitch=1., callback=None, initial_guess=None)
+      poisson_ratio=.3, pitch=1., callback=None, initial_guess=None,
+      gain_tolerance=None, gain_steps=50, cuda_graph=False, metal_preconditioner=False,
+      cuda_graph_fallback=False, cuda_kcycle=False, cuda_solver_fallback=True)
 ```
 
 | Argument | Meaning |
@@ -39,8 +44,15 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | tolx, maxloop | Maximum accepted change per update and total update budget, including continuation. With projection the larger of the design and physical density changes is used. |
 | convergence_steps | Positive integer. Require this many consecutive changes at or below `tolx` in the final stage (default 3). Set to 1 to reproduce the previous stopping rule. |
 | gain_tolerance, gain_steps | Default None and 50. With `gain_tolerance=0.001` a run also stops once the last 50 updates of the final stage lowered the compliance by at most 0.1%. See [stopping on a small gain](verification/stopping.md#stop-on-a-small-gain). |
-| use_gpu | Default False (CPU). True requires CuPy and a visible CUDA device. The returned density is a NumPy array on both paths. |
+| acceleration | Checkout default `"auto"`. Use `"cpu"`, `"cuda"` or `"metal"` to require a device. See [selection and replay](matrix-free.md). |
+| solver | Optional `topo.SolverSettings(method="standard")` for a reference run. See the [solver controls](matrix-free.md) for research comparisons. |
+| use_gpu | Legacy choice. False fixes CPU, True requires CUDA and CuPy. Omit for automatic selection. The density is a NumPy array. |
 | matrix_free | Default None selects the [matrix-free solver](matrix-free.md) on both devices, like True. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
+| cuda_graph | Replay multigrid operations on matrix-free CUDA. Default False with legacy flags. |
+| cuda_kcycle | K-cycle with double-precision checks and CUDA retries. Only for single-device matrix-free OC. Default False with legacy flags. |
+| cuda_solver_fallback | Allow an accelerated solver to repeat a rejected linear solve with standard CUDA. Default True. Set False with `cuda_kcycle=True` to stop on the first rejection. |
+| cuda_graph_fallback | With graphs enabled, allow ordinary CUDA when capture is unsupported. Default False. The result records the reason per device. |
+| metal_preconditioner | Experimental Apple GPU smoothing with matrix-free CPU CG. Default False. Requires PyTorch with MPS shader support. |
 
 ## Interpret the result
 
@@ -157,7 +169,18 @@ example that supplies both arrays. An STL cannot specify supports or loads.
 ## Several loads, limits and rules for the shape
 
 `topo.optimize` takes a `Problem`. Beyond one load and one volume a problem can
-hold the following. All of it is new in 0.7.0 and runs on the CPU.
+hold the following. These problems use MMA. Set `use_gpu=True` in
+`OptimizationSettings` for matrix-free CUDA elasticity. An optional
+`cuda_devices=(0, 1)` shares independent loads between two visible devices.
+For MMA only, `cuda_fused_cg=True` explicitly requests fused CG for
+the loads and adjoints. This is a legacy switch. For a comparison that must
+use this solver throughout, set `cuda_solver_fallback=False` as well.
+Inspect `result.info["cuda_fused_cg"]` for the target, accepted solves,
+refinements, residuals and retries. When automatic selection keeps standard
+CUDA after every initial fused solve required a retry, the initial counters
+are in `result.info["cuda_fused_cg_trial"]`. The combination of extrusion, symmetry
+and minimum thickness still requires the standard solver.
+See [the device and precision choices](matrix-free.md).
 The guides on [loads and limits](loads-and-limits.md), [printing](printing.md) and
 [own goals](own-goals.md) show it at work.
 
@@ -194,8 +217,9 @@ update with a dict: `iteration`, `density`, `objective`, `compliance`,
 `volume_fraction`, `violation` (of the worst limit, as a share of its bound),
 `change`, `stable_steps`, `penal` and `projection_beta`. With a projection the
 objective and the compliance there are those of a [slightly thinned copy](verification/general.md#webs-that-hold-together-only-along-edges).
-With a projection or a rule for printing `violation` is [an estimate](verification/general.md#between-two-comparisons)
-in some updates. A value of zero or less is then no proof that the design meets its limits.
+With projection, printing or a thickness rule, some callback values of
+`violation` are [estimates](verification/general.md#between-two-comparisons).
+Check `info["limits"]` on the returned design.
 `logging.getLogger("pytopo3d").setLevel(logging.WARNING)` silences the log.
 
 `topo.evaluate` reports every case under `cases`, puts the hardest one first and

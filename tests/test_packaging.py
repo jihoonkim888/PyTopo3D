@@ -93,25 +93,12 @@ def test_pardiso_is_an_extra_that_installs_everywhere(machine, offered):
     assert extra.marker.evaluate({"platform_machine": machine}) is offered
 
 
-@pytest.mark.parametrize(
-    "platform, machine, skipped",
-    [
-        ("linux", "x86_64", set()),
-        ("win32", "AMD64", set()),
-        ("linux", "aarch64", set()),
-        ("darwin", "x86_64", {"cupy-cuda12x"}),
-        ("darwin", "arm64", {"cupy-cuda12x"}),
-    ],
-)
-def test_conda_setup_skips_packages_without_a_build(platform, machine, skipped):
-    """One package without a build for the machine stops the whole conda setup. CuPy
-    has none for macOS."""
+def test_conda_setup_is_cpu_only():
+    """Conda and pip both leave optional accelerators out of a plain install."""
     from packaging.requirements import Requirement
 
     pip_section = (ROOT / "environment.yml").read_text().split("- pip:\n")[1]
     lines = [line.strip() for line in pip_section.splitlines()]
-    deps = [Requirement(line[2:]) for line in lines if line.startswith("- ")]
-    env = {"sys_platform": platform, "platform_machine": machine}
-    wanted = {dep.name for dep in deps if dep.marker is None or dep.marker.evaluate(env)}
-    assert {"cupy-cuda12x"} - wanted == skipped
-    assert "pypardiso" not in wanted
+    names = [Requirement(line[2:]).name for line in lines if line.startswith("- ")]
+    assert "psutil" in names
+    assert not any(name.startswith(("cupy", "pypardiso")) for name in names)

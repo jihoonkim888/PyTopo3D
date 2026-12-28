@@ -40,6 +40,9 @@ print(problem.resultant())  # force (0, 0, -100) N, moment (0, 2000, 0) N mm
 
 - The `cad` extra reads STEP. To draw a part in Python, add `cadquery` as
   above or `build123d`, which brings a kernel of its own.
+  On macOS we observed a native crash when CadQuery and build123d loaded two
+  different Open CASCADE kernels in one process. Use separate processes for
+  the two modeling libraries and exchange STEP files.
 - Supply one valid closed solid. For an in-memory CadQuery workplane or
   shape, build123d shape or Open CASCADE solid, use
   `topo.from_cad(shape, pitch=1.)`. These objects are interpreted in mm.

@@ -5,20 +5,82 @@ This module contains the function for updating design variables
 using the optimality criteria method.
 """
 
+import math
 from typing import Tuple, Union
 
 import numpy as np
 import scipy.sparse as sp
 
+from pytopo3d.utils.optional import HAS_CUPY, cp, cuda_input, cusp
 
-# Check if CuPy is available for GPU acceleration
-try:
-    import cupy as cp
-    import cupyx.scipy.sparse as cusp
 
-    HAS_CUPY = True
-except ImportError:
-    HAS_CUPY = False
+_RELATIVE_TOLERANCE = 1e-6
+_FIRST = math.ceil(1 / _RELATIVE_TOLERANCE)
+_LAST = 2 * (_FIRST - 1)
+
+
+def _spacing(multiplier):
+    """Largest dyadic step allowed at this multiplier by the OC tolerance."""
+    return math.ldexp(1.0, math.frexp(multiplier / _FIRST)[1] - 1)
+
+
+class MultiplierSearch:
+    """A multiplier hint local to one optimization. Never cache a design or a volume."""
+
+    def __init__(self):
+        self.previous = None
+
+    def find(self, candidate, volume, target):
+        """Propose a bracket on the original bisection grid, or return None.
+
+        Halving [0, 1] gives a dyadic interval of width h. The first accepted
+        right endpoint i*h satisfies i >= 10**6 and ceil(i/2) < 10**6.
+        Snapping proposals to these possible endpoints lets us certify the
+        same feasible endpoint without repeating every previous halving.
+        """
+        if self.previous is None:
+            return None
+        low, high = 0.0, 1.0
+        proposal, previous = self.previous, None
+        best = None
+        for _ in range(10):
+            if not np.finfo(float).tiny * _FIRST < proposal <= 1:
+                return None
+            spacing = _spacing(proposal)
+            point = min(_LAST, round(proposal / spacing)) * spacing
+            if point <= low:
+                # The successor of the last point of a band uses twice the spacing.
+                point = low + (2 * spacing if low == _LAST * spacing else spacing)
+            elif point >= high:
+                point = high - spacing
+            if not low < point < high:
+                return None
+            trial = candidate(point)
+            excess = volume(trial) - target
+            if excess > 0:
+                low = point
+            else:
+                high, best = point, trial
+            if best is not None and high - low <= _RELATIVE_TOLERANCE * high:
+                # Reject any proposal that crossed a spacing boundary off grid.
+                width = _spacing(high)
+                if high - low == width and high % width == 0 and high / width <= _LAST:
+                    self.previous = high
+                    return best
+                return None
+            # Extrapolate in log space. Clipping in the OC move can make the
+            # slope vanish. In that case retain the original bisection.
+            slope = -0.5 * target
+            if previous is not None:
+                last, value = previous
+                slope = (excess - value) / math.log(point / last)
+            if not slope < 0:
+                return None
+            previous = point, excess
+            proposal = point * math.exp(max(-2.0, min(2.0, -excess / slope)))
+            if not low <= proposal <= high:
+                proposal = (low + high) / 2
+        return None
 
 
 def optimality_criteria_update(
@@ -35,6 +97,7 @@ def optimality_criteria_update(
     *,
     physical_volume=None,
     damping: float = 0.5,
+    search=None,
 ) -> Tuple[Union[np.ndarray, "cp.ndarray"], float]:
     """
     Performs the optimality criteria (OC) update with bisection on the Lagrange
@@ -69,17 +132,16 @@ def optimality_criteria_update(
         Total physical volume of a candidate, including any passive material.
     damping : float
         Exponent on the normalized gain. The legacy update uses 0.5.
+    search : MultiplierSearch, optional
+        Hint from the previous update for a monotone physical volume map.
+        Without a hint, use the full bisection.
 
     Returns
     -------
     tuple
         (updated design variables, maximum change)
     """
-    gpu = HAS_CUPY and (
-        use_gpu
-        or isinstance(H, cusp.csr_matrix)
-        or any(isinstance(a, cp.ndarray) for a in (x, dc, dv, Hs, obstacle_mask))
-    )
+    gpu = HAS_CUPY and (use_gpu or cuda_input(x, dc, dv, H, Hs, obstacle_mask))
     xp = cp if gpu else np
     return_host = gpu and not use_gpu and not isinstance(x, cp.ndarray)
     if gpu:
@@ -113,6 +175,13 @@ def optimality_criteria_update(
     # endpoint is the largest possible move (possibly a slack constraint).
     # A multiplicative update cannot revive an exactly zero variable.
     best = xp.where((x > 0) & (gain > 0), upper, lower)
+    best = _choose_step(candidate, volume, target, lower, best, search)
+    change = float(xp.max(xp.abs(best - x)))
+    return (cp.asnumpy(best) if return_host else best), change
+
+
+def _choose_step(candidate, volume, target, lower, best, search):
+    """Find the same feasible endpoint for arrays and fused CUDA trial steps."""
     if volume(best) > target:
         left, right = 0.0, 1.0
         best = candidate(right)
@@ -129,7 +198,8 @@ def optimality_criteria_update(
 
         # Tiny positive gains can need more than 128 halvings just to
         # bracket the root. Stop at tolerance or adjacent floats.
-        while right - left > 1e-6 * right:
+        found = search.find(candidate, volume, target) if search is not None and not left else None
+        while found is None and right - left > _RELATIVE_TOLERANCE * right:
             mid = left + (right - left) / 2
             if mid == left or mid == right:
                 break
@@ -138,5 +208,8 @@ def optimality_criteria_update(
                 left = mid
             else:
                 right, best = mid, trial
-    change = float(xp.max(xp.abs(best - x)))
-    return (cp.asnumpy(best) if return_host else best), change
+        if found is not None:
+            best = found
+        elif search is not None:
+            search.previous = right
+    return best

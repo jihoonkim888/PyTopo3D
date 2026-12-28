@@ -532,6 +532,9 @@ def test_energy_ignores_large_rigid_motions():
     strain = np.random.default_rng(10).normal(size=s.free.size)
     want = s._energy(strain)
     np.testing.assert_allclose(s._energy(strain + motion.T.ravel()), want, rtol=1e-5)
+    modulus = np.ones(s.shape)
+    actual = s._apply(strain + motion.T.ravel(), modulus, relative=True)
+    np.testing.assert_allclose(actual, s._apply(strain, modulus), rtol=1e-5, atol=1e-6)
 
 
 def test_repeating_a_solve_needs_no_iterations(deep):

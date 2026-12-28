@@ -82,7 +82,7 @@ def solve(problem, settings, output):
         problem,
         result,
         stl_path=stl,
-        use_gpu=settings.use_gpu,
+        use_gpu=result.execution.device == "cuda",
         matrix_free=settings.matrix_free,
     )
     return stl, {

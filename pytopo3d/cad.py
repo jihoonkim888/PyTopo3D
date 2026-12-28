@@ -3,6 +3,7 @@
 from functools import cached_property
 from importlib import import_module
 from pathlib import Path
+import sys
 
 import numpy as np
 
@@ -21,6 +22,11 @@ def _kernel(shape=None):
         if name not in _BINDINGS:
             raise TypeError("Expected a CadQuery, build123d or OCP solid")
         return import_module(name)
+    # Do not load a second native Open CASCADE runtime to read a STEP file
+    # or make a box in a process that already uses one (e.g. build123d).
+    for name in _BINDINGS:
+        if sys.modules.get(name) is not None:
+            return sys.modules[name]
     for name in _BINDINGS:
         try:
             return import_module(name)

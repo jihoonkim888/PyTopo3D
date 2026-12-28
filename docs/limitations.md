@@ -4,18 +4,18 @@
   turning loads are static. Forces without a case, or with the same one, act
   together. There is no buckling, fatigue, vibration, impact, contact or
   large deflection.
-- **The CPU for the wider problems.** Load cases, limits, own weight,
-  rules for the shape and [own goals](own-goals.md) use the CPU and the
-  [method of moving asymptotes](verification/general.md). Every case takes
-  its own solve in every update. The cases run side by side, but a single solve
-  uses one core. One load under one volume keeps the earlier optimizer and can
-  use a GPU.
+- **Several loads and limits.** Each load needs an equilibrium check. The checkout can reconstruct dependent loads from independent solves. The
+  [method of moving asymptotes](verification/general.md), shape rules and
+  [user functions](own-goals.md) run on the CPU. In the checkout, matrix-free
+  CUDA can solve the equilibrium and adjoint equations. Assembled CUDA is
+  limited to the single-load OC optimizer. See the [support table](verification/acceleration.md).
 - **Local minima.** Each optimizer ends in some local minimum. On three small
   problems the two differed by up to 10% in compliance, in both directions.
   `infeasible` is a local answer as well.
-- **One GPU per solve.** The [batch example](../examples/15_gpu_batch.py)
-  runs independent cases. Each grid, multigrid hierarchy and work space
-  must fit on its own device.
+- **One GPU per linear solve.** Multiple GPUs can take different MMA loads
+  of one design or [independent designs](../examples/15_gpu_batch.py).
+  The entire grid and its solver must fit on each device. Host memory grows
+  with the number of displacement fields and gradients retained.
 - **Limits.** The built-in limits are volume and displacement. `optimize` warns if
   a limit does not hold in the end. It cannot limit stress. The
   [stress of a finished design](strength.md) is an estimate that reads low

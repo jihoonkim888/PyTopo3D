@@ -127,7 +127,9 @@ print(lightest.summary("arm.stl"))
 ```
 
 `evaluate` bends the design once more as solid cells, in every case, and adds
-the flag `binary.limits` if a limit is broken by more than 2%. `summary` does the
+the flag `binary.limits` if a non-volume limit is broken by more than 2%.
+Even a smaller excess can make `met` false. In that case the result fails
+verification. `summary` does the
 same for the saved file and tells its weight. To be sure, repeat the summary on a finer grid:
 
 ```python

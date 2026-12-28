@@ -19,5 +19,3 @@ dependencies:
     - trimesh>=4.5
     - manifold3d
     - psutil
-    # CuPy has no macOS wheels.
-    - cupy-cuda12x; sys_platform != 'darwin'

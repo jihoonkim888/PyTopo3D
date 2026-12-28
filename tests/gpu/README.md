@@ -4,6 +4,11 @@ The tests under `tests/gpu/` need an NVIDIA GPU with CuPy installed, so they are
 **skipped automatically** on CPU-only machines (including the GitHub Actions CI
 runners). They have to be run by hand on a GPU box.
 
+For a full comparison of automatic device selection with the standard
+CUDA implementation, follow the [two-run check](../../docs/verification/acceleration.md#automatic-selection).
+It compares the thresholded cells, individual limit decisions, responses
+and exported-part diagnostics. Inspect any changed stopping updates.
+
 `test_cpu_gpu_parity.py` runs four fixed-budget comparisons, a one-step masked
 gradient check, an obstacle problem through convergence and an OC update
 with sensitivities that differ by 100 orders of magnitude. Run both assembled and matrix-free cases. The latter also checks the
@@ -27,6 +32,34 @@ python -m venv .venv-gpu && source .venv-gpu/bin/activate
 pip install ".[gpu]" pytest
 PYTHONPATH=. pytest tests/gpu -v
 ```
+
+`test_general_cuda.py` checks case order, load scaling, zero right-hand sides,
+adjoints, mutual energy, true residuals, user functions, the binary limit
+recheck, buffer lifetimes and CUDA graph replay. Expose two devices to also
+exercise load distribution for a single design. Run the [scenario checks](../../docs/verification/acceleration.md)
+separately for fixed update budgets or full optimizations.
+
+For a longer comparison against assembled CPU solves, run the following
+from the checkout. The random test defaults to 12 designs. The second
+command runs the original stopping rules with standard retries disabled.
+
+```bash
+PYTOPO3D_MMA_SAMPLES=300 python -m pytest tests/gpu/test_general_cuda.py -k random_fused
+python -m scripts.benchmark_scenarios named worst loads limits constraints mixed active --warmup --gpu --graph --fused-cg --no-solver-fallback --verify
+```
+
+For difficult binary designs compare equilibrium and compliance with
+the CPU, first with ordinary launches and then with CUDA graphs.
+
+```bash
+python -m scripts.compare_cpu_solvers --random 300 --seed 0 --cuda
+python -m scripts.compare_cpu_solvers --random 300 --seed 0 --cuda --graph
+python -m scripts.compare_cpu_solvers --random 300 --seed 0 --cuda --graph --kcycle
+python -m scripts.compare_cpu_solvers --random 300 --seed 17 --cuda --graph --kcycle
+```
+
+The report separates invalid inputs, CPU failures, failed CUDA solves
+and disagreements among the pairs that could be solved.
 
 ## Running on a Slurm cluster
 

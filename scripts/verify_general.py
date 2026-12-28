@@ -25,6 +25,13 @@ GREY = topo.OptimizationSettings(rmin=1.5)
 SHARP = replace(GREY, projection=True, continuation_interval=40)
 
 
+def _solve_cpu(problem, settings, **kwargs):
+    """Reproduce the CPU tables even on machines with a CUDA device."""
+    result = topo.optimize(problem, replace(settings, acceleration="cpu"), **kwargs)
+    assert result.execution.device == "cpu"
+    return result
+
+
 def cantilever(size, fraction, pitch=2.0):
     box = topo.Box(*(n * pitch for n in size), pitch=pitch)
     p = topo.Problem(box, volume_fraction=fraction, material=topo.Material(2000.0, 0.3))
@@ -37,9 +44,9 @@ def optimizers():
     """The same classic problems with optimality criteria and with moving asymptotes."""
     for size, fraction in (((16, 6, 6), 0.4), ((24, 8, 12), 0.3), ((30, 4, 15), 0.4)):
         p = cantilever(size, fraction)
-        first = topo.optimize(p, GREY)
+        first = _solve_cpu(p, GREY)
         p.limit_displacement(1e6)  # never matters, but sends the problem to the other loop
-        second = topo.optimize(p, GREY)
+        second = _solve_cpu(p, GREY)
         a, b = (r.info["compliance"] for r in (first, second))
         print(f"{size}: OC {a:.4f} in {first.info['iterations']}, MMA {b:.4f} in {second.info['iterations']}, {b / a - 1:+.1%}")
 
@@ -90,7 +97,7 @@ def cases(names=("worst case", "limits", "flight", "handling", "one case")):
         runs[name]._load_cases = {name: runs[name]._load_cases[name]}
     for name in names:
         t = time.perf_counter()
-        r = topo.optimize(runs[name], ARM)
+        r = _solve_cpu(runs[name], ARM)
         spent = time.perf_counter() - t
         print(f"{name}: {r.info['stop_reason']} in {r.info['iterations']} updates, {spent:.0f} s, volume "
               f"{r.info['volume_fraction']:.4f}, {r.info['connectivity']['components']} piece(s), {saved(runs[name], r)}", flush=True)
@@ -131,7 +138,7 @@ def cantilevers(numbers=range(40)):
 def light(numbers=range(40)):
     """Lightest designs of 40 random cantilevers, and their saved parts on a grid twice as fine. Half an hour."""
     for i, p, settings, room, problem in cantilevers(numbers):
-        r = topo.optimize(p, settings)
+        r = _solve_cpu(p, settings)
         with tempfile.TemporaryDirectory() as folder:
             topo.export_part(p, r.density, Path(folder) / "part.stl")
             fine = topo.summary(problem(0.5, volume_fraction=1.0), Path(folder) / "part.stl")["design"].get("cases", {})
@@ -202,7 +209,7 @@ def watch(p, settings):
 
     general.Model, general.State._solve = Watched, counted
     try:
-        topo.optimize(p, settings, callback=look)
+        _solve_cpu(p, settings, callback=look)
     finally:
         general.Model, general.State._solve = usual, solve
     return [n for n in notes if n["stage"] == notes[-1]["stage"]], solves["run"], solves["measure"]
@@ -308,11 +315,11 @@ def table():
 def thickness():
     """Share of the material that is thinner than asked, outside reserved cells, with and without the rule."""
     for make in (beam, bridge, table):
-        plain = topo.optimize(make(), SHARP)
+        plain = _solve_cpu(make(), SHARP)
         for t in (2, 3, 4):
             p = make()
             p.min_thickness(t)
-            r = topo.optimize(p, SHARP)
+            r = _solve_cpu(p, SHARP)
             reports = [topo.printability(p, d.density, thickness=t) for d in (plain, r)]
             shares = [x["thin_share"] - x["thin_reserved_share"] for x in reports]
             solid = [topo.evaluate(p, d.density)["binary"].get("compliance") or np.nan for d in (plain, r)]
@@ -325,11 +332,11 @@ def thickness():
 def supports():
     """Supports of plain and self-supporting designs in every direction they are made for."""
     for make in (beam, bridge, table):
-        plain = topo.optimize(make(), SHARP)
+        plain = _solve_cpu(make(), SHARP)
         for up in ("+z", "-z", "+x"):
             p = make()
             p.self_supporting(up)
-            r = topo.optimize(p, SHARP)
+            r = _solve_cpu(p, SHARP)
             volumes = [topo.printability(p, d.density)["directions"][up]["support_cm3"] * 1000 for d in (plain, r)]
             solid = [topo.evaluate(p, d.density)["binary"]["compliance"] for d in (plain, r)]
             print(f"{make.__name__}, {up}: supports {volumes[0]:.0f} and {volumes[1]:.0f} cells, solid compliance "

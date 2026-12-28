@@ -94,7 +94,7 @@ Apple silicon has its own workflow, `apple-silicon.yml`, because GitHub often ha
 - Before touching anything geometry-related, read the [usage guide](docs/usage.md) section **"Coordinate System and Axis Conventions."**
 
 ### 2. GPU guard idiom
-The package runs **CPU-only by default** and uses the GPU only when CuPy is importable (`HAS_CUPY`) **and** the GPU path is explicitly requested (`use_gpu=True` / the `--gpu` flag, which defaults off). Every reference to `cp`/`cusp` must be guarded so short-circuit evaluation never touches them on a CPU-only machine. The idiom is:
+Optimization defaults to `acceleration="auto"`. Resolve the device once per run in `pytopo3d/acceleration.py`. Explicit `use_gpu=False` and `use_gpu=True` retain the legacy CPU and CUDA paths. Evaluation still defaults to CPU. Keep a CPU install independent of CuPy and PyTorch. Preserve the selected solver in the execution record. Every reference to `cp`/`cusp` must be guarded so short-circuit evaluation never touches them on a CPU-only machine. The idiom is:
 
 ```python
 if HAS_CUPY and (... cp / cusp references ...):

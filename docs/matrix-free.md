@@ -1,16 +1,107 @@
 # Solve large 3D grids on a CPU or GPU
 
-The CPU is the default device. The same grid, loads, volume budget, SIMP
-parameters and stopping rule apply to every solver.
+## Automatic selection and replay
+
+In this checkout, `topo.optimize`, `topo.top3d` and `python main.py` default
+to `acceleration="auto"`. The released 0.7.0 package defaults to CPU.
+Install the checkout with `python -m pip install .` or
+`python -m pip install ".[gpu]"` for CUDA 12. A CPU installation needs no
+CUDA or PyTorch. The same grid, loads, material model and stopping criteria
+apply across devices. Finite precision can change the optimization path.
+
+| What you want | Optimization setting |
+| --- | --- |
+| Choose automatically | Omit the option |
+| Require a device | `acceleration="cpu"`, `"cuda"` or `"metal"` |
+| Repeat a run with the same solver choices | `result.execution.to_settings()` |
+| Use a reference algorithm | `acceleration="cpu"` or `"cuda"` with `solver=topo.SolverSettings(method="standard")` |
+
+```python
+import json
+from pathlib import Path
+import pytopo3d as topo
+
+problem, settings = topo.benchmark("cantilever")
+result = topo.optimize(problem, settings)
+run = result.execution
+print(run.device, run.method, run.reason)
+print(result.info["solver"], result.info["stop_reason"], result.info["residual"])
+Path("settings.json").write_text(json.dumps(run.to_settings().to_dict(), indent=2))
+again = topo.optimize(problem, topo.OptimizationSettings.load("settings.json"))
+```
+
+`result.settings` retains the request. Saving it with `auto` permits a
+new decision on another machine. The replay above fixes the device type,
+matrix mode, method, graph use, reuse and numerical retry policy. Select
+the physical GPU separately, for example with `CUDA_VISIBLE_DEVICES`.
+Retain the problem, initial density, source revision, package versions and
+full `result.info` alongside the settings. CUDA runs include
+`cuda_environment`. A replay can still differ numerically or fail if the
+required device or graph support is missing.
+
+### How auto chooses
+
+- Auto uses CPU below 512 cells for MMA and 1,024 for OC. CPU also handles
+  assembled requests, meshes beyond CUDA indexing, missing drivers or CuPy,
+  and estimates above available memory. A forced device must work or the
+  call fails. Runtime allocation and kernel failures remain visible.
+- Auto uses one visible CUDA device. Set `CUDA_VISIBLE_DEVICES` before
+  starting Python on shared systems. With several unassigned GPUs, or
+  inside Slurm without a visible assignment, auto stays on CPU. Explicit
+  distribution of MMA cases across devices remains available.
+- On the tested RTX 4090 and RTX PRO 6000 families the matrix-free policy
+  uses fused CG for MMA and a K-cycle for OC with at least 4,096 cells and
+  two cells along each axis. Combined symmetry, extrusion and minimum
+  thickness stay on standard CUDA. Other GPU models use standard CUDA.
+  Automatic graph capture can fall back to ordinary launches if unsupported.
+  The [measurements](verification/acceleration.md#automatic-selection) explain
+  the limits of the policy. Metal smoothing remains an explicit experiment.
+- When auto selects fused CG, it checks the outcomes before the first MMA
+  update. If every nonzero solve so far needed a standard CUDA retry, it
+  keeps standard CUDA for the rest of that run. No extra solve is needed to
+  make this decision. Even one accepted fused result keeps fused CG active.
+  This includes all devices, loads, adjoints and any preliminary check of
+  the fully solid part. Zero loads alone do not trigger a switch.
+  See the [frame comparison](verification/acceleration.md#initial-mma-solves).
+  The execution record and replay pin the method that supplied the fields.
+  When all attempts failed, `result.info["cuda_fused_cg_trial"]` retains
+  the initial counters. Explicit `method="fused_cg"` and legacy flags keep
+  their per-solve retry policy.
+- Matrix-free MMA can reuse identical limit values on one design and
+  reconstruct dependent loads. Every reconstructed field gets an independent
+  equilibrium and work check. A rejected field gets its own solve. Own weight
+  disables the load reduction. Keep user functions deterministic and free of
+  side effects. The number of calls can change. See `reuse_counts` and
+  `analysis_counts` in the result.
+
+For algorithm comparisons, pin `method="standard"`, `"kcycle"` (OC) or
+`"fused_cg"` (MMA) inside `SolverSettings`. An explicit method defaults
+to no graph and no reuse. Set `graph=True` for strict graph capture,
+`reuse=True` for MMA reuse or `fallback=False` to stop on a rejected
+accelerated solve. For example, `topo.SolverSettings(method="fused_cg",
+graph=True, fallback=False)` requires that method throughout. With
+`graph=True, graph_fallback=True`, workers that cannot capture a graph
+can use ordinary CUDA launches. Replay preserves this permission when
+only some workers used graphs. You can
+also use the original switches below. Choose one set of controls per run.
+`use_gpu=False` and `use_gpu=True` keep the earlier standard CPU and CUDA
+paths. Evaluation and comparison are independent and still default to CPU.
+
+## Solver reference
 
 | Request | Fine stiffness | Linear solver |
 | --- | --- | --- |
-| Default | H8 product on the full grid | NumPy conjugate gradients with multigrid |
-| `matrix_free=False` | Assembled sparse | Direct, PyPardiso when installed, otherwise SciPy |
+| `use_gpu=False` | H8 product on the full grid | NumPy conjugate gradients with multigrid |
+| `matrix_free=False` | Assembled sparse | Direct. MMA shares SciPy SuperLU. OC uses PyPardiso when installed, otherwise SciPy |
 | `use_gpu=True` | H8 stencil on the full grid | CuPy conjugate gradients with multigrid |
-| `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi |
+| `use_gpu=True, cuda_kcycle=True` | H8 stencil on the full grid | Experimental mixed-precision K-cycle for OC with CUDA retries |
+| `use_gpu=True, cuda_fused_cg=True` | H8 stencil on the full grid | Experimental CG with fused operations for MMA loads and adjoints |
+| `use_gpu=True, matrix_free=False` | Assembled sparse | CuPy conjugate gradients with Jacobi for OC |
+| `metal_preconditioner=True` | H8 product on the CPU | CPU multigrid with experimental fine-grid smoothing on an Apple GPU |
 
-`info["solver"]` names the one that ran. In the CLI, `--assembled` stands for
+`info["solver"]` names the one that ran. `topo.show_config()` lists installed
+packages. Use `topo.show_config(probe_gpu=True)` to check CUDA availability.
+In the CLI, `--assembled` stands for
 `matrix_free=False`. Before 0.7.0 the CPU always used a direct solver.
 
 ## On the CPU
@@ -54,7 +145,7 @@ as a preconditioner in topology optimization.
 [Träff et al. (2023)](https://doi.org/10.1016/j.cma.2023.116043) take this to
 large designs on GPUs.
 
-## On a GPU
+## On an NVIDIA GPU
 
 A GPU request selects matrix-free CUDA. Install the GPU extra with `python -m pip install "pytopo3d[gpu]"` on a
 CUDA 12 host. Both GPU paths require CuPy and a visible CUDA device.
@@ -79,6 +170,121 @@ reproduce the older GPU path. The explicit `--matrix-free` flag is
 still accepted. See [migration](verification/migration.md) for saved inputs.
 [Mount and gripper](industrial.md) include full-resolution inputs.
 
+### Faster single-load OC
+
+For an OC problem with one load and one volume, auto can select a K-cycle
+on the devices listed above. To request it explicitly, use the following
+settings. Use the standard CPU or CUDA solver to recheck the result.
+
+```python
+from dataclasses import replace
+import pytopo3d as topo
+
+problem, settings = topo.benchmark("dome")
+fast = replace(settings, use_gpu=True, cuda_kcycle=True, cuda_graph=True)
+result = topo.optimize(problem, fast)
+print(result.info["cuda_kcycle"], result.info["connectivity"])
+```
+
+Each accepted K-cycle solution passes separate double-precision checks
+of force balance and residual work. A numerical rejection repeats that
+linear solve with the standard CUDA solver unless you disable
+`cuda_solver_fallback`. The report counts accepted
+solves and retries by reason. A retry needs additional GPU memory.
+Allocation and kernel errors propagate. Graph replay is optional. An
+unfiltered design or a grid with only one nontrivial dimension uses the
+ordinary density update. The faster elasticity solve still runs.
+
+This flag rejects MMA, multiple devices and assembled solvers. For timings
+and error bounds see [single-load checks](verification/acceleration.md#guarded-cuda-k-cycle).
+
+## Several loads on one design
+
+In the checkout, install `python -m pip install ".[gpu]"` and pass
+`use_gpu=True` to the settings for a [problem with load cases or limits](loads-and-limits.md).
+The optimizer uses the same goal and constraints on both devices. Each
+design has a stiffness field. Loads and the adjoints used to differentiate
+limits share its multigrid hierarchy. A thinned design and the actual
+design have different fields and need separate setups.
+
+CUDA solves the loads and adjoints and computes element energy products.
+The CPU keeps the design variables, applies shape rules, calls user functions
+with NumPy copies and runs MMA. Each displacement comes back to the CPU.
+Small problems can spend more time on transfers than they save on arithmetic.
+Compare the full run, including the final check.
+
+| Optional setting | Effect |
+| --- | --- |
+| `cuda_fused_cg=True` | Use fused CG for MMA loads and adjoints. Check `info["cuda_fused_cg"]` for acceptance and retry counts. |
+| `cuda_solver_fallback=False` | Stop if an accelerated linear solve fails its checks. Applies to fused CG or the OC K-cycle. |
+| `cuda_graph=True` | Replay both halves of the standard multigrid cycle or a complete fused CG iteration. Check the replay count in `info["cuda_graph"]`. |
+| `cuda_graph_fallback=True` | With graphs enabled, allow ordinary CUDA if the device or CuPy lacks graph capture. Check `info.get("cuda_graph_fallback")` for the reason on each affected device. |
+| `cuda_devices=(0, 1)` | Assign independent MMA loads and adjoints to two visible CUDA devices, in round-robin order. Check `info["rhs_by_device"]` in the same device order. |
+
+These options require `use_gpu=True`. Explicit graph capture is strict by default.
+Memory errors, failed kernels and failed residual checks still raise errors.
+Start with one device. Each device needs
+space for the whole problem. For OC, select the current CuPy device or run
+[separate problems](../examples/15_gpu_batch.py). See [timings and checks](verification/acceleration.md).
+
+### Reproducing an MMA solver comparison
+
+Start with the standard CUDA solver. Use the same graph setting in both
+runs to measure the benefit of fused CG alone. This example uses a
+checkout and the three-load minimax case with four limits.
+
+```python
+from dataclasses import replace
+import pytopo3d as topo
+from scripts.benchmark_scenarios import scenario
+
+problem, settings = scenario("mixed")
+standard = replace(settings, use_gpu=True, cuda_graph=True)
+strict = replace(standard, cuda_fused_cg=True, cuda_solver_fallback=False)
+reference = topo.optimize(problem, standard)
+trial = topo.optimize(problem, strict)
+print(trial.info["solver"], trial.info["cuda_fused_cg"])
+for result in (reference, trial):
+    print(result.info["objective"], result.info["limits"], result.info["connectivity"])
+```
+
+Fused CG uses the standard Galerkin multigrid hierarchy. It combines
+the matrix product with a dot product and updates the solution, residual
+and residual norm together. The outer iteration stays in double precision.
+Each accepted load or adjoint must pass both the recomputed relative
+force residual and relative residual work checks at 1e-9. The OC K-cycle
+uses a different preconditioner and checks at 1e-5. The automatic policy
+keeps standard CUDA for designs combining symmetry,
+extrusion and minimum thickness. A disconnected control changed its
+thresholded geometry with fused CG, so the option rejects this combination.
+
+With the default `cuda_solver_fallback=True`, numerical rejection allows a
+fresh standard CUDA solve of that right-hand side. The standard solver
+keeps its own acceptance rules, including a final residual ceiling of 1e-4.
+Graph fallback controls capture support separately. Allocation and kernel
+errors propagate in either mode. Save the settings and the full report.
+The report separates extra refinement passes from standard retries,
+counts iterations and lists retries by cause. For MMA it also separates
+loads, adjoints and zero right-hand sides per device.
+
+For research, report the measured residuals, solver and fallback policy
+along with the objective, all constraints, stopping reason and geometry.
+If comparing algorithms, disable standard retries for the experiment and
+count failures. If measuring time to a usable design, include any retries
+in the time. A residual bounds equilibrium error. It cannot establish
+the accuracy of every displacement or the feasibility of the exported
+part. See the [MMA measurements](verification/acceleration.md#fused-cg-for-mma).
+
+## On Apple silicon
+
+The default CPU installation needs no PyTorch. To try the experimental
+path in a checkout, install PyTorch with MPS and `torch.mps.compile_shader`
+(tested with 2.9.1) and set `metal_preconditioner=True` in `OptimizationSettings`.
+Leave `use_gpu=False` and `matrix_free=None`. Metal smooths the fine-grid
+correction in single precision. The CPU runs the outer iteration and checks
+the residual in double precision. On the small beam we measured, CPU alone
+finished sooner. An unavailable accelerator raises an error.
+
 ## What changes inside the CUDA solve
 
 The operator gathers the 27 neighbouring displacement triplets on a
@@ -94,7 +300,8 @@ coarse operators. It stores symmetric element blocks in packed form.
 The V-cycle uses single precision for smoothing and double precision
 for the coarse inverse. Only the coarsest preconditioner receives a
 diagonal shift. After each solve the code recomputes the relative
-residual with the fine operator. CG targets 1e-5. A nonzero solver status or a measured residual
+residual with the fine operator. Standard CG targets 1e-5 for OC and 1e-9
+for MMA. A nonzero solver status or a measured residual
 above 1e-4 triggers a retry,
 with a bounded double-precision Jacobi fallback. Failure or a final
 residual above 1e-4 rejects the solve. This residual measures linear
@@ -203,7 +410,9 @@ in sequence. Check the solver, stopping reason and residual in each JSON
 file. Run the [dataset example](../examples/13_benchmarks.py) with
 `--gpu` for histories and independent STL reanalysis.
 
-One optimization uses one device. Splitting a grid would require data
+Each independent design in this example uses one device. Even when
+`cuda_devices` divides the loads of one MMA design, each individual
+linear system runs on one device. Splitting a grid would require data
 exchange between adjacent subdomains, global reductions in conjugate
 gradients, a distributed preconditioner and a distributed filter.
 For a transport measurement on two visible devices run

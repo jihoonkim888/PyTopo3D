@@ -12,24 +12,21 @@ from typing import Any, Callable, Dict, Optional, Tuple, Union
 import numpy as np
 import scipy.sparse as sp
 
-
+from pytopo3d.core._timing import current, measure
 from pytopo3d.core.connectivity import _connectivity, _interfaces, restrains_rigid_motion
 from pytopo3d.core.evaluator import ComplianceEvaluator
 from pytopo3d.core.physical import DensityMap, _physical_density, initial_value, stages
 from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
-from pytopo3d.utils.filter import HAS_CUPY, build_filter
+from pytopo3d.utils.filter import build_filter
+from pytopo3d.utils.optional import HAS_CUPY, cp, cusp
 from pytopo3d.utils.release_notice import warn_once
 from pytopo3d.utils.logger import get_logger
-from pytopo3d.utils.oc_update import optimality_criteria_update
+from pytopo3d.utils.oc_update import MultiplierSearch, optimality_criteria_update
 from pytopo3d.utils.solver import get_solver
 from pytopo3d.utils.stiffness import lk_H8
 
 logger = get_logger(__name__)
-
-if HAS_CUPY:
-    import cupy as cp
-    import cupyx.scipy.sparse as cusp
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -140,6 +137,8 @@ def _resolve_backend(use_gpu, matrix_free):
             )
         try:
             devices = cp.cuda.runtime.getDeviceCount()
+        except (OSError, ImportError) as exc:
+            raise RuntimeError("GPU solver could not load CuPy. Check the CUDA installation.") from exc
         except cp.cuda.runtime.CUDARuntimeError as exc:
             raise RuntimeError(
                 "GPU solver could not initialize CUDA. Check the driver and device visibility."
@@ -151,8 +150,12 @@ def _resolve_backend(use_gpu, matrix_free):
 
 def _evaluator(
     shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
-    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0, matrix_free=None,
+    *, young_modulus=1.0, poisson_ratio=0.3, pitch=1.0, matrix_free=None, cuda_kcycle=False,
 ):
+    if type(cuda_kcycle) is not bool or (cuda_kcycle and (
+        not use_gpu or (matrix_free is not None and not matrix_free)
+    )):
+        raise ValueError("cuda_kcycle requires single-device matrix-free CUDA for OC")
     for name, value in (
         ("young_modulus", young_modulus), ("poisson_ratio", poisson_ratio), ("pitch", pitch)
     ):
@@ -167,7 +170,11 @@ def _evaluator(
         raise ValueError("Rescale young_modulus or pitch for float64 stiffness")
     nely, nelx, nelz = shape
     if _resolve_backend(use_gpu, matrix_free):
-        if use_gpu:
+        if cuda_kcycle:
+            from ._cuda_oc import KCycleEvaluator as MatrixFreeEvaluator
+
+            name = "CuPy guarded K-cycle (GPU), matrix-free H8, FFT cone"
+        elif use_gpu:
             from ._matrix_free import MatrixFreeEvaluator
 
             name = "CuPy CG + Galerkin multigrid (GPU), matrix-free H8, FFT cone"
@@ -236,7 +243,7 @@ def top3d(
     maxloop: int = 2000,
     save_history: bool = False,
     history_frequency: int = 10,
-    use_gpu: bool = False,
+    use_gpu: bool | None = None,
     *,
     return_info: bool = False,
     matrix_free: bool | None = None,
@@ -258,6 +265,13 @@ def top3d(
     initial_guess: Optional[np.ndarray] = None,
     gain_tolerance: float | None = None,
     gain_steps: int = 50,
+    cuda_graph: bool = False,
+    metal_preconditioner: bool = False,
+    cuda_graph_fallback: bool = False,
+    cuda_kcycle: bool = False,
+    cuda_solver_fallback: bool = True,
+    acceleration: str = "auto",
+    solver=None,
 ) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """Solve a single load case, returning physical density indexed [y, x, z].
 
@@ -281,7 +295,8 @@ def top3d(
     Explicit nodal_forces and fixed_dofs have shape (nely+1, nelx+1, nelz+1, 3)
     with x,y,z components. Specify pads for these via solid_mask. pitch is the
     physical edge length in units consistent with forces and Young's modulus.
-    The default solver never assembles the stiffness matrix. Set
+    acceleration="auto" selects CPU or CUDA. Set acceleration="cpu" or
+    "cuda" to require one. The default solver never assembles the stiffness matrix. Set
     matrix_free=False for a direct solver. Set use_gpu=True for the matrix-free
     H8 CUDA solver, and add matrix_free=False for assembled CUDA.
     info["solver"] names the one that ran. GPU requests require CuPy and a
@@ -294,6 +309,9 @@ def top3d(
     projection. The filter, masks and volume budget can change it before state
     zero, as recorded in info["initial_guess"]. The start can change the result.
     """
+    from ..acceleration import select
+    from ..research import OptimizationSettings
+
     for name, value in dict(
         nelx=nelx, nely=nely, nelz=nelz, maxloop=maxloop, history_frequency=history_frequency,
         convergence_steps=convergence_steps, gain_steps=gain_steps,
@@ -315,6 +333,15 @@ def top3d(
         raise ValueError("gain_tolerance must be None or a number from 0 to below 1")
     if callback is not None and not callable(callback):
         raise ValueError("callback must be callable")
+    request = OptimizationSettings(
+        use_gpu=use_gpu, acceleration=acceleration, solver=solver, matrix_free=matrix_free,
+        metal_preconditioner=metal_preconditioner, cuda_graph=cuda_graph, cuda_kcycle=cuda_kcycle,
+        cuda_graph_fallback=cuda_graph_fallback, cuda_solver_fallback=cuda_solver_fallback,
+    )
+    choice = select(request, (nely, nelx, nelz), oc=True)
+    use_gpu, metal_preconditioner = choice.device == "cuda", choice.device == "metal"
+    cuda_kcycle, cuda_graph = choice.method == "kcycle", choice.graph
+    cuda_solver_fallback, cuda_graph_fallback = choice.fallback, choice.graph_fallback
     if preserve_loads is None:
         preserve_loads = nodal_forces is None
     if (nodal_forces is not None and preserve_loads) or (fixed_dofs is not None and preserve_supports):
@@ -363,10 +390,22 @@ def top3d(
         guess = layout, record
     if not count:
         solid_mask = None
-    ev, solver_name = _evaluator(
+    ev, solver_name = measure(
+        "setup", _evaluator,
         shape, rmin, obstacle_mask, solid_mask, ndof, F, free, use_gpu,
         young_modulus=young_modulus, poisson_ratio=poisson_ratio, pitch=pitch, matrix_free=matrix_free,
+        cuda_kcycle=cuda_kcycle,
     )
+    if metal_preconditioner:
+        from ._metal import smoother
+
+        ev.system.metal = smoother(ev.system)
+        solver_name += " + Metal fine-grid smoothing"
+    if cuda_kcycle:
+        ev.system.allow_fallback = cuda_solver_fallback
+    if cuda_graph:
+        ev.system.use_graph = True
+        ev.system.allow_graph_fallback = cuda_graph_fallback
     interfaces = _interfaces(shape, free, fixed, F, nodal_support=fixed_dofs is not None)
     capacity = None
     if (projection or count) and obstacle_mask.any():
@@ -418,8 +457,20 @@ def top3d(
             young_modulus=float(young_modulus), poisson_ratio=float(poisson_ratio), pitch=float(pitch),
             connectivity=contact,
         )
+        if cuda_kcycle:
+            result[1]["cuda_kcycle"] = ev.system.summary()
+        if cuda_graph and cuda_kcycle:
+            result[1]["cuda_graph"] = ev.system.calls
+        elif cuda_graph:
+            result[1]["cuda_graph"] = ev.system.graph.calls if ev.system.graph else 0
+        if cuda_graph and ev.system.graph_unavailable:
+            result[1]["cuda_graph_fallback"] = {int(cp.cuda.Device().id): ev.system.graph_unavailable}
         if capacity is not None:
             result[1]["filter_capacity"] = capacity
+        execution = choice.to_dict()
+        if result[1].get("cuda_graph_fallback") and not result[1].get("cuda_graph"):
+            execution.update(graph=False, graph_fallback=False)
+        result[1]["execution"] = execution
     return result
 
 
@@ -484,7 +535,11 @@ def _iterate(
     target = volfrac * design_nele
     xp, mask = ev.xp, ev.obstacle_mask
     gpu = xp is not np
-    physical = DensityMap(ev.H, ev.Hs, mask, xp.asarray(solid_mask) if count else None, xp)
+    physical = getattr(ev, "density_map", None)
+    if physical is None:
+        physical = DensityMap(ev.H, ev.Hs, mask, xp.asarray(solid_mask) if count else None, xp)
+    search = MultiplierSearch()
+    profile = current.get()
     fixed_design = bool(count > 0 and target <= count + 1e-12)
     stage = len(schedule) - 1 if fixed_design else 0
     _, beta, power = schedule[stage]
@@ -535,9 +590,9 @@ def _iterate(
             if done and not (save_history or return_info or callback is not None):
                 break
             if derivative is None:
-                c, dc, dv = ev.evaluate(rho, power)
+                c, dc, dv = measure("load", ev.evaluate, rho, power)
             else:
-                c, dc, dv = ev.evaluate(rho, power, derivative)
+                c, dc, dv = measure("load", ev.evaluate, rho, power, derivative)
             volume = float(rho.sum()) / design_nele
             if gain_tolerance is not None and final_stage:
                 recent.append(c)
@@ -554,7 +609,7 @@ def _iterate(
                     change=float(change) if np.isfinite(change) else None,
                     stable_steps=stable_steps, convergence_steps=convergence_steps,
                     fixed_design=fixed_design,
-                    density=cp.asnumpy(rho) if gpu else rho.copy(),
+                    density=measure("to_host", cp.asnumpy, rho) if gpu else rho.copy(),
                     penal=power, projection_beta=beta,
                 )
                 calling_user = True
@@ -563,7 +618,7 @@ def _iterate(
             if save_history and (
                 done or step % history_frequency == 0 or step == schedule[stage][0]
             ):
-                history["density_history"].append(cp.asnumpy(rho) if gpu else rho.copy())
+                history["density_history"].append(measure("to_host", cp.asnumpy, rho) if gpu else rho.copy())
                 history["iteration_history"].append(step)
                 history["compliance_history"].append(c)
                 history["beta_history"].append(beta)
@@ -573,24 +628,44 @@ def _iterate(
                 history["stable_steps_history"].append(stable_steps)
             if done:
                 break
-            x, change = optimality_criteria_update(
-                x,
-                dc,
-                dv,
-                volfrac,
-                ev.H,
-                ev.Hs,
-                x.size,
-                mask,
-                design_nele,
-                use_gpu=gpu,
-                # At full volume the linear estimate can round above the
-                # number of cells and trigger a spurious OC bisection.
-                physical_volume=(lambda trial: physical(trial, beta)[0].sum())
-                if beta or count or volfrac == 1.0
-                else None,
-                damping=min(0.5, 1.5 / beta) if beta else 0.5,
-            )
+            # Fixed material is set *after* filtering. Without projection
+            # V(x) = count + dv.T @ x on the free cells. Near the budget,
+            # decide with the physical map to account for FFT rounding.
+            def volume_of(trial):
+                if profile is not None:
+                    profile.calls["volume_checks"] += 1
+                if not beta and volfrac != 1.0:
+                    estimate = count + float((trial * dv).sum())
+                    if abs(estimate - target) > 1e-12 * design_nele:
+                        return estimate
+                return physical(trial, beta)[0].sum()
+
+            damping = min(0.5, 1.5 / beta) if beta else 0.5
+            if getattr(ev, "density_map", None) is not None and volfrac < 1.0:
+                x, change = measure(
+                    "update", physical.update, x, dc, dv, target, beta, damping, search, profile
+                )
+            else:
+                x, change = measure(
+                    "update", optimality_criteria_update,
+                    x,
+                    dc,
+                    dv,
+                    volfrac,
+                    ev.H,
+                    ev.Hs,
+                    x.size,
+                    mask,
+                    design_nele,
+                    use_gpu=gpu,
+                    # At full volume the linear estimate can round above the
+                    # number of cells and trigger a spurious OC bisection.
+                    physical_volume=volume_of
+                    if beta or count or volfrac == 1.0
+                    else None,
+                    damping=damping,
+                    search=search if volfrac < 1.0 else None,
+                )
             previous = rho
             if not final_stage and step + 1 == schedule[stage + 1][0]:
                 stage += 1
@@ -611,7 +686,7 @@ def _iterate(
 
     reason = "converged" if converged else "settled" if settled else "maxloop"
     logger.info("Stopped at update %d (%s), change=%.6g", step, reason, change)
-    result = cp.asnumpy(rho) if gpu else rho
+    result = measure("to_host", cp.asnumpy, rho) if gpu else rho
     if save_history or return_info:
         history.update(
             stop_reason=reason,

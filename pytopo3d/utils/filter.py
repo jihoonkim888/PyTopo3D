@@ -10,14 +10,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.spatial import cKDTree  # Import cKDTree
 
-# Check if CuPy is available for GPU acceleration
-try:
-    import cupy as cp
-    import cupyx.scipy.sparse as cusp
-
-    HAS_CUPY = True
-except ImportError:
-    HAS_CUPY = False
+from pytopo3d.utils.optional import HAS_CUPY, cp, cuda_input, cusp
 
 
 def build_filter(nelx: int, nely: int, nelz: int, rmin: float) -> Tuple[sp.csr_matrix, np.ndarray]:
@@ -78,12 +71,7 @@ def apply_filter(
     ndarray or cupy.ndarray
         Filtered density array with the same shape as input, returns same type as input
     """
-    gpu = HAS_CUPY and (
-        use_gpu
-        or isinstance(x, cp.ndarray)
-        or isinstance(H, cusp.csr_matrix)
-        or isinstance(Hs, cp.ndarray)
-    )
+    gpu = HAS_CUPY and (use_gpu or cuda_input(x, H, Hs))
     if gpu:
         # A matrix-free convolution implements @ directly on the device.
         matrix = cusp.csr_matrix(H) if sp.issparse(H) or isinstance(H, np.ndarray) else H

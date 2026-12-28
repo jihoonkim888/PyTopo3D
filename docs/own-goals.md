@@ -107,9 +107,10 @@ for cell in ((1, 3, 2), (2, 10, 8)):
   Limits hold for the design itself, and `info` has the values of the design.
 - The first steps change the layout a lot. Do not switch branches inside the
   function when a value passes some threshold.
-- The solver calls a function as often as it needs to, also twice in one update. Its
-  value must depend on the state alone, not on earlier calls.
+- The optimizer can call a function more than once in an update to check
+  the original design. Its return value should depend only on the state.
 - A problem with your own functions cannot be saved to a file. Save it before
   you add them. Its fingerprint covers their code and what they use, as it was when
   you added them.
-- These runs use the CPU and the [method of moving asymptotes](verification/general.md).
+- Your function receives NumPy arrays. It and the [method of moving asymptotes](verification/general.md)
+  run on the CPU even when [CUDA](matrix-free.md) solves the loads and adjoints.

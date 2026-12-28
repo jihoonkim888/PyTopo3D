@@ -91,3 +91,75 @@ def test_energy_is_the_work_of_the_load(setup):
     # Betti: the work of each load on the displacement of the other is the same.
     assert (modulus * quick.mutual_energy(u, v)).sum() == pytest.approx((loads[0] * v).sum(), rel=1e-8)
     assert (loads[1] * u).sum() == pytest.approx((loads[0] * v).sum(), rel=1e-8)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_prepared_solve_is_a_snapshot_and_checks_each_rhs(setup, index):
+    quick, direct, modulus, loads = setup
+    ev = (quick, direct)[index]
+    field = modulus.copy()
+    solve = ev.prepare(field)
+    first = solve(loads, [None] * len(loads))
+    field *= 2
+    other = ev.prepare(field)
+    doubled = other(loads, [None] * len(loads))
+    for u, v in zip(first, doubled):
+        np.testing.assert_allclose(u, 2 * v, atol=1e-8 * np.abs(u).max())
+    order = [1, 0, 2, 1]
+    found = solve([loads[i] for i in order], [first[i] if i != 2 else first[0] for i in order])
+    for i, u in zip(order, found):
+        np.testing.assert_allclose(first[i], u, atol=1e-8 * np.abs(first[i]).max())
+    assert len(ev.residuals) == 4 and ev.residuals[2] == 0.0
+    assert max(ev.residuals) == ev.residual < 1e-7
+    assert solve([], []) == [] and ev.residuals == () and ev.residual == 0.0
+
+
+def test_adjoint_reuses_the_same_preparation(monkeypatch):
+    from pytopo3d.core.general import Model, State
+    p = problem()
+    model = Model(p, topo.OptimizationSettings())
+    system = model.ev.system
+    share = system._share
+    calls = []
+
+    def prepare(E):
+        calls.append(1)
+        return share(E)
+
+    monkeypatch.setattr(system, "_share", prepare)
+    state = State(model, np.ones(p.domain.shape), 3.0, {})
+    state.largest_displacement()
+    assert calls == [1]
+    assert model.counts == dict(preparations=1, load=1, adjoint=1)
+
+
+def check_worst_switch(settings):
+    """A tie and two orthogonal designs exchange the governing load."""
+    from pytopo3d.core.general import Model
+
+    box = topo.Box(7, 5, 5)
+    p = topo.Problem(box, volume_fraction=0.5)
+    p.fix(box.faces("xmin"))
+    for name, force in (("down", (0, 0, -1)), ("side", (0, 1, 0))):
+        p.force(box.faces("xmax"), total=force, case=name)
+    model = Model(p, settings)
+    rho = np.full(box.shape, 0.4)
+    rho[[0, -1]] = 1
+    rho[p.solid_mask] = 1
+    values = []
+    for density in (np.ones_like(rho), rho, rho.swapaxes(0, 2)):
+        goal, cases, _, residual = model.report(density, 3.0)
+        pair = [cases[k]["deflection"] for k in ("down", "side")]
+        assert goal == max(pair) and residual <= 1e-4
+        values.append(pair)
+    assert values[0][0] == pytest.approx(values[0][1], rel=1e-7)
+    # Values from the assembled reference. The weaker direction changes
+    # when the outer layers move from the sides to the top and bottom.
+    np.testing.assert_allclose(values[1], (6.46189389, 8.61504475), rtol=1e-7)
+    assert values[1][0] < values[1][1] and values[2][0] > values[2][1]
+    np.testing.assert_allclose(values[1], values[2][::-1], rtol=1e-7)
+
+
+@pytest.mark.parametrize("matrix_free", [True, False])
+def test_worst_switch(matrix_free):
+    check_worst_switch(topo.OptimizationSettings(matrix_free=matrix_free))

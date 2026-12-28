@@ -1,5 +1,7 @@
 # Numerical review and measured results
 
+For the checkout see [OC timings, multiple loads, CUDA and Apple GPU checks](acceleration.md).
+
 For what is new in 0.7.0 see the [matrix-free CPU solver](cpu-matrix-free.md),
 [saved parts](parts.md), [load cases and limits](general.md),
 [printing](printing.md), [stress](strength.md) and

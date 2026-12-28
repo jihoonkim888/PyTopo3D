@@ -1,5 +1,6 @@
 """Import as `import pytopo3d as topo`. Optional CAD bindings load on demand."""
 
+from .acceleration import ExecutionRecord, SolverSettings
 from .benchmarks import benchmark, benchmarks
 from .core.optimizer import top3d
 from .core.preservation import resolve_solid_mask
@@ -20,6 +21,7 @@ from .research import (
     export_stl,
     optimize,
 )
+from .utils.optional import show_config
 from .utils.export import voxel_to_stl
 from .utils.import_design_space import stl_to_design_space
 
@@ -42,11 +44,13 @@ __all__ = [
     "Box",
     "Drawing",
     "EvaluationReport",
+    "ExecutionRecord",
     "Grid",
     "Material",
     "OptimizationSettings",
     "Problem",
     "Result",
+    "SolverSettings",
     "Surface",
     "assess_design",
     "batch",
@@ -67,6 +71,7 @@ __all__ = [
     "resolve_solid_mask",
     "stl_to_design_space",
     "stress",
+    "show_config",
     "summary",
     "top3d",
     "verification_summary",

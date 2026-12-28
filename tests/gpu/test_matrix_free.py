@@ -63,6 +63,39 @@ def test_displacement_and_oblique_load(nu):
     assert np.linalg.norm(actual - expected) / np.linalg.norm(expected) < 1e-4
 
 
+def test_restrained_parents_sum_their_children_in_h8_order():
+    """Use the actual fine-grid supports to find restrained cells independently."""
+    from pytopo3d.core._multigrid import children
+
+    ev, _ = make_case(9, 5, 3, nu=0.3)
+    ev.evaluate(cp.linspace(0.2, 0.9, 135).reshape(ev.shape), 3.0)
+    level = ev.system.pre
+    q = level.base.mat[level.base.cells].get()
+    free = level.base.mask[:, 1:-1, 1:-1, 1:-1].get()
+    fixed = [
+        (z, y, x) for z, y, x in np.ndindex(q.shape)
+        if not free[:, z:z+2, y:y+2, x:x+2].all()
+    ]
+    masked = dict(zip(fixed, level.restrained.get(), strict=True))
+    parents = sorted({(z // 2, y // 2, x // 2) for z, y, x in fixed})
+    assert len(parents) < len(fixed)
+    indices = np.ravel_multi_index(np.array(parents).T, level.child.cellshape)
+    np.testing.assert_array_equal(level.parents.get(), indices)
+    expected = np.zeros(level.blocks.shape)
+    full = level.bundle.get()
+    for row, parent in enumerate(np.ndindex(level.child.cellshape)):
+        for k, offset in enumerate(children()):
+            cell = tuple(2 * np.array(parent) + offset)
+            if all(i < n for i, n in zip(cell, q.shape)):
+                expected[row] += q[cell] * masked.get(cell, full[k])
+    for _ in range(3):
+        level.setup()
+        actual = level.blocks.get()
+        # The other cells use a matrix product, which can fuse the multiply and add.
+        np.testing.assert_allclose(actual, expected, rtol=1e-14, atol=1e-14)
+        np.testing.assert_array_equal(actual[indices], expected[indices])
+
+
 @pytest.mark.parametrize("dims", [(9, 5, 1), (33, 17, 9)])
 def test_odd_extents_and_galerkin(dims):
     ev, _ = make_case(*dims, nu=0.4)
@@ -93,6 +126,31 @@ def test_rejected_residual_and_bounded_retries(monkeypatch):
     with pytest.raises(RuntimeError, match="residual"):
         ev.evaluate(cp.ones(ev.shape), 3)
     assert calls == [1200, 1500, 5000]
+
+
+@pytest.mark.parametrize("graph", [False, True])
+def test_residual_work_on_nearly_floating_pieces(graph):
+    from scripts.compare_cpu_solvers import random_problem
+
+    # These two binary fields can pass the norm test but miss the work on
+    # a component held only by the small void stiffness.
+    rng = np.random.default_rng(0)
+    index = 0
+    while index < 265:
+        problem = random_problem(rng, True)
+        if problem is None:
+            continue
+        index += 1
+        if index not in (247, 265):
+            continue
+        args, material, rho = problem
+        cpu, _ = _evaluator(*args, matrix_free=True, **material)
+        gpu, _ = _evaluator(*args[:-1], True, matrix_free=True, **material)
+        gpu.system.use_graph = graph
+        reference, _, _ = cpu.evaluate(rho, 3.0)
+        value, _, _ = gpu.evaluate(cp.asarray(rho), 3.0)
+        assert gpu.residual <= 1e-4
+        assert value == pytest.approx(reference, rel=1e-4, abs=1e-6)
 
 
 def test_rescaled_load_and_stiffness():
