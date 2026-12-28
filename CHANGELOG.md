@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `export_part("part.step")` stopped with an `AttributeError` when the `cad` extra
+  installed version 8 of the Open CASCADE kernel, as it does for a new install. With
+  0.7.0, `python -m pip install "cadquery-ocp<8"` avoids it.
 - A run with a limit that `maxloop` cut off could return a design beyond the limit
   although an earlier one had met it. This happened with a projection or a printing
   direction. A run now goes back only to a design that was measured within its
