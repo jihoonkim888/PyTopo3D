@@ -54,7 +54,7 @@ def test_counts_only_the_final_stage():
     assert [s["projection_beta"] for s in states][9:11] == [2.0, 4.0]
 
 
-def test_a_settled_design_can_be_verified():
+def test_a_settled_design_can_exceed_the_volume_bound_after_thresholding():
     problem = topo.Problem(topo.Box(16, 4, 8), volume_fraction=0.5)
     problem.fix(problem.domain.faces("xmin"))
     problem.force(problem.domain.faces("xmax"), total=(0, 0, -1))
@@ -62,7 +62,9 @@ def test_a_settled_design_can_be_verified():
     result = topo.optimize(problem, settings)
     report = topo.evaluate(problem, result)
     assert result.info["stop_reason"] == report["verification"]["optimization"] == "settled"
-    assert report["flags"] == [] and report["verification"]["verified"]
+    assert report["flags"] == [] and report["physical_limits"][0]["met"]
+    assert report["binary"]["volume_fraction"] > 0.5 * 1.001
+    assert not report["limits"][0]["met"] and not report["verification"]["verified"]
 
 
 @pytest.mark.parametrize("bad", [-0.1, 1.0, True, "0.1", np.nan])

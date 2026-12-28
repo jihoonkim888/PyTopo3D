@@ -71,7 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detached part after a successful CG iteration fails the true residual check.
 - A design could pass verification with an unmet limit if the excess was
   below the 2% screening threshold. Verification now checks each reported
-  limit on the result and its solid cells.
+  limit on the result and its solid cells, including a volume bound
+  on its own. Thresholding can put a design above this bound.
 - Nearly detached material can move far enough for roundoff to dominate
   the computed forces. Matrix-free solves can recheck them after removing
   rigid motion. CUDA also checks residual work on these designs.

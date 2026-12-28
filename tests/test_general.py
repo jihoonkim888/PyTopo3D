@@ -45,6 +45,23 @@ def test_verification_checks_limits_even_below_screening_threshold(ratio, expect
     assert check["verified"] is expected
 
 
+@pytest.mark.parametrize("extra_limit", [False, True])
+@pytest.mark.parametrize("ratio, expected", [(1.0005, True), (1.005, False)])
+def test_volume_limit_is_independent_of_other_limits(extra_limit, ratio, expected):
+    problem = arm(1 / ratio, size=(5, 3, 3), pitch=1.0)
+    problem.force(problem.domain.faces("xmax"), total=(0, 0, -10))
+    if extra_limit:
+        problem.limit_displacement(1e6)
+    field = np.full(problem.domain.shape, 0.99)
+    field[problem.solid_mask] = 1.0
+    report = topo.evaluate(problem, field)
+    assert report["flags"] == []
+    assert topo.verification_summary(report, "converged")["verified"] is expected
+    assert report["physical_limits"][0]["met"]
+    assert report["limits"][0]["name"] == "volume"
+    assert report["limits"][0]["met"] is expected
+
+
 def test_a_physical_limit_cannot_be_overruled_by_a_passing_binary_check():
     problem = arm(None, size=(5, 3, 3), pitch=1.0)
     problem.force(problem.domain.faces("xmax"), total=(0, 0, -10))

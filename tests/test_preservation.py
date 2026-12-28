@@ -91,6 +91,7 @@ def test_verification_requires_actual_delivered_geometry(tmp_path):
     rho = np.ones(SHAPE)
     report = assess_design(rho, volfrac=1)
     assert verification_summary(report, "converged")["verified"]
+    assert verification_summary(report, "settled")["verified"]
     assert not verification_summary(report, "maxloop")["verified"]
     assert not verification_summary(report, "converged", require_stl=True)["verified"]
     mesh = tmp_path / "part.stl"

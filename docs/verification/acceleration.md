@@ -230,6 +230,12 @@ screening flags, yet could return `verified=True`. Verification now
 requires every reported limit to pass. The 0.1% limit tolerance and the
 2% screening threshold are unchanged.
 
+The same rule applies to a volume bound on its own. A 5 × 3 × 3 box
+exceeding that bound by 0.5% used to pass until a loose displacement
+limit was added. The two cases now give the same verdict. When the
+objective is minimum volume, the density's volume is a reference for
+screening its solid copy. It does not impose an additional constraint.
+
 ### Guarded CUDA K-cycle
 
 Use `cuda_kcycle=True` with `use_gpu=True` for single-device OC. The

@@ -220,6 +220,12 @@ def _assess(problem, rho, **options):
         name: assess_design(rho, **options, **_physics(problem, forces, fraction))
         for name, forces in problem.cases.items()
     }
+    if problem.volume_fraction is None:
+        # The lightest design uses its own volume as a screening reference.
+        # Only the problem's actual constraints belong in the limit checks.
+        for report in reports.values():
+            report.pop("physical_limits", None)
+            report.pop("limits", None)
     if not problem._load_cases:
         return next(iter(reports.values()))
     main = "stl" if rho is None else "physical"

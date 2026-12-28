@@ -83,6 +83,14 @@ def inspect_stl(
     return result
 
 
+def _volume_limit(item, fraction):
+    """Use the optimizer's upper bound independently of the 2% change screen."""
+    from .general import MET
+
+    value = item["volume_fraction"]
+    return dict(name="volume", value=value, at_most=float(fraction), met=bool(value <= fraction * (1 + MET)))
+
+
 def verification_summary(report, stop_reason, *, require_stl=False):
     """Separate iteration termination, geometry, reanalysis and study thresholds."""
     if "physical" not in report:
@@ -268,7 +276,7 @@ def assess_design(
             flags.append("physical.gray")
         if abs(physical["volume_fraction"] / volfrac - 1) > 0.02:
             flags.append("physical.volume")
-        report.update(physical=physical, penal=float(penal))
+        report.update(physical=physical, penal=float(penal), physical_limits=[_volume_limit(physical, volfrac)])
         binary = rho >= threshold
         report["binary"] = check("binary", binary, _geometry(binary, interfaces, obstacle, solid_mask))
         report["thresholds"] = {
@@ -290,4 +298,7 @@ def assess_design(
             if result["changed_cells"]:
                 flags.append("stl.changed_cells")
         report["stl"] = check("stl", cells, result)
+    solid = report["binary"] if rho is not None else report["stl"]
+    if "volume_fraction" in solid:
+        report["limits"] = [_volume_limit(solid, volfrac)]
     return report

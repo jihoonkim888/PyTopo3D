@@ -149,7 +149,11 @@ the report can also measure how many binary cells changed.
 | `verification` | For a Result, stop reason and checks on the supplied representations only |
 
 `verification["limits_met"]` checks every reported `met` value in
-`physical_limits` (from a Result) and `limits` (from the solid cells).
+`physical_limits` (on the density) and `limits` (on the solid cells).
+An explicit volume bound applies to both, even when it is the only
+constraint. A design can meet it before thresholding and exceed it
+afterwards. The bound allows 0.1% excess. A separate screening flag
+marks a volume change above 2% in either direction.
 Any failure makes `verified` false, even when there are no screening flags.
 An empty set of limits passes this check. For a separate STL assessment,
 call `topo.evaluate(problem, path)` and read its own `limits`.
