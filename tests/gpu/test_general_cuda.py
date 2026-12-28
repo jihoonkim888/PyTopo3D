@@ -47,6 +47,18 @@ def test_auto_and_replay_on_cuda(name, monkeypatch):
     np.testing.assert_allclose(result.density, again.density, atol=1e-5)
 
 
+def test_repeat_disconnected_shape_on_the_same_device():
+    p, s = scenario("shape")
+    settings = replace(s, use_gpu=True, cuda_graph=True)
+    first = topo.optimize(p, settings)
+    again = topo.optimize(p, settings)
+    for result in (first, again):
+        assert result.info["stop_reason"] == "converged"
+        assert not result.info["connectivity"]["load_path"]
+    assert first.info["iterations"] == again.info["iterations"]
+    np.testing.assert_array_equal(first.density >= 0.5, again.density >= 0.5)
+
+
 @pytest.mark.skipif(count < 2, reason="needs two CUDA devices")
 def test_distributed_basis_replays_on_the_requested_devices():
     p, s = scenario("loads")

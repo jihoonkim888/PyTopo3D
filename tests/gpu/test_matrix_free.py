@@ -63,6 +63,30 @@ def test_displacement_and_oblique_load(nu):
     assert np.linalg.norm(actual - expected) / np.linalg.norm(expected) < 1e-4
 
 
+def test_repeated_parent_corrections_follow_fine_cell_order():
+    """Several restrained children contribute to each entry of one parent."""
+    from pytopo3d.core._multigrid import children
+
+    ev, _ = make_case(9, 5, 3, nu=0.3)
+    ev.evaluate(cp.linspace(0.2, 0.9, 135).reshape(ev.shape), 3.0)
+    level = ev.system.pre
+    q = level.base.mat[level.base.cells]
+    shape = level.child.cellshape
+    values = cp.zeros(shape + (8,), dtype=cp.float64)
+    for j, (z, y, x) in enumerate(children()):
+        part = q[z::2, y::2, x::2]
+        values[:part.shape[0], :part.shape[1], :part.shape[2], j] = part
+    base = cp.empty_like(level.blocks)
+    cp.matmul(values.reshape(-1, 8), level.bundle, out=base)
+    expected = base.get()
+    parent = np.ravel_multi_index(tuple(i.get() // 2 for i in level.adj), shape)
+    assert np.unique(parent).size < parent.size
+    np.add.at(expected, parent, level.delta.get() * q[level.adj].get()[:, None])
+    for _ in range(3):
+        level.setup()
+        np.testing.assert_array_equal(level.blocks.get(), expected)
+
+
 @pytest.mark.parametrize("dims", [(9, 5, 1), (33, 17, 9)])
 def test_odd_extents_and_galerkin(dims):
     ev, _ = make_case(*dims, nu=0.4)

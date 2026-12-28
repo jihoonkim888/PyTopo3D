@@ -116,6 +116,27 @@ def kernel_assembly():
 
 if HAS_CUPY:
     assembly = kernel_assembly()
+    # One thread owns each coefficient of a restrained coarse element.
+    # Atomic updates from several fine cells used to arrive in arbitrary
+    # order, enough to change the final mask on nearly disconnected designs.
+    correct_blocks = cp.RawKernel(r"""
+    extern "C" __global__ void correct_blocks(
+        int count, const int* parents, const int* rows, const double* delta,
+        const double* weights, double* blocks) {
+        int i = blockIdx.x * blockDim.x + threadIdx.x;
+        if (i >= count * 300) return;
+        int group = i / 300, col = i % 300;
+        int dest = parents[group] * 300 + col;
+        double value = blocks[dest];
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            int row = rows[group * 8 + k];
+            if (row >= 0)
+                value += __dmul_rn(delta[300LL * row + col], weights[row]);
+        }
+        blocks[dest] = value;
+    }
+    """, "correct_blocks")
 
 
 def stencil27():
@@ -226,10 +247,15 @@ class Level:
             T = cp.asarray(np.asarray([trilinear(v) for v in V]))[which]
             masked = T * near[:, :, None]
             reduced = masked.transpose(0, 2, 1) @ (cp.asarray(base.KE) @ masked)
-            self.delta = reduced[:, self.tri[0], self.tri[1]] - self.bundle[which]
-            self.gather = ((z // 2) * self.child.n[1] + (y // 2)) * self.child.n[
-                0
-            ] + x // 2
+            self.delta = cp.ascontiguousarray(reduced[:, self.tri[0], self.tri[1]] - self.bundle[which])
+            # Each parent has at most eight children. Keep their corrections
+            # in (z, y, x) array order, skipping absent or unrestrained cells.
+            nx, ny, _ = self.child.n
+            parent = ((z // 2) * ny + y // 2) * nx + x // 2
+            self.parents, group = cp.unique(parent.astype(cp.int32), return_inverse=True)
+            slot = 4 * (z % 2) + 2 * (y % 2) + x % 2
+            self.rows = cp.full((self.parents.size, 8), -1, dtype=cp.int32)
+            self.rows[group.ravel(), slot] = cp.arange(parent.size, dtype=cp.int32)
         else:
             self.A = cp.empty((243, self.N), S)
             self.power = cp.random.RandomState(321).standard_normal(self.sz, dtype=S)
@@ -289,7 +315,11 @@ class Level:
                 values[: f.shape[0], : f.shape[1], : f.shape[2], j] = f
             block = self.blocks
             cp.matmul(values.reshape(-1, 8), self.bundle, out=block)
-            cp.add.at(block, self.gather, self.delta * q[self.adj][:, None])
+            if self.parents.size:
+                correct_blocks(
+                    grid(self.parents.size * 300), (256,),
+                    (np.int32(self.parents.size), self.parents, self.rows, self.delta, q[self.adj], block),
+                )
             parent = block.reshape(p.cellshape + (300,))
         else:
             parent = cp.zeros(p.cellshape + (300,), D)

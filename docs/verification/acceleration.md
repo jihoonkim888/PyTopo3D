@@ -63,6 +63,25 @@ comparisons agreed on the masks, decisions and selected updates. In the
 last pair, the ratios were 4.24× for loads, 4.18× for constraints, 2.42×
 for tighter mixed limits, 1.34× for minimax and 1.66× for the arm with limits.
 
+### Repeating the disconnected control
+
+The timing table above predates a repeatability fix. In a later comparison
+on the same GPU family, 19 cases matched but the disconnected `shape`
+control differed in 24 of 576 cells. Both runs used standard CUDA. We
+repeated five pairs on one device with the original stopping rule, graphs,
+two warm-up updates and the STL recheck. The masks matched in only two
+pairs. Both settings produced both masks.
+
+Several fine cells touching a support can contribute to one coarse
+stiffness entry. Their atomic additions could round differently depending
+on thread order. A diagnostic with the same additions in fixed cell order
+gave the same mask at update 249 in all ten runs. The CUDA implementation
+now assigns each affected entry to one thread, which adds up to eight
+corrections in that order. All five pairs then matched at update 249.
+The result still had three components and failed the load path check.
+This experiment covers one device and software stack. It does not establish
+bitwise agreement between platforms.
+
 ### What reuse saves
 
 For the following comparisons both sides already used fused CG and graphs
