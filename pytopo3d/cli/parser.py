@@ -8,8 +8,6 @@ import math
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pytopo3d.utils.release_notice import warn_once
-
 
 def add_gpu_options(parser, *, automatic=False):
     devices = parser.add_mutually_exclusive_group()
@@ -37,8 +35,6 @@ def add_gpu_options(parser, *, automatic=False):
 def resolve_gpu_backend(parser, args):
     """Record the default explicitly."""
     if args.matrix_free is None:
-        if not args.gpu and getattr(args, "acceleration", None) != "cuda":
-            warn_once("cpu_solver")
         args.matrix_free = True
 
 

@@ -23,7 +23,7 @@ def benchmarks():
 
 
 def benchmark(name):
-    """Return a fresh (problem, settings). The large gallery grids default to CPU."""
+    """Return a fresh (problem, settings). Optimization selects a device automatically."""
     name = _ALIASES.get(name, name)
     if name == "cantilever":
         p = Problem.from_cells(Box(12, 4, 6), volume_fraction=0.4)

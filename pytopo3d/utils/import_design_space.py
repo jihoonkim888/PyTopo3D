@@ -12,7 +12,6 @@ import os
 import numpy as np
 
 from .later import Later
-from .release_notice import warn_once
 from .stl_sampling import reached
 
 trimesh = Later("trimesh")
@@ -130,7 +129,6 @@ def stl_to_design_space(
     np.ndarray
         Boolean array where True values represent the design space.
     """
-    warn_once("stl_cells")
     # Import the STL file
     mesh = import_stl(stl_file)
 

@@ -95,29 +95,43 @@ def test_perforated_cantilever(tmp_path):
     assert surface.is_watertight and surface.volume > 0
 
 
-def test_the_new_cpu_default_gives_one_notice(monkeypatch):
-    """Only for callers who leave the choice of the solver open."""
-    from pytopo3d.cli.parser import parse_args
+@pytest.mark.parametrize("first", ["top3d", "optimize"])
+def test_automatic_selection_gives_one_notice(monkeypatch, first):
+    import pytopo3d as topo
     from pytopo3d.utils import release_notice
 
-    def notices(call):
-        monkeypatch.setattr(release_notice, "_warned", set())
-        with warnings.catch_warnings(record=True) as seen:
-            warnings.simplefilter("always")
-            call()
-            call()
-        return [str(w.message) for w in seen if "PyTopo3D 0.7.0" in str(w.message)]
-
     def solve(**choice):
-        return top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1, **choice)
+        top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1, **choice)
 
-    for call in (solve, lambda: parse_args([])):
-        (note,) = notices(call)
-        assert "matrix_free=False or --assembled" in note
-    for call in (
-        lambda: solve(matrix_free=False),
-        lambda: solve(matrix_free=True),
-        lambda: parse_args(["--assembled"]),
-        lambda: parse_args(["--matrix-free"]),
-    ):
-        assert not notices(call)
+    def optimize():
+        problem, _ = topo.benchmark("cantilever")
+        topo.optimize(problem, topo.OptimizationSettings(maxloop=1))
+
+    def notices():
+        return [str(w.message) for w in seen if str(w.message).startswith("PyTopo3D ")]
+
+    monkeypatch.setattr(release_notice, "_warned", set())
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        solve(use_gpu=False)
+        solve(acceleration="cpu")
+        solve(matrix_free=False)
+        assert not notices()
+        start, repeat = (solve, optimize) if first == "top3d" else (optimize, solve)
+        start()
+        (note,) = notices()
+        repeat()
+        assert notices() == [note]
+    assert "0.8.0 selects CPU or CUDA" in note
+    assert "use_gpu=False" in note and "--acceleration cpu" in note
+
+
+def test_automatic_selection_notice_only_interrupts_a_strict_program_once(monkeypatch):
+    from pytopo3d.utils import release_notice
+
+    monkeypatch.setattr(release_notice, "_warned", set())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        with pytest.raises(UserWarning, match="0.8.0 selects CPU or CUDA"):
+            top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1)
+        top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1)

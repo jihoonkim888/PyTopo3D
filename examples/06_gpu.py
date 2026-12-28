@@ -15,7 +15,7 @@ case = dict(
     tolx=0.0,
     return_info=True,
 )
-cpu, a = topo.top3d(**case)
+cpu, a = topo.top3d(**case, use_gpu=False)
 gpu, b = topo.top3d(**case, use_gpu=True)
 if "matrix-free" not in b["solver"]:
     raise RuntimeError("Expected the default matrix-free CUDA solver")

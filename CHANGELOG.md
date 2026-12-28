@@ -7,12 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+### Breaking changes
+
+- Optimization now defaults to `acceleration="auto"` in Python and the checkout CLI.
+  Explicit devices and existing settings files retain their meaning. Evaluation
+  and comparison still default to CPU.
+  For the earlier CPU path use `use_gpu=False`. When you upgrade, read
+  [how to repeat a run](docs/verification/migration.md).
+- Use `topo.draw` in place of `pytopo3d.visualization`. The old module was
+  deprecated in 0.7.0 and has been removed.
+- The extras `dev` and `validation` are gone. The installed package never used
+  what they brought. pip only warns about a missing extra and goes on without
+  it. In a checkout, these tools are now the dependency groups `notebooks` and
+  `validation`. See [migration](docs/verification/migration.md).
+
 ### Added
 
 - `SolverSettings`, `result.execution` and [replay settings](docs/matrix-free.md#automatic-selection-and-replay).
 - Matrix-free MMA can skip duplicate adjoint work and reconstruct dependent loads
   with independent equilibrium and work checks. Results record saved and rejected solves.
-
 - Experimental `cuda_fused_cg=True` for matrix-free CUDA MMA, including
   minimax, weighted loads and adjoint solves. The legacy `use_gpu=True` flag
   keeps standard CUDA. Set `cuda_solver_fallback=False` with either
@@ -30,18 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scenario checks include original stopping rules, per-load and adjoint
   residuals, optional timing and device memory samples, and STL rechecks.
 
-### Breaking changes
-
-- The extras `dev` and `validation` are gone. The installed package never used
-  what they brought. pip only warns about a missing extra and goes on without
-  it. In a checkout, these tools are now the dependency groups `notebooks` and
-  `validation`. See [migration](docs/verification/migration.md).
-
 ### Changed
 
-- Optimization now defaults to `acceleration="auto"` in Python and the checkout CLI.
-  Explicit devices and existing settings files retain their meaning. Evaluation
-  and comparison still default to CPU.
 - Reuse a factorization or multigrid hierarchy for loads and adjoints on the
   same stiffness field. Reduce filter calls in the OC volume search with
   prescribed material and no projection.

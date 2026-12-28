@@ -247,9 +247,7 @@ def test_face_between_grid_planes_keeps_the_moment_arm():
     assert p.fixed_dofs[:, 6].all() and not p.fixed_dofs[:, :6].any()
 
 
-def test_a_notice_tells_once_about_loads_that_changed(monkeypatch):
-    """It comes with a load that 0.6.1 put on other nodes, and with nothing else."""
-    from pytopo3d.utils import release_notice
+def test_loads_behind_a_surface_keep_their_distribution_without_a_transition_notice():
 
     block = cq.Workplane("XY").box(12.4, 10, 6, centered=False).faces(">Z").workplane().hole(5.0)
     roof = cq.Workplane("XZ").polyline([(0, 0), (12, 0), (12, 4), (0, 9)]).close().extrude(-6)
@@ -258,7 +256,6 @@ def test_a_notice_tells_once_about_loads_that_changed(monkeypatch):
     slanted = slope.faces(normal=(5, 0, 12))
 
     def told(surface, act):
-        monkeypatch.setattr(release_notice, "_warned", set())
         p = topo.Problem(part if surface is not slanted else slope, volume_fraction=0.5)
         with warnings.catch_warnings(record=True) as seen:
             warnings.simplefilter("always")
@@ -272,8 +269,8 @@ def test_a_notice_tells_once_about_loads_that_changed(monkeypatch):
         assert not messages
         np.testing.assert_array_equal(p.nodal_forces, p._arrows[0])  # all of it on the nodes in front
         for surface in (bore, slanted, tip):
-            p, (message,) = told(surface, act)
-            assert "0.7.0" in message and "docs/verification/migration.md" in message
+            p, messages = told(surface, act)
+            assert not messages
             assert abs(p.nodal_forces - p._arrows[0]).max() > 1e-3
     # Supports hold the same nodes as before, and 0.6.1 knew no torque.
     for act in (lambda p, s: p.fix(s), lambda p, s: p.torque(s, (0, 0, 1))):

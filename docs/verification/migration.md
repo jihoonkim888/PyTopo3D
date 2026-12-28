@@ -1,18 +1,32 @@
 # Migration notes
 
-## From 0.7.0 to the next release
+## From 0.7.0 to 0.8.0
 
 - Omitting the device now selects `acceleration="auto"` for optimization.
   Pin `use_gpu=False` to keep the earlier CPU path or `use_gpu=True` for
-  standard CUDA. Old settings files retain their device and solver choices.
+  standard CUDA. In MMA, `acceleration="cpu"` can still reuse work between
+  loads and adjoints. Use `use_gpu=False` when you need the legacy settings.
+  Old settings files retain their device and solver choices.
   Save `result.execution.to_settings().to_dict()` when repeating a new run.
   [Selection and replay](../matrix-free.md) covers deployment and research settings.
+  The first automatic device choice in a process emits a `UserWarning`
+  for this release. Specify the device to avoid the notice. In the CLI,
+  use `--acceleration cpu` for CPU or `--gpu` for the earlier CUDA path.
+  To reproduce a published result exactly, keep the original package,
+  settings, dependencies and device. The selected solver alone cannot
+  guarantee identical results on another machine.
+- The deprecated `pytopo3d.visualization` module has been removed.
+  Use `topo.draw(problem)` to show the conditions and
+  `topo.draw(problem, result).save("design.png")` for the optimized design.
+  See [drawing and animation](../drawing.md) for HTML and GIF output.
 - Verification checks an explicit volume bound on the density and on
   its solid cells, including problems with no other constraints. A part
   can lose its verified status after thresholding even if its volume
   changes by less than the 2% screening threshold. The limit tolerance
   remains 0.1%. This check leaves the optimization and its stop reason
-  unchanged. See [reading a report](../research.md).
+  unchanged. A failed limit now prevents a verified verdict even if it
+  falls within the 2% change screen. Check the exported part separately.
+  See [reading a report](../research.md).
 - The extras `pytopo3d[dev]` and `pytopo3d[validation]` no longer exist. pip only
   warns about that and goes on without their packages. In a checkout, use pip 25.1
   or later and run `python -m pip install . --group notebooks` for Jupyter, or

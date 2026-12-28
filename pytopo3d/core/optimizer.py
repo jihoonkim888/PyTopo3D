@@ -20,7 +20,6 @@ from pytopo3d.core.preservation import resolve_solid_mask
 from pytopo3d.utils.assembly import build_edof, build_force_vector, build_supports, incident_nodes
 from pytopo3d.utils.filter import build_filter
 from pytopo3d.utils.optional import HAS_CUPY, cp, cusp
-from pytopo3d.utils.release_notice import warn_once
 from pytopo3d.utils.logger import get_logger
 from pytopo3d.utils.oc_update import MultiplierSearch, optimality_criteria_update
 from pytopo3d.utils.solver import get_solver
@@ -133,7 +132,7 @@ def _resolve_backend(use_gpu, matrix_free):
             raise RuntimeError(
                 "GPU solver requires CuPy and a CUDA device. With an NVIDIA GPU and a driver "
                 'compatible with CUDA 12, run python -m pip install "pytopo3d[gpu]". '
-                "To solve on the CPU, leave out use_gpu=True or --gpu."
+                "To solve on the CPU, set use_gpu=False or pass --acceleration cpu."
             )
         try:
             devices = cp.cuda.runtime.getDeviceCount()
@@ -360,8 +359,6 @@ def top3d(
         nelx, nely, nelz, obstacle_mask, force_field, support_mask, solid_mask,
         nodal_forces=nodal_forces, fixed_dofs=fixed_dofs,
     )
-    if matrix_free is None and not use_gpu:
-        warn_once("cpu_solver")
     solid_mask = resolve_solid_mask(
         shape, force_field=force_field, support_mask=support_mask, solid_mask=solid_mask,
         obstacle_mask=obstacle_mask, preserve_loads=preserve_loads,

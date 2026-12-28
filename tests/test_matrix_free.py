@@ -164,5 +164,5 @@ def test_unavailable_gpu_cli_creates_no_experiment(monkeypatch, tmp_path, capsys
     assert main.main() == 1
     error = capsys.readouterr().err
     assert "requires CuPy" in error and 'pip install "pytopo3d[gpu]"' in error
-    assert "To solve on the CPU, leave out" in error
+    assert "To solve on the CPU, set use_gpu=False or pass --acceleration cpu" in error
     assert not list(tmp_path.iterdir())

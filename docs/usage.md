@@ -12,7 +12,7 @@ This code performs 3D structural topology optimization using the SIMP (Solid Iso
 
 ## Installation
 
-These examples use the 0.7.0 checkout. Start with the [quickstart](quickstart.md).
+These examples use the 0.8.0 checkout. Start with the [quickstart](quickstart.md).
 
 **Install from the repository root**
 
@@ -358,7 +358,7 @@ to confirm that the solve uses CuPy.
 
 #### Enabling GPU Acceleration
 
-This checkout chooses automatically. Use `--acceleration cpu` or
+The CLI chooses CPU or CUDA automatically. Use `--acceleration cpu` or
 `--acceleration cuda` to require a device. The CLI records its choice
 in `metrics.json`. The following examples request the original CUDA solver.
 

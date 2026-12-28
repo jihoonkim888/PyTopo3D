@@ -12,9 +12,12 @@ Use Python 3.10 to 3.14 for the tested CPU path. Install the package from
 PyPI. Confirm the version in your active interpreter.
 
 ```sh
-python -m pip install pytopo3d==0.7.0
+python -m pip install pytopo3d==0.8.0
 python -c "from importlib.metadata import version; print(version('pytopo3d'))"
 ```
+
+Optimization now [chooses CPU or CUDA automatically](matrix-free.md).
+This small example stays on the CPU.
 
 The wheel provides the Python package. Clone the repository for
 `main.py`, example files and tests. Install a checkout with

@@ -32,7 +32,6 @@ Flat layout — the package and its packaging files both live at the repo root:
   - `finish.py` — `topo.export_part` and `topo.summary`. The surface is contoured once from the density and trimmed once with the drawn part. Nothing moves it before or afterwards, and only the density decides, not the list of kept cells.
   - `drawing/` — `topo.draw`: conditions as marks (`conditions.py`), outlines and surfaces (`outline.py`, `surface.py`), files (`picture.py`), the notebook and HTML (`page.py`, `view.js`). `picture.py` and `view.js` draw the same picture, so a change of a width or a rule belongs in both.
   - `utils/` — assembly, solver, filter, stiffness, OC update, obstacles, export, boundary, metrics, `release_notice`, results manager, logger
-  - `visualization/` — replaced by `drawing/`, to be removed in the release after 0.7.0
 - `main.py` — the **only working, maintained entry point** (`python main.py ...`)
 - `tests/` — pytest suite (CPU); `tests/gpu/` holds the manual GPU parity tests and `tests/browser/` the manual tests of the notebook viewer
 - `examples/`, `scripts/`, `assets/` — sample configs, run scripts, images

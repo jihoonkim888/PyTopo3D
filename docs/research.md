@@ -1,10 +1,10 @@
 # Define, solve and check a problem
 
-Install the package with `python -m pip install pytopo3d==0.7.0`. The
+Install the package with `python -m pip install pytopo3d==0.8.0`. The
 [migration guide](verification/migration.md) covers what changed since
 earlier versions. See the [quickstart](quickstart.md) for the array API.
 
-The checkout [chooses the optimization device automatically](matrix-free.md).
+PyTopo3D [chooses the optimization device automatically](matrix-free.md).
 Use `acceleration="cpu"` or `"cuda"` in `OptimizationSettings` to require one.
 The default solver never assembles the stiffness matrix. For a direct
 solver on the CPU set `matrix_free=False`. For matrix-free CUDA, pass
@@ -15,7 +15,7 @@ default to CPU even for GPU-generated results. For solved solid grids with
 displacement or custom limits, `report["limit_solver"]` identifies the separate
 recheck. It uses the requested matrix-free backend. With assembled CUDA the
 limit recheck uses the CPU direct solver.
-In this checkout save `result.execution.to_settings().to_dict()` to JSON for replay and
+Save `result.execution.to_settings().to_dict()` to JSON for replay and
 load the file with `topo.OptimizationSettings.load(path)`. A saved
 `matrix_free=False` stays in force on another device. To return to automatic
 selection from a replay, keep the original `result.settings` if it used auto,
