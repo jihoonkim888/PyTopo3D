@@ -56,6 +56,17 @@ required device or graph support is missing.
   Automatic graph capture can fall back to ordinary launches if unsupported.
   The [measurements](verification/acceleration.md#automatic-selection) explain
   the limits of the policy. Metal smoothing remains an explicit experiment.
+- When auto selects fused CG, it checks the outcomes before the first MMA
+  update. If every nonzero solve so far needed a standard CUDA retry, it
+  keeps standard CUDA for the rest of that run. No extra solve is needed to
+  make this decision. Even one accepted fused result keeps fused CG active.
+  This includes all devices, loads, adjoints and any preliminary check of
+  the fully solid part. Zero loads alone do not trigger a switch.
+  See the [frame comparison](verification/acceleration.md#initial-mma-solves).
+  The execution record and replay pin the method that supplied the fields.
+  When all attempts failed, `result.info["cuda_fused_cg_trial"]` retains
+  the initial counters. Explicit `method="fused_cg"` and legacy flags keep
+  their per-solve retry policy.
 - Matrix-free MMA can reuse identical limit values on one design and
   reconstruct dependent loads. Every reconstructed field gets an independent
   equilibrium and work check. A rejected field gets its own solve. Own weight

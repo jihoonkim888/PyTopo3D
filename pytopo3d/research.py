@@ -286,6 +286,7 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
 
         density, info = optimize_general(
             problem, settings, initial_guess=initial_guess, callback=callback, reuse=plan.reuse,
+            auto_method=request.use_gpu is None and (request.solver is None or request.solver.method == "auto"),
         )
         if problem.fingerprint() != ident:
             raise ValueError("Problem changed during optimization")

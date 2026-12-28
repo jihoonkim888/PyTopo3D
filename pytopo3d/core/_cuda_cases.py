@@ -171,6 +171,22 @@ class CudaResponses(DensityEvaluator):
 
         return respond
 
+    def finish_fused_trial(self):
+        """Stay on standard CUDA if every nonzero solve needed it from the start."""
+        # Called once after all workers, including adjoints, have joined.
+        # Include the preliminary full-part check. Its displacements can
+        # seed the first design and must agree with a standard replay too.
+        if any(w.fast.accepted for w in self.workers) or not any(w.fast.retries for w in self.workers):
+            return None
+        trial = self.fused_cg_summary()
+        trial["graph_calls"] = sum(w.fast.calls for w in self.workers)
+        trial["graph_fallback"] = {
+            w.device: w.fast.graph_unavailable for w in self.workers if w.fast.graph_unavailable
+        }
+        for w in self.workers:
+            w.fast = None
+        return trial
+
     def fused_cg_summary(self):
         workers = self.workers
         results = [w.fast.summary() for w in workers]

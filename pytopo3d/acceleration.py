@@ -231,6 +231,8 @@ class ExecutionRecord(Execution):
 
 
 def record(settings, plan, info):
+    if "cuda_fused_cg_trial" in info:
+        plan = replace(plan, method="standard", reason="standard CUDA after all initial fused solves needed retries")
     # An unsupported graph may have run eagerly. Reflect this in the replay
     # when no worker captured a graph. Never claim a CPU solve used CUDA.
     if info.get("cuda_graph_fallback") and not info.get("cuda_graph"):

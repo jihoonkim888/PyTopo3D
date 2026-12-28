@@ -113,6 +113,47 @@ def test_auto_solver_coverage_and_overrides(runtime):
     assert plan.device == "cuda" and not plan.graph and not plan.reuse
 
 
+@pytest.mark.parametrize("retries, accepted", [(0, 0), (0, 1), (1, 1), (1, 0)])
+def test_initial_fused_trial_counts_all_workers_and_pins_replay(runtime, monkeypatch, retries, accepted):
+    from pytopo3d.core._cuda_cases import CudaResponses
+    from pytopo3d.core._kcycle import _CheckedCG
+
+    # Use real counters without allocating a CUDA context on CPU-only CI.
+    responses = object.__new__(CudaResponses)
+    first, second = _CheckedCG(1e-9), _CheckedCG(1e-9)
+    if retries:
+        first.reject("refinement limit")
+        first.calls = 3
+        first.graph_unavailable = "capture unavailable"
+    second.accepted = accepted
+    responses.workers = [
+        SimpleNamespace(device=i, fast=fast, by_role={}) for i, fast in enumerate((first, second))
+    ]
+    trial = responses.finish_fused_trial()
+    if accepted or not retries:
+        assert trial is None
+        assert [w.fast for w in responses.workers] == [first, second]
+        return
+
+    assert trial["retries"] == {"refinement limit": 1}
+    assert trial["graph_calls"] == 3
+    assert trial["graph_fallback"] == {0: "capture unavailable"}
+    assert all(w.fast is None for w in responses.workers)
+    runtime.getDeviceCount = lambda: 2
+    s = topo.OptimizationSettings(acceleration="cuda", cuda_devices=(0, 1))
+    plan = choose(s)
+    assert plan.method == "fused_cg"
+    monkeypatch.setattr(policy, "HAS_CUPY", False)
+    info = {"cuda_fused_cg_trial": trial, "cuda_graph": 4}
+    execution = policy.record(policy.effective(s, plan), plan, info)
+    replay = execution.to_settings()
+    assert execution.method == "standard" and "retries" in execution.reason
+    assert choose(replay).method == "standard" and replay.cuda_devices == (0, 1)
+    assert replay.solver.graph and replay.solver.reuse
+    info = {"cuda_fused_cg_trial": trial, "cuda_graph": 0, "cuda_graph_fallback": {0: "unsupported"}}
+    assert not policy.record(policy.effective(s, plan), plan, info).to_settings().solver.graph
+
+
 @pytest.mark.parametrize("options", [
     dict(acceleration="early"), dict(acceleration="cpu", use_gpu=True),
     dict(acceleration="cpu", solver=topo.SolverSettings(graph=True)),

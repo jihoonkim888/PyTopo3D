@@ -346,6 +346,90 @@ def test_repeat_limits_and_backend_error_are_visible(monkeypatch):
         topo.optimize(p, s)
 
 
+@pytest.mark.parametrize("devices", [None, (0, 1)])
+def test_auto_replays_standard_after_all_initial_solves_retry(devices, monkeypatch):
+    from pytopo3d.core._fused_cg import FusedCG
+    from pytopo3d.core._kcycle import _Rejected
+
+    if devices and count < 2:
+        pytest.skip("Two CUDA devices required")
+    monkeypatch.setattr("pytopo3d.acceleration._benchmarked", lambda *_: True)
+    p = two_loads()
+    p.self_supporting("+z")
+    p.min_thickness(4.0)
+    s = topo.OptimizationSettings(acceleration="cuda", cuda_devices=devices, maxloop=3)
+    attempts = []
+
+    def reject(self):
+        attempts.append(self)
+        raise _Rejected("test rejection")
+
+    monkeypatch.setattr(FusedCG, "solve_rhs", reject)
+    result = topo.optimize(p, s)
+    assert len(attempts) == 2
+    assert result.info["cuda_fused_cg_trial"]["retries"] == {"test rejection": 2}
+    assert "cuda_fused_cg" not in result.info and "fused" not in result.info["solver"]
+    assert result.execution.method == "standard"
+    replay = topo.optimize(p, result.execution.to_settings())
+    assert len(attempts) == 2 and "cuda_fused_cg_trial" not in replay.info
+    assert result.info["analysis_counts"] == replay.info["analysis_counts"]
+    np.testing.assert_array_equal(result.density, replay.density)
+
+    # Explicit experimental runs must keep trying the requested method.
+    for pinned in (
+        replace(s, solver=topo.SolverSettings(method="fused_cg", graph=True)),
+        replace(s, acceleration="auto", use_gpu=True, cuda_fused_cg=True),
+    ):
+        forced = topo.optimize(p, pinned)
+        assert forced.execution.method == "fused_cg"
+        assert forced.info["cuda_fused_cg"]["retries"]["test rejection"] > 2
+    with pytest.raises(RuntimeError, match="retry disabled"):
+        topo.optimize(p, replace(s, solver=topo.SolverSettings(fallback=False)))
+
+
+def test_auto_keeps_fused_after_partial_initial_retry(monkeypatch):
+    from pytopo3d.core._fused_cg import FusedCG
+    from pytopo3d.core._kcycle import _Rejected
+
+    monkeypatch.setattr("pytopo3d.acceleration._benchmarked", lambda *_: True)
+    solve = FusedCG.solve_rhs
+
+    def reject_once(self):
+        if not self.retries:
+            raise _Rejected("test rejection")
+        return solve(self)
+
+    monkeypatch.setattr(FusedCG, "solve_rhs", reject_once)
+    s = topo.OptimizationSettings(acceleration="cuda", maxloop=2)
+    r = topo.optimize(two_loads(), s)
+    assert r.execution.method == "fused_cg" and "cuda_fused_cg_trial" not in r.info
+    assert r.info["cuda_fused_cg"]["retries"] == {"test rejection": 1}
+    assert r.info["cuda_fused_cg"]["accepted"] > 1
+
+
+def test_auto_counts_preliminary_full_part_before_initial_retries(monkeypatch):
+    from pytopo3d.core._fused_cg import FusedCG
+    from pytopo3d.core._kcycle import _Rejected
+
+    monkeypatch.setattr("pytopo3d.acceleration._benchmarked", lambda *_: True)
+    solve = FusedCG.solve_rhs
+
+    def accept_full_part_only(self):
+        if self.accepted:
+            raise _Rejected("after full part")
+        return solve(self)
+
+    monkeypatch.setattr(FusedCG, "solve_rhs", accept_full_part_only)
+    p = arm(None)
+    p.force(p.domain.faces("xmax"), total=(0, 0, -10))
+    p.limit_displacement(10.0)
+    r = topo.optimize(p, topo.OptimizationSettings(acceleration="cuda", maxloop=2))
+    assert r.execution.method == "fused_cg"
+    summary = r.info["cuda_fused_cg"]
+    assert summary["accepted"] == 1
+    assert summary["devices"][0]["roles"]["adjoint"]["retried"] > 0
+
+
 def test_fused_retry_is_per_rhs_and_never_masks_driver_failures(monkeypatch):
     from pytopo3d.core._kcycle import _Rejected
 

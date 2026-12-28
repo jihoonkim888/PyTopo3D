@@ -84,6 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CUDA multigrid now sums cell stiffnesses at supports in a fixed order. Repeated
   runs on the same device could otherwise give different solid cells on
   a nearly disconnected design.
+- Automatic CUDA selection for MMA now keeps standard CUDA when every
+  initial nonzero fused solve needed a retry. It records the attempted
+  solves separately and pins standard CUDA for replay. Explicit fused CG
+  requests keep their previous behaviour.
 
 ## [0.7.0] - 2026-12-26
 

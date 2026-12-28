@@ -42,6 +42,7 @@ SOFTER = 4.0  # a thinned design softer than this many times the design itself h
 SLOWEST = 0.05  # smallest step of the comparison, see Limit
 TORN = 30.0  # a thinned design this many times softer than the design itself has come apart
 SHARP = 12  # power of the mean that stands in for the largest displacement
+CUDA_SOLVER = "CuPy CG + Galerkin multigrid (GPU), matrix-free H8, CPU shaping and MMA"
 
 
 class State:
@@ -318,7 +319,7 @@ class Model:
             for worker in self.ev.workers:
                 worker.system.use_graph = settings.cuda_graph
                 worker.system.allow_graph_fallback = settings.cuda_graph_fallback
-            self.solver = "CuPy CG + Galerkin multigrid (GPU), matrix-free H8, CPU shaping and MMA"
+            self.solver = CUDA_SOLVER
             if self.fused_cg:
                 self.solver = "CuPy fused CG + Galerkin multigrid (GPU), matrix-free H8, CPU shaping and MMA"
         else:
@@ -577,7 +578,7 @@ def _check_settings(settings):
             raise ValueError(f"{name} is out of range: {value!r}")
 
 
-def optimize_general(problem, settings, *, initial_guess=None, callback=None, reuse=False):
+def optimize_general(problem, settings, *, initial_guess=None, callback=None, reuse=False, auto_method=False):
     """Solve a problem that top3d cannot express. Returns the density and the info of a Result."""
     _check_settings(settings)
     if settings.use_gpu and settings.matrix_free is not None and not settings.matrix_free:
@@ -606,12 +607,18 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None, re
     best = None
     stable_steps, change, reason, calling_user = 0, float("inf"), None, False
     step = kept = 0
+    trial = None
     try:
         for step in range(settings.maxloop + 1):
             kept = step
             final_stage = stage == len(schedule) - 1
             fresh = model.sure or (step - schedule[stage][0]) % RENEW == 0
             now = model(x, beta, power, fresh)
+            if step == 0 and auto_method and model.fused_cg:
+                trial = model.ev.finish_fused_trial()
+                if trial is not None:
+                    model.fused_cg = False
+                    model.solver = CUDA_SOLVER
             # A goal can begin at zero, but not its gradient.
             scale = scale or max((float(np.abs(g).sum()) for _, g in now.parts), default=0.0) or abs(now.goal) or 1.0
             eligible = final_stage and step > schedule[stage][0]
@@ -725,6 +732,8 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None, re
             contact["components"], contact["missing_load_nodes"], contact["lost_support_patches"], contact["load_path"],
         )
     graph_info = {}
+    if trial is not None:
+        graph_info["cuda_fused_cg_trial"] = trial
     if model.fused_cg:
         graph_info["cuda_fused_cg"] = model.ev.fused_cg_summary()
     if settings.cuda_graph:

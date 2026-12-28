@@ -176,7 +176,9 @@ For MMA only, `cuda_fused_cg=True` explicitly requests fused CG for
 the loads and adjoints. This is a legacy switch. For a comparison that must
 use this solver throughout, set `cuda_solver_fallback=False` as well.
 Inspect `result.info["cuda_fused_cg"]` for the target, accepted solves,
-refinements, residuals and retries. The combination of extrusion, symmetry
+refinements, residuals and retries. When automatic selection keeps standard
+CUDA after every initial fused solve required a retry, the initial counters
+are in `result.info["cuda_fused_cg_trial"]`. The combination of extrusion, symmetry
 and minimum thickness still requires the standard solver.
 See [the device and precision choices](matrix-free.md).
 The guides on [loads and limits](loads-and-limits.md), [printing](printing.md) and

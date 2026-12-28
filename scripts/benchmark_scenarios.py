@@ -271,7 +271,7 @@ def run(name, *, acceleration=None, gpu=False, devices=None, updates=None, load_
     status = "measured" if updates is None or info["iterations"] == updates else "early stop"
     keys = ("solver", "execution", "cuda_environment", "reuse_counts", "iterations", "returned_update", "stop_reason", "residual", "cases",
             "limits", "compliance", "volume_fraction", "analysis_counts", "rhs_by_device",
-            "cuda_devices", "cuda_graph", "cuda_graph_fallback", "cuda_kcycle", "cuda_fused_cg",
+            "cuda_devices", "cuda_graph", "cuda_graph_fallback", "cuda_kcycle", "cuda_fused_cg", "cuda_fused_cg_trial",
             "connectivity", "projection_beta", "penal")
     record.update({k: info[k] for k in keys if k in info})
     record.setdefault("returned_update", info["iterations"])

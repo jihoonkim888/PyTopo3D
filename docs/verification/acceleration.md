@@ -89,6 +89,38 @@ at update 253. The result still had three components and failed the
 load path check. This repeatability experiment covers one device and
 software stack. It does not establish bitwise agreement between platforms.
 
+### Initial MMA solves
+
+One additional frame had seven independent static loads, a sum objective,
+a minimum thickness and a printing direction. At `43bd751`, auto needed
+167 standard retries across 2,016 solves. It took 493.84 s and stopped at
+update 286. Its objective differed from standard CUDA by 0.0283%, above
+the 0.01% comparison tolerance. The solid masks differed at 15 cells.
+
+Disabling reuse while keeping fused CG reproduced the difference. Standard
+CUDA with reuse reproduced the reference. No load could be reconstructed
+in either run. Both methods gave the same results for the first two designs,
+when all fused attempts needed retries. The first accepted fused solves on
+the third design changed the objective gradient by 2.78 × 10⁻⁹ relative to
+its largest absolute entry. The first mask difference appeared at update
+90. Checking each solve does not bound the difference after many MMA updates.
+
+Auto now continues with standard CUDA when **all** initial nonzero fused
+solves needed a retry. The decision includes any preliminary full-part
+check and adjoints before the first update. It cannot detect a slowdown
+that starts later. Explicit solver choices still take precedence.
+
+In a new pair on RTX 4090 GPUs with CuPy 14.3, auto retried the seven
+initial solves and took 408.84 s. Standard CUDA took 400.75 s. Both
+stopped at update 277 with exactly equal density arrays, load responses
+and limit values. Both still had one detached cell and two lost support
+patches. Each process used one GPU. These are individual optimization
+times, excluding export, on a shared host.
+
+The frame is outside the public suite. Run
+`python -m pytest -q tests/gpu/test_general_cuda.py -k auto` to exercise
+the policy with controlled rejections, replay and explicit overrides.
+
 ### What reuse saves
 
 For the following comparisons both sides already used fused CG and graphs
