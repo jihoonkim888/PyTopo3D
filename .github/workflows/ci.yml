@@ -170,15 +170,22 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Read a STEP file with the cad extra alone
+      - name: Check STEP export with OCP 8 without VTK
+        run: |
+          python -m venv "$RUNNER_TEMP/step"
+          "$RUNNER_TEMP/step/bin/python" -m pip install . pytest "cadquery-ocp-novtk>=8,<9"
+          "$RUNNER_TEMP/step/bin/python" -c "import importlib.util as u; assert not u.find_spec('vtkmodules')"
+          "$RUNNER_TEMP/step/bin/python" -m pytest -q tests/test_step.py
+      - name: Read and write a STEP file with the cad extra alone
         run: |
           python -m pip install ".[cad]" pytest
           python -c "import importlib.util as u; assert not u.find_spec('cadquery')"
           python -m pytest -q tests/test_step.py
-      - name: Install CadQuery, build123d and the validation packages
+      - name: Install CadQuery with OCP 7, build123d and the validation packages
         run: |
           python -m pip install --upgrade pip  # 25.1 is the first with --group
-          python -m pip install ".[cad]" --group validation cadquery build123d
+          python -m pip install ".[cad]" --group validation cadquery "cadquery-ocp>=7.9,<8" build123d
+          python -m pytest -q tests/test_step.py
       - name: Check face transfer, archived problems and external analysis
         env:
           OPENBLAS_NUM_THREADS: "1"
