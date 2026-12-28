@@ -2,6 +2,11 @@
 
 ## From 0.7.0 to the next release
 
+- Omitting the device now selects `acceleration="auto"` for optimization.
+  Pin `use_gpu=False` to keep the earlier CPU path or `use_gpu=True` for
+  standard CUDA. Old settings files retain their device and solver choices.
+  Save `result.execution.to_settings().to_dict()` when repeating a new run.
+  [Selection and replay](../matrix-free.md) covers deployment and research settings.
 - The extras `pytopo3d[dev]` and `pytopo3d[validation]` no longer exist. pip only
   warns about that and goes on without their packages. In a checkout, use pip 25.1
   or later and run `python -m pip install . --group notebooks` for Jupyter, or

@@ -358,7 +358,9 @@ to confirm that the solve uses CuPy.
 
 #### Enabling GPU Acceleration
 
-By default, GPU acceleration is disabled even if a compatible GPU is available in your system. You can enable it in two ways:
+This checkout chooses automatically. Use `--acceleration cpu` or
+`--acceleration cuda` to require a device. The CLI records its choice
+in `metrics.json`. The following examples request the original CUDA solver.
 
 1. **Command Line Interface**:
    ```bash
@@ -385,9 +387,8 @@ By default, GPU acceleration is disabled even if a compatible GPU is available i
 
 `--gpu` and `use_gpu=True` select matrix-free H8 and multigrid. Add
 `--assembled` or `matrix_free=False` for the earlier assembled solver.
-Without `--gpu` the CPU solver is matrix-free as well, and `--assembled`
-selects a direct one.
-Both GPU modes require CuPy and a visible CUDA device. See the [solver comparison](matrix-free.md). The CUDA path uses CuPy for the linear solve and density filtering. Verify the backend reported in `info["solver"]`.
+With `--acceleration cpu`, `--assembled` selects a direct solver.
+Both CLI GPU modes require CuPy and a visible CUDA device. Install the GPU extra after creating a conda environment. The CLI uses CuPy for the linear solve and density filtering. For MMA, multiple devices or Apple GPU smoothing, use the [Python solver settings](matrix-free.md). Verify the backend reported in `info["solver"]`.
 
 ### Experiment Management
 

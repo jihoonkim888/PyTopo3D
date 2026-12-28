@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SolverSettings`, `result.execution` and [replay settings](docs/matrix-free.md#automatic-selection-and-replay).
+- Matrix-free MMA can skip duplicate adjoint work and reconstruct dependent loads
+  with independent equilibrium and work checks. Results record saved and rejected solves.
+
+- Experimental `cuda_fused_cg=True` for matrix-free CUDA MMA, including
+  minimax, weighted loads and adjoint solves. The legacy `use_gpu=True` flag
+  keeps standard CUDA. Set `cuda_solver_fallback=False` with either
+  experimental solver to stop on rejection. See the
+  [MMA measurements and limits](docs/verification/acceleration.md#fused-cg-for-mma).
+- Experimental `cuda_kcycle=True` for single-load, matrix-free CUDA OC.
+  It checks equilibrium and residual work in double precision and reports
+  retries with the standard solver. See [measurements](docs/verification/acceleration.md#guarded-cuda-k-cycle).
+- Matrix-free CUDA for problems using the method of moving asymptotes (MMA),
+  including multiple loads, displacement limits, own weight and user functions.
+  The result records residuals by case and the number of right-hand sides solved.
+- Optional CUDA graphs, load distribution across CUDA devices and experimental
+  Apple GPU smoothing. See [solver choices and measurements](docs/verification/acceleration.md).
+- `topo.show_config()` reports installed solver libraries without starting CUDA.
+- Scenario checks include original stopping rules, per-load and adjoint
+  residuals, optional timing and device memory samples, and STL rechecks.
+
 ### Breaking changes
 
 - The extras `dev` and `validation` are gone. The installed package never used
@@ -16,6 +39,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Optimization now defaults to `acceleration="auto"` in Python and the checkout CLI.
+  Explicit devices and existing settings files retain their meaning. Evaluation
+  and comparison still default to CPU.
+- Reuse a factorization or multigrid hierarchy for loads and adjoints on the
+  same stiffness field. Reduce filter calls in the OC volume search with
+  prescribed material and no projection.
+- Start the next OC volume search near the last multiplier and verify the
+  feasible endpoint on the original bisection grid. Fall back to bisection
+  when the bracket cannot be verified.
+- The default conda environment leaves out CuPy. Install the GPU extra for
+  CUDA. A default CPU run loads neither CuPy nor PyPardiso.
 - The error for a GPU request without CuPy says how to install CuPy and how to
   solve on the CPU instead.
 - Python 3.13 and 3.14 are supported. The tests run on 3.10 and 3.14, the
@@ -23,6 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Matrix-free CUDA can now correct the remaining imbalance on a nearly
+  detached part after a successful CG iteration fails the true residual check.
+- A design could pass verification with an unmet limit if the excess was
+  below the 2% screening threshold. Verification now checks each reported
+  limit on the result and its solid cells.
+- Nearly detached material can move far enough for roundoff to dominate
+  the computed forces. Matrix-free solves can recheck them after removing
+  rigid motion. CUDA also checks residual work on these designs.
+- An explicit SciPy comparison still selects SciPy when PyPardiso is present.
+- STEP export recognizes the shape list in OCP 8. When a CAD kernel is already
+  loaded, STEP reads and boxes reuse it to avoid loading a second kernel.
 - A run with a limit that `maxloop` cut off could return a design beyond the limit
   although an earlier one had met it. This happened with a projection or a printing
   direction. A run now goes back only to a design that was measured within its

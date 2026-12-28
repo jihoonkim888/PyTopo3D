@@ -4,16 +4,22 @@ Install the package with `python -m pip install pytopo3d==0.7.0`. The
 [migration guide](verification/migration.md) covers what changed since
 earlier versions. See the [quickstart](quickstart.md) for the array API.
 
+The checkout [chooses the optimization device automatically](matrix-free.md).
+Use `acceleration="cpu"` or `"cuda"` in `OptimizationSettings` to require one.
 The default solver never assembles the stiffness matrix. For a direct
 solver on the CPU set `matrix_free=False`. For matrix-free CUDA, pass
 `use_gpu=True` to `OptimizationSettings` and to each call to `evaluate` or
-`compare`. For assembled CUDA, also set `matrix_free=False` on each call.
-These evaluation calls default to CPU even for GPU-generated results.
-Save `settings.to_dict()` to JSON to record the selected backend and
+`compare`. For assembled CUDA with the OC optimizer, also set `matrix_free=False`.
+MMA optimization requires matrix-free CUDA for GPU work. Evaluation calls
+default to CPU even for GPU-generated results. For solved solid grids with
+displacement or custom limits, `report["limit_solver"]` identifies the separate
+recheck. It uses the requested matrix-free backend. With assembled CUDA the
+limit recheck uses the CPU direct solver.
+In this checkout save `result.execution.to_settings().to_dict()` to JSON for replay and
 load the file with `topo.OptimizationSettings.load(path)`. A saved
-`matrix_free=False` stays in force on another device. Go back to the default
-with `dataclasses.replace(settings, use_gpu=True, matrix_free=None)`, or with
-`use_gpu=False` for the CPU.
+`matrix_free=False` stays in force on another device. To return to automatic
+selection from a replay, keep the original `result.settings` if it used auto,
+or create new settings with the same physical and optimization parameters.
 The evaluation and STL APIs accept roundoff up to 1e-12 outside [0, 1]
 and bound these values before checking masks. Larger excursions raise
 `ValueError`. The original array stays unchanged.
@@ -141,6 +147,12 @@ the report can also measure how many binary cells changed.
 | `stl.enclosed_volume` | Same integral in cubic problem units |
 | `grid_verification` | For a Result paired with STL, the checks before testing enclosed volume |
 | `verification` | For a Result, stop reason and checks on the supplied representations only |
+
+`verification["limits_met"]` checks every reported `met` value in
+`physical_limits` (from a Result) and `limits` (from the solid cells).
+Any failure makes `verified` false, even when there are no screening flags.
+An empty set of limits passes this check. For a separate STL assessment,
+call `topo.evaluate(problem, path)` and read its own `limits`.
 
 Read `flags` even when optimization converged. The [grid screens](verification/output-quality.md)
 flag lost load paths, disjoint bodies, changed occupancy, mask violations,

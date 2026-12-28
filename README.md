@@ -151,9 +151,30 @@ Use [`topo.Problem`](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/res
 
 - Run `python -m pip install "pytopo3d[cad]"` to select [planar or cylindrical STEP faces](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/cad.md).
 - [Generate a dataset](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/13_benchmarks.py) with settings, density fields, iteration histories and verification reports.
-- Run `python -m pip install "pytopo3d[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). Add `matrix_free=False` to use assembled CUDA. Distribute [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py), one GPU per solve.
+- Run `python -m pip install "pytopo3d[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). The checkout also supports [several loads and displacement limits on CUDA](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/acceleration.md). To run separate designs, see [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py).
 
 For scripts and LLM agents, the [plain-text index](https://github.com/jihoonkim888/PyTopo3D/blob/main/llms.txt) links to supported tasks and runnable examples. Record the solver and stop reason. A `maxloop` stop means the run used its update budget without meeting the convergence rule.
+
+### Choosing a solver in this checkout
+
+Call `topo.optimize(problem)` to choose automatically. Small problems stay on
+the CPU. Larger ones can use a visible CUDA device with enough free memory.
+For a particular device, set `acceleration="cpu"` or `"cuda"` in
+`topo.OptimizationSettings`. Apple GPU smoothing is available explicitly
+with `"metal"`. The published 0.7.0 release defaults to CPU.
+
+```python
+import pytopo3d as topo
+
+problem, settings = topo.benchmark("cantilever")
+result = topo.optimize(problem, settings)
+print(result.execution.device, result.execution.method, result.execution.reason)
+repeat_settings = result.execution.to_settings()
+```
+
+For research, [pin the solver and save its settings](docs/matrix-free.md#automatic-selection-and-replay).
+[Full-run comparisons](docs/verification/acceleration.md#automatic-selection)
+cover OC, minimax MMA, several loads and displacement constraints.
 
 ### GPU scaling across problem sizes
 

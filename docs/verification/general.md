@@ -133,6 +133,10 @@ An estimate can still be wrong. Of the designs that callbacks and the log called
 between two comparisons, 14% were not, after 73% with 0.7.0. `info["limits"]` is
 always measured.
 
+Extra checks need equilibrium for each load and can require additional
+adjoints for a user function. The checkout can [reuse a load basis](acceleration.md#what-reuse-saves)
+for dependent forces.
+
 ## Checks
 
 Run `pytest tests/test_general.py tests/test_mma.py tests/test_several_loads.py`.
@@ -193,8 +197,8 @@ The times are for one thread of an AMD Ryzen 7 7800X3D with other work running.
 | Flight alone | 180 | 31 s | 53.0 g | 0.184 / 0.182 mm | 3.04 / 3.24 mm |
 | Handling alone | 180 | 31 s | 53.0 g | 1.49 / 1.59 mm | 0.375 / 0.370 mm |
 
-`python -m scripts.verify_general optimizers cases` repeats both tables. An update
-takes one solve per load case, and one more per limit on the largest displacement.
+`python -m scripts.verify_general optimizers cases` repeats both tables. For these independent loads,
+an update takes one solve per load case, and one more per limit on the largest displacement.
 On 153,600 cells with two cases it took 6 seconds on one core. The solves of one
 design run side by side on as many cores as `OMP_NUM_THREADS` allows, or on all
 of them if it is not set. The first and the third arm then took 42 s and 113 s.
