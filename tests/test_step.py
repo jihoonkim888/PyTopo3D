@@ -38,4 +38,5 @@ def test_a_step_file_from_the_drawing_to_the_part(tmp_path):
     result.export_part(tmp_path / "part.step")
     volumes = [solid_volume(body) for body in read_solids(tmp_path / "part.step")]
     assert volumes and min(volumes) > 0
+    assert sum(volumes) <= drawn * (1 + 1e-3)
     assert sum(volumes) == pytest.approx(mesh.volume, rel=1e-2)
