@@ -83,7 +83,7 @@ pytest          # from the repo root
 
 CI is `.github/workflows/ci.yml`: CPU only. The suite runs on Python 3.10 and 3.14, the oldest and the newest supported version, plus a real `pip install .` + solve to guard the packaging, also on Windows and ARM Linux. It runs on pull requests, on `main` and every Monday with the newest dependencies, and skips changes to text and pictures alone, except the documents that the package installs.
 
-Apple silicon has its own workflow, `apple-silicon.yml`, because GitHub often has no free Mac. A run that was cancelled without any steps got no machine and says nothing about the code.
+Apple silicon has its own workflow, `apple-silicon.yml`, because GitHub often has no free Mac. It runs the test suite, with the tests for STEP files, every Sunday and before every upload to PyPI, which waits until it passed. The test for build123d is missing there, because its CAD kernel and the one of CadQuery crash in one process on a Mac. A run that was cancelled without any steps got no machine and says nothing about the code.
 
 ## Conventions and invariants you must respect
 

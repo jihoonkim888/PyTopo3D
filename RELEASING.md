@@ -26,20 +26,20 @@ Cut a release only when one of these holds; otherwise let changes accumulate on 
 - [ ] Check the README, notebook install cells, migration notes and changelog against the version to publish. Verify the README links and images on main.
 - [ ] For a silently-changed behaviour, emit a one-time transition warning for one release and remove it the next (see the `0.2.0` STL axis-convention change for the pattern).
 - [ ] CI (the CPU test matrix) is green on `main`.
-- [ ] The last run of the *Apple silicon* workflow that got a machine is green. If the installation changed since, start a new one from the Actions tab.
+- [ ] *Publish to PyPI* is green on the pull request with the new version, including the tests on Apple silicon. Do not create the GitHub Release before that. A fault found later costs a version number.
 - [ ] For a risky breaking change, consider shipping a release candidate (e.g. `0.3.0rc1`) first.
 
 ## How to publish
 
-1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`. The pull request that changes the version also builds the sdist and the wheel, installs each of them and solves with it. If something else was merged since, start *Publish to PyPI* from the Actions tab to repeat this on `main`. That uploads nothing.
-2. Create a GitHub Release whose tag is `vX.Y.Z`, or `vX.Y.Zrc1` for a release candidate, targeting `main`. Publishing the release triggers `publish.yml`, which builds the two files again, compares the tag with their version and its commit with `main`, tries both and uploads them via Trusted Publishing. The upload waits for an approval in the Actions tab. Approve it only if the run shows a build and installations that passed. A tag on an older commit runs the workflow of that commit, which may have no checks.
+1. Make sure `pyproject.toml` `version` and `CHANGELOG.md` are updated and merged to `main`. The pull request that changes the version also builds the sdist and the wheel, installs each of them, solves with it and runs the tests on Apple silicon. If something else was merged since, start *Publish to PyPI* from the Actions tab to repeat this on `main`. That uploads nothing.
+2. Create a GitHub Release whose tag is `vX.Y.Z`, or `vX.Y.Zrc1` for a release candidate, targeting `main`. Publishing the release triggers `publish.yml`, which builds the two files again, compares the tag with their version and its commit with `main`, repeats the checks and uploads the files via Trusted Publishing. The upload needs every check to pass, also the one on Apple silicon, and then an approval in the Actions tab. Approve it only if the run shows these checks. A tag on an older commit runs the workflow of that commit, which may have no checks.
 3. Verify that the sdist and the wheel of the new version are both live at <https://pypi.org/simple/pytopo3d/>. **Do not** trust the JSON API at `/pypi/pytopo3d/json` for this — it is heavily cached and can lag for minutes.
 
 ### If a release fails
 
 Before the upload, PyPI has received nothing. Zenodo archives the release all the same.
 
-- **A network or runner problem.** Choose *Re-run failed jobs*.
+- **No free Mac, or a network problem.** Choose *Re-run failed jobs*, if need be several times. GitHub often has no Mac and then cancels the job on Apple silicon after 15 minutes without a step. That says nothing about the code.
 - **A wrong tag or commit, while the version is right.** A new run keeps both and fails again. Delete the release and its tag, then publish it again with the right ones.
 - **Anything else.** Fix it on `main` and release under the next number. A new run would use the old commit again.
 
