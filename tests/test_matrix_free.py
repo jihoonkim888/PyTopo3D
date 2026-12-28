@@ -65,7 +65,8 @@ def test_gpu_defaults_and_archived_settings(tmp_path):
     path.write_text(json.dumps(gpu.to_dict()))
     pinned = topo.OptimizationSettings.load(path)
     assert pinned.matrix_free is True
-    assert replace(pinned, use_gpu=False, matrix_free=None) == cpu
+    assert replace(pinned, use_gpu=None, matrix_free=None) == cpu
+    assert replace(pinned, use_gpu=False, matrix_free=None) == replace(cpu, use_gpu=False)
     # 0.6.1 wrote null for its CPU default, which was a direct solver.
     path.write_text('{"use_gpu": false, "matrix_free": null}')
     assert topo.OptimizationSettings.load(path).matrix_free is False

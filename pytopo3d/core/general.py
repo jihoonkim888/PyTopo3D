@@ -1,7 +1,7 @@
 """Optimize with several loads, limits, gravity, rules for the shape or your own goal.
 
 The loop in optimizer.py makes one compliance small under one volume. This one hands any
-goal and any number of limits to the method of moving asymptotes. It runs on the CPU.
+goal and any number of limits to the method of moving asymptotes. MMA uses NumPy with CPU or CUDA elasticity.
 """
 
 import hashlib
@@ -13,9 +13,10 @@ import numpy as np
 
 from ..utils.assembly import incident_nodes
 from ._matrix_free_cpu import Cone
+from ._timing import current, measure
 from .connectivity import _connectivity, _interfaces
 from .mma import MMA
-from .optimizer import OptimizationError, _boundary, _evaluator, _warn
+from .optimizer import OptimizationError, _boundary, _evaluator, _resolve_backend, _warn
 from .physical import DensityMap, _physical_density, initial_value, stages
 from .printing import AXES, unsupported
 from .shaping import Shaping, weights_with_void_outside
@@ -61,13 +62,62 @@ class State:
         ev = model.ev
         self._modulus = ev.Emin + (ev.E0 - ev.Emin) * density**power
         self._slope = power * (ev.E0 - ev.Emin) * density ** (power - 1)
-        self._forces = [f + model.weight(density) for f in model.forces]
+        weight = model.weight(density)
+        self._forces = [f + weight for f in model.forces]
+        self._prepared = None
+        self._load_residuals = {}
         self._residual, self._count = 0.0, 0
-        self._u = self._solve(self._forces, [("load", k) for k in model.names])
+        keys = [("load", k) for k in model.names]
+        self._u = self._solve(self._forces, keys) if model.basis is None else self._combine(keys)
 
-    def _solve(self, loads, keys):
+    def _combine(self, keys):
+        """Only fixed forces on this exact design may share a load basis."""
+        model = self._model
+        basis, combinations = model.basis
+        fields = [None] * len(keys)
+        solved = self._solve([self._forces[i] for i in basis], [keys[i] for i in basis])
+        for i, u in zip(basis, solved):
+            fields[i] = u
+        verify = model.ev.load_checker(self._modulus)
+        rejected = []
+        for i, weights in combinations.items():
+            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                u = sum(a * field for a, field in zip(weights, solved))
+            res = measure("check_load", verify, self._forces[i], u) if np.isfinite(u).all() else None
+            model.saved["checked"] += 1
+            if res is None:
+                rejected.append(i)
+                continue
+            fields[i] = self._starts[keys[i]] = u
+            self._load_residuals[keys[i][1]] = res
+            self._residual = max(self._residual, res)
+            model.saved["load"] += 1
+        if rejected:
+            model.saved["rejected"] += len(rejected)
+            fresh = self._solve([self._forces[i] for i in rejected], [keys[i] for i in rejected])
+            for i, u in zip(rejected, fresh):
+                fields[i] = u
+        return fields
+
+    def _solve(self, loads, keys, cases=None):
         ev = self._model.ev
-        fields = ev.respond(self._modulus, loads, [self._starts.get(k) for k in keys])
+        if self._prepared is None:
+            self._prepared = measure("prepare", ev.prepare, self._modulus)
+            self._model.counts["preparations"] += 1
+        starts = [self._starts.get(k) for k in keys]
+        role = keys[0][0]
+        options = {"role": role} if self._model.fused_cg else {}
+        fields = measure(role, self._prepared, loads, starts, **options)
+        profile = current.get()
+        if profile is not None:
+            names = (self._model.problem._case_name(k) for k in cases) if cases else (k[1] for k in keys)
+            profile.right_hand_sides(keys, names, loads, starts, ev.residuals)
+            profile.arrays(keys[0][0] + "_fields", fields)
+            profile.arrays("cached_starts", self._starts.values())
+        for key, residual in zip(keys, ev.residuals, strict=True):
+            self._model.counts[key[0]] += 1
+            if key[0] == "load":
+                self._load_residuals[key[1]] = float(residual)
         self._starts.update(zip(keys, fields))
         self._residual = max(self._residual, ev.residual)
         return fields
@@ -93,7 +143,7 @@ class State:
 
     def _pull(self, adjoint, u):
         """Derivative in the density of a response with this adjoint field."""
-        gradient = -self._slope * self._model.ev.mutual_energy(adjoint, u)
+        gradient = -self._slope * measure("energy", self._model.ev.mutual_energy, adjoint, u)
         return gradient + self._model.sink(adjoint)
 
     def derivative(self, slope, case=None):
@@ -111,24 +161,32 @@ class State:
         keys = [("adjoint", self._count + i) for i in range(len(loads))]
         self._count += len(loads)
         moving = [i for i, load in enumerate(loads) if load.any()]
-        fields = self._solve([loads[i] for i in moving], [keys[i] for i in moving]) if moving else []
+        if not moving:
+            return gradients
+        fields = self._solve([loads[i] for i in moving], [keys[i] for i in moving], [cases[i] for i in moving])
         for i, field in zip(moving, fields):
             gradients[i] = self._pull(field, self._u[self._index(cases[i])])
         return gradients
+
+    def _work(self, k):
+        return float((self._forces[k] * self._u[k]).sum())
+
+    def _load_size(self, k):
+        return self._model.sizes[k] + self._model.heaviness * float(self._density.sum())
 
     def compliance(self, case=None):
         """Work of the forces of a case and its derivative in the density."""
         k = self._index(case)
         u, model = self._u[k], self._model
-        value = float((self._forces[k] * u).sum())
-        gradient = -self._slope * model.ev.mutual_energy(u, u) + 2 * model.sink(u)
+        value = self._work(k)
+        gradient = -self._slope * measure("energy", model.ev.mutual_energy, u, u) + 2 * model.sink(u)
         return value, gradient
 
     def deflection(self, case=None):
         """Mean displacement along the load of a case and its derivative in the density."""
         k, model = self._index(case), self._model
         value, gradient = self.compliance(self.cases[k])
-        size = model.sizes[k] + model.heaviness * float(self._density.sum())
+        size = self._load_size(k)
         return value / size, gradient / size - value / size**2 * model.heaviness * model.available
 
     def largest_displacement(self, case=None):
@@ -186,6 +244,7 @@ class Limit:
 
     def __init__(self, name, at_most, smooth, exact=None, slope=None):
         self.name, self.at_most, self.smooth, self.slope = name, at_most, smooth, slope
+        self.same_value = exact is None
         self.exact = exact or (lambda state: float(smooth(state)[0]))
         self.margin, self.ratio, self.steady = 1.0, 1.0, True
         self.restart()
@@ -194,9 +253,9 @@ class Limit:
         """Follow at once again, after a sharper projection moved the two apart."""
         self.pace, self.last = 1.0, 0.0
 
-    def renew(self, state, value):
+    def renew(self, state, value, *, same_state=False):
         """Compare the two values, and return how far the exact one is above the bound."""
-        own = self.exact(state)
+        own = value if same_state and self.same_value else self.exact(state)
         if own > 1e-6 * self.at_most and value > 0:
             self.ratio = value / own
             gap = float(np.log(np.clip(self.ratio, 1e-3, SOFTER) / self.margin))
@@ -210,10 +269,13 @@ class Limit:
 class Model:
     """Everything about a problem that stays the same while the design changes."""
 
-    def __init__(self, problem, settings):
+    def __init__(self, problem, settings, *, reuse=False):
+        self.reuse = reuse
+        self.saved = dict(load=0, adjoint=0, checked=0, rejected=0)
         d = problem.domain
         ny, nx, nz = d.shape
         self.problem, self.pitch = problem, d.pitch
+        self.fused_cg = settings.cuda_fused_cg
         self.available = (~problem.obstacle_mask).astype(float)
         self.count = int(self.available.sum())
         self.names = list(problem.cases)
@@ -240,10 +302,37 @@ class Model:
         if problem._thickness:
             radius = max(radius, problem._thickness / d.pitch + MARGIN)
         self.cut = THIN if problem._thickness else FIRM if settings.projection else 0.5
-        self.ev, self.solver = _evaluator(
-            d.shape, radius, obstacle, solid if solid.any() else None, ndof, F, free, False,
-            **problem.material._elastic, pitch=d.pitch, matrix_free=settings.matrix_free,
-        )
+        if settings.use_gpu:
+            if not _resolve_backend(True, settings.matrix_free):
+                raise ValueError("MMA on CUDA requires the matrix-free solver")
+            from ._cuda_cases import CudaResponses
+
+            elastic = problem.material._elastic
+            scale = elastic["young_modulus"] * d.pitch
+            if not (np.isfinite(scale) and scale * 1e-9 >= np.finfo(float).tiny):
+                raise ValueError("Rescale young_modulus or pitch to fit float64 stiffness")
+            self.ev = CudaResponses(
+                d.shape, radius, solid, self.moves, scale, elastic["poisson_ratio"], settings.cuda_devices,
+                fused_cg=self.fused_cg, fallback=settings.cuda_solver_fallback,
+            )
+            for worker in self.ev.workers:
+                worker.system.use_graph = settings.cuda_graph
+                worker.system.allow_graph_fallback = settings.cuda_graph_fallback
+            self.solver = "CuPy CG + Galerkin multigrid (GPU), matrix-free H8, CPU shaping and MMA"
+            if self.fused_cg:
+                self.solver = "CuPy fused CG + Galerkin multigrid (GPU), matrix-free H8, CPU shaping and MMA"
+        else:
+            self.ev, self.solver = _evaluator(
+                d.shape, radius, obstacle, solid if solid.any() else None, ndof, F, free, False,
+                **problem.material._elastic, pitch=d.pitch, matrix_free=settings.matrix_free,
+            )
+            if settings.metal_preconditioner:
+                from ._metal import smoother
+
+                self.ev.system.metal = smoother(self.ev.system)
+                self.solver += " + Metal fine-grid smoothing"
+            if settings.matrix_free is not None and not settings.matrix_free:
+                self.solver = "SciPy SuperLU (CPU, assembled, shared factorization)"
         if problem._thickness:
             # Along an axis with less room than the thickness the rule can only shape the others.
             thinner = [axis for axis, n in enumerate(d.shape) if n * d.pitch < problem._thickness]
@@ -259,6 +348,12 @@ class Model:
         # and with a printing direction the reserved cells give way until something carries them.
         self.plain = self.cut == 0.5 and not (self.shaping.layers and solid.any())
         self.starts, self.nominal_starts = {}, {}
+        self.basis = None
+        if reuse and weight is None and hasattr(self.ev, "load_checker"):
+            from ._load_basis import independent
+
+            self.basis = independent(self.forces)
+        self.counts = dict(preparations=0, load=0, adjoint=0)
         self._terms()
 
     def weight(self, density):
@@ -282,7 +377,11 @@ class Model:
         p = self.problem
         self.limits = []
         if p.volume_fraction is not None:
-            self.limits.append(Limit("volume", p.volume_fraction, None, lambda state: self.volume(state._density)))
+            # A closure over self would keep the model and its device buffers
+            # alive until the next cyclic garbage collection in a batch run.
+            self.limits.append(Limit(
+                "volume", p.volume_fraction, None, lambda state: state._model.volume(state._density)
+            ))
         for limit in p._limits:
             for case in [limit["case"]] if limit["case"] else self.names:
                 self.limits.append(_built_in(limit, case, len(self.names) > 1))
@@ -299,10 +398,11 @@ class Model:
         # The volume is known without a second look. So is everything if the optimizer sees the design.
         self.sure = self.plain or all(li.smooth is None for li in self.limits)
 
-    def _weighted(self, state):
+    @staticmethod
+    def _weighted(state):
         total, gradient = 0.0, 0.0
-        for name in self.names:
-            w = self.problem._case_weights.get(name, 1.0)
+        for name in state.cases:
+            w = state._model.problem._case_weights.get(name, 1.0)
             c, dc = state.compliance(name)
             total, gradient = total + w * c, gradient + w * dc
         return total, gradient
@@ -328,10 +428,16 @@ class Model:
         found = _evaluate(state, others)
         over = [value for value, _ in limits]
         if others and (fresh or self.plain):
+            # Release the hierarchy before preparing a different design.
+            # On the same design, a user limit may request another adjoint.
+            if not self.plain:
+                state._prepared = None
             itself = state if self.plain else State(self, whole, power, self.nominal_starts, whole)
-            over += [li.renew(itself, value) for li, (value, _) in zip(others, found)]
+            over += [li.renew(itself, value, same_state=self.reuse and self.plain)
+                     for li, (value, _) in zip(others, found)]
         else:  # an estimate
             over += [value / (li.at_most * li.ratio) - 1 for li, (value, _) in zip(others, found)]
+        state._prepared = None
         for li, (value, gradient) in zip(others, found):
             bound = li.at_most * li.margin
             limits.append((value / bound - 1, back(gradient) / bound))
@@ -347,20 +453,31 @@ class Model:
     def report(self, rho, power):
         """Values of a finished design itself. The thinned design only served the search."""
         state = State(self, rho, power, dict(self.starts))  # leaves the starts of the search alone
-        cases = {
-            name: {
-                "compliance": state.compliance(name)[0],
-                "deflection": state.deflection(name)[0],
+        # Built-in outputs need values only. Keep the full public response
+        # contract for user functions, which may ask for arbitrary derivatives.
+        cases = {}
+        weight = self.problem._own_weight(rho)
+        for k, (name, forces) in enumerate(self.problem.cases.items()):
+            work = state._work(k)
+            cases[name] = {
+                "residual": state._load_residuals[name],
+                "compliance": work,
+                "deflection": work / state._load_size(k),
                 "largest_displacement": state._farthest(name),
-                "force": (forces + self.problem._own_weight(rho)).sum((0, 1, 2)).tolist(),
+                "force": (forces + weight).sum((0, 1, 2)).tolist(),
             }
-            for name, forces in self.problem.cases.items()
-        }
         limits = []
         for li in self.limits:
             value = li.exact(state)
             limits.append(dict(name=li.name, value=value, at_most=li.at_most, met=bool(value <= li.at_most * (1 + MET))))
-        goal = max(float(f(state)[0]) for f in self.parts) if self.parts else self.volume(rho)
+        if self.problem._own_goal:
+            goal = float(self.parts[0](state)[0])
+        elif not self.parts:
+            goal = self.volume(rho)
+        elif self.problem._combine == "sum" and len(cases) > 1:
+            goal = sum(self.problem._case_weights.get(name, 1.0) * c["compliance"] for name, c in cases.items())
+        else:
+            goal = max(c["deflection"] for c in cases.values())
         return goal, cases, limits, state._residual
 
 
@@ -423,7 +540,13 @@ def _evaluate(state, limits):
     waiting = [(li, *li.slope(state)) for li in limits if li.slope]
     gradients = state._derivatives([w[2] for w in waiting], [w[3] for w in waiting]) if waiting else []
     solved = {li: (w[0], gradient) for (li, *w), gradient in zip(waiting, gradients)}
-    return [solved[li] if li in solved else _checked(li.smooth(state), li.smooth) for li in limits]
+    result = []
+    for li in limits:
+        before = state._model.counts["adjoint"]
+        result.append(solved[li] if li in solved else _checked(li.smooth(state), li.smooth))
+        if state._model.reuse and state._model.plain and li.same_value:
+            state._model.saved["adjoint"] += state._model.counts["adjoint"] - before
+    return result
 
 
 def _checked(pair, function):
@@ -454,18 +577,19 @@ def _check_settings(settings):
             raise ValueError(f"{name} is out of range: {value!r}")
 
 
-def optimize_general(problem, settings, *, initial_guess=None, callback=None):
+def optimize_general(problem, settings, *, initial_guess=None, callback=None, reuse=False):
     """Solve a problem that top3d cannot express. Returns the density and the info of a Result."""
     _check_settings(settings)
-    if settings.use_gpu:
-        raise ValueError("Problems with load cases, limits, gravity or rules for the shape run on the CPU. Set use_gpu=False")
+    if settings.use_gpu and settings.matrix_free is not None and not settings.matrix_free:
+        raise ValueError("MMA on CUDA requires the matrix-free solver")
+    _resolve_backend(settings.use_gpu, settings.matrix_free)
     if callback is not None and not callable(callback):
         raise ValueError("callback must be callable")
     schedule = stages(
         settings.penal, settings.projection or problem._thickness is not None, settings.projection_beta,
         settings.beta_continuation, settings.penal_continuation, settings.continuation_interval,
     )
-    model = Model(problem, settings)
+    model = measure("setup", Model, problem, settings, reuse=reuse)
     free = model.shaping.free
     fixed_design = not free.any()
     if fixed_design:  # nothing to wait for
@@ -559,7 +683,7 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
                     history.add(best[3], now.rho, True)
                 break
             following = x.copy()
-            following[free] = now.step(mma, x, free, scale)
+            following[free] = measure("update", now.step, mma, x, free, scale)
             change = float(np.abs(following - x).max(initial=0.0))
             if not final_stage and step + 1 == schedule[stage + 1][0]:
                 stage += 1
@@ -575,7 +699,7 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
         hanging = 0
         if problem._upward:
             hanging = int(unsupported(now.rho >= 0.5, problem._upward, problem.obstacle_mask)[problem.solid_mask].sum())
-        goal, cases, limits, residual = model.report(now.rho, power)
+        goal, cases, limits, residual = measure("report", model.report, now.rho, power)
     except (RuntimeError, ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
         if calling_user:
             raise
@@ -600,6 +724,18 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
             "Connectivity at density 0.5: %d components, %d missing loaded nodes, %d lost support patches, load path: %s",
             contact["components"], contact["missing_load_nodes"], contact["lost_support_patches"], contact["load_path"],
         )
+    graph_info = {}
+    if model.fused_cg:
+        graph_info["cuda_fused_cg"] = model.ev.fused_cg_summary()
+    if settings.cuda_graph:
+        workers = model.ev.workers
+        graph_info["cuda_graph"] = sum(w.system.graph.calls for w in workers if w.system.graph)
+        reasons = {w.device: w.system.graph_unavailable for w in workers if w.system.graph_unavailable}
+        if model.fused_cg:
+            graph_info["cuda_graph"] += sum(w.fast.calls for w in workers)
+            reasons.update({w.device: w.fast.graph_unavailable for w in workers if w.fast.graph_unavailable})
+        if reasons:
+            graph_info["cuda_graph_fallback"] = reasons
     return now.rho, dict(
         history.kept,
         stop_reason=reason,
@@ -613,6 +749,11 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None):
         fixed_design=fixed_design,
         solver=model.solver,
         update="MMA",
+        analysis_counts=dict(model.counts),
+        reuse_counts=dict(model.saved),
+        **graph_info,
+        **(dict(cuda_devices=list(model.ev.devices), rhs_by_device=model.ev.loads_by_device)
+           if settings.use_gpu else {}),
         goal=model.goal,
         objective=goal,
         cases=cases,

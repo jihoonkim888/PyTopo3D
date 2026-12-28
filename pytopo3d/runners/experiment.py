@@ -111,7 +111,7 @@ def execute_optimization(
     animation_frequency: int = 10,
     logger: logging.Logger = None,
     combined_obstacle_mask: Optional[np.ndarray] = None,
-    use_gpu: bool = False,
+    use_gpu: bool | None = None,
     return_info: bool = False,
     *,
     solid_mask=None,
@@ -125,6 +125,7 @@ def execute_optimization(
     convergence_steps: int = 3,
     matrix_free: Optional[bool] = None,
     gain_tolerance: Optional[float] = None,
+    acceleration: str = "auto",
 ) -> Tuple[np.ndarray, Optional[Dict], float]:
     """
     Run the topology optimization process.
@@ -195,6 +196,7 @@ def execute_optimization(
         save_history=create_animation,
         history_frequency=animation_frequency,
         use_gpu=use_gpu,
+        acceleration=acceleration,
         matrix_free=matrix_free,
         return_info=return_info,
         solid_mask=solid_mask,

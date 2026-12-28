@@ -19,6 +19,7 @@ except ImportError:
     HAS_CUPY = False
 
 from ._matrix_free import V, stencil
+from ._timing import measure
 
 if HAS_CUPY:
     _TOL = "rtol" if "rtol" in inspect.signature(cg).parameters else "tol"
@@ -235,8 +236,8 @@ class Level:
         self.tab = [cp.asarray(trilinear(v)) for v in V]
         self.steps = 0
 
-    def mult(self, x):
-        b = cp.empty_like(x)
+    def mult(self, x, out=None):
+        b = cp.empty_like(x) if out is None else out
         if self.base is not None:
             self.stencil(grid(self.N), (256,), (self.mat, x, self.mask, b))
         else:
@@ -309,8 +310,8 @@ class Level:
         prod = (R @ T).reshape(-1, 24, 24)
         dest += (T.T @ prod)[:, self.tri[0], self.tri[1]].reshape(dest.shape)
 
-    def coarsen(self, x):
-        r = cp.empty(self.child.sz, S)
+    def coarsen(self, x, out=None):
+        r = cp.empty(self.child.sz, S) if out is None else out
         down(grid(self.child.N), (256,), (*self.dims, *self.child.dims, x, r))
         return r
 
@@ -333,18 +334,43 @@ class Level:
         return v
 
 
-def solve(m):
-    """Check the true FP64 residual, including after a warm start or retry."""
+def prepare(m):
+    """Refresh the hierarchy once for a new modulus field."""
     if m.pre is None:
         m.pre = Level((m.nx, m.ny, m.nz), m)
     m.pre.setup()
+    if m.use_graph:
+        if m.graph is None:
+            from ._cuda_graph import GraphUnsupported, capture
+
+            try:
+                m.graph = capture(m.pre)
+            except GraphUnsupported as exc:
+                if not m.allow_graph_fallback:
+                    raise
+                m.use_graph = False
+                m.graph_unavailable = str(exc)
+                logging.getLogger(__name__).warning("Using plain CUDA on this device: %s", exc)
+        else:
+            m.graph.refresh()
+
+
+def solve(m, *, prepared=False, tolerance=1e-5):
+    """Check the true FP64 residual, including after a warm start or retry."""
+    if not prepared:
+        measure("hierarchy", prepare, m)
 
     def cycle(z):
         return m.pre.cycle(z.astype(S)).astype(D)
 
-    M = LinearOperator((m.n3, m.n3), matvec=cycle, dtype=D)
+    M = LinearOperator((m.n3, m.n3), matvec=m.graph if m.use_graph else cycle, dtype=D)
     operator = LinearOperator((m.n3, m.n3), matvec=m.mul, dtype=D)
     rhs_norm = cp.linalg.norm(m.b)
+
+    def relative_operator():
+        return LinearOperator(
+            (m.n3, m.n3), matvec=lambda x: m.mul(x, relative=True), dtype=D
+        )
 
     # Match the assembled solver: require successful CG termination and
     # a separate full-operator error check regardless of preconditioner.
@@ -365,10 +391,15 @@ def solve(m):
         return u, rc, res
 
     m.used_jacobi = False
-    u, rc, res = attempt(M, m.previous, 1e-5, 1200)
+    u, rc, res = attempt(M, m.previous, tolerance, 1200)
     if rejected(rc, res):
+        if rc == 0 and 1e-4 < res < 1:
+            # Keep the same H8 equations and acceptance bound. On a nearly
+            # detached piece, form forces from relative displacements during
+            # the retries to avoid cancellation of large translations.
+            operator = relative_operator()
         best, first = u, res
-        u, rc, res = attempt(M, best if first < 1 else None, 5e-6, 1500)
+        u, rc, res = attempt(M, best if first < 1 else None, tolerance / 2, 1500)
         if rejected(rc, res):
             # The fine operator and Jacobi fallback both use double precision.
             jac = LinearOperator(
@@ -383,9 +414,29 @@ def solve(m):
             m.used_jacobi = True
             logging.getLogger(__name__).warning("Retrying matrix-free CG with Jacobi")
             u, rc, res = attempt(jac, best, 1e-5, 5000)
-            if rejected(rc, res):
+            # A successful iteration can still leave a large true residual
+            # on near-rigid pieces. Solve for that small correction separately
+            # before combining it with the much larger displacement.
+            if rc != 0 or not res < 1:
                 raise RuntimeError(
                     f"Matrix-free CG failed (code {rc}, relative residual {res:.3g})"
+                )
+    # A small residual on a nearly floating piece may still do substantial
+    # work because its displacement is enormous. Test u' (b - K u) against
+    # the external work. Solve once for the missing forces in that case.
+    if res > 1e-5:
+        stable = relative_operator()
+        missing = m.b - stable @ u
+        if res > 1e-4 or float(cp.abs(u @ missing)) > 1e-4 * float(cp.abs(u @ m.b)):
+            correction, rc = cg(
+                stable, missing, M=M, **{_TOL: tolerance}, atol=0.0, maxiter=1500
+            )
+            u = u + correction
+            missing = m.b - stable @ u
+            res = float(cp.linalg.norm(missing) / rhs_norm)
+            if rejected(rc, res) or not float(cp.abs(u @ missing)) <= 1e-4 * float(cp.abs(u @ m.b)):
+                raise RuntimeError(
+                    f"Matrix-free CG failed the work check (code {rc}, relative residual {res:.3g})"
                 )
     m.previous = u
     return u, res

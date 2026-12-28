@@ -95,6 +95,31 @@ def test_rejected_residual_and_bounded_retries(monkeypatch):
     assert calls == [1200, 1500, 5000]
 
 
+@pytest.mark.parametrize("graph", [False, True])
+def test_residual_work_on_nearly_floating_pieces(graph):
+    from scripts.compare_cpu_solvers import random_problem
+
+    # These two binary fields can pass the norm test but miss the work on
+    # a component held only by the small void stiffness.
+    rng = np.random.default_rng(0)
+    index = 0
+    while index < 265:
+        problem = random_problem(rng, True)
+        if problem is None:
+            continue
+        index += 1
+        if index not in (247, 265):
+            continue
+        args, material, rho = problem
+        cpu, _ = _evaluator(*args, matrix_free=True, **material)
+        gpu, _ = _evaluator(*args[:-1], True, matrix_free=True, **material)
+        gpu.system.use_graph = graph
+        reference, _, _ = cpu.evaluate(rho, 3.0)
+        value, _, _ = gpu.evaluate(cp.asarray(rho), 3.0)
+        assert gpu.residual <= 1e-4
+        assert value == pytest.approx(reference, rel=1e-4, abs=1e-6)
+
+
 def test_rescaled_load_and_stiffness():
     opts = bar(tension=6e-10)
     mask, _, ndof, f, free, _ = _boundary(4, 2, 3, None, None, None, None, **opts)

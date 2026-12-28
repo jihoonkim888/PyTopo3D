@@ -37,7 +37,7 @@ def main():
     args = parse_args()
 
     try:
-        _resolve_backend(args.gpu, args.matrix_free)
+        _resolve_backend(args.gpu or args.acceleration == "cuda", args.matrix_free)
         # Setup experiment, logging and results manager
         logger, results_mgr = setup_experiment(
             verbose=args.verbose,
@@ -134,7 +134,7 @@ def main():
             animation_frequency=getattr(args, "animation_frequency", 10),
             logger=logger,
             combined_obstacle_mask=combined_obstacle_mask,
-            use_gpu=args.gpu, matrix_free=args.matrix_free,
+            use_gpu=True if args.gpu else None, acceleration=args.acceleration, matrix_free=args.matrix_free,
             return_info=True,
             solid_mask=solid_mask,
             preserve_loads=args.preserve_loads,
@@ -220,10 +220,12 @@ def main():
                        preserve_boundaries=args.preserve_boundaries,
                        animation_requested=args.create_animation, animation_created=bool(gif_path))
         stl_path = Path(results_mgr.experiment_dir) / "optimized_design.stl" if stl_exported else None
+        execution = history.get("execution", {})
+        metrics["execution"] = execution
         if args.assess_quality or args.verify:
             quality = assess_design(
                 xPhys, volfrac=args.volfrac, penal=history["penal"], threshold=args.stl_level,
-                **boundary, stl_path=stl_path, use_gpu=args.gpu, matrix_free=args.matrix_free,
+                **boundary, stl_path=stl_path, use_gpu=execution.get("device") == "cuda", matrix_free=args.matrix_free,
             )
             metrics["quality"] = quality
             metrics["verification"] = verification_summary(

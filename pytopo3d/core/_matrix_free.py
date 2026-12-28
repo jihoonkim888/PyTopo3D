@@ -73,7 +73,7 @@ V = np.array(
 )
 
 
-def stencil(ke, nx, ny, nz, single=False):
+def stencil(ke, nx, ny, nz, single=False, *, relative=False):
     """Generate the node gather and energy kernels for a cubic H8 grid.
 
     Group equal-magnitude entries by sign pattern. Each displacement and
@@ -100,7 +100,10 @@ def stencil(ke, nx, ny, nz, single=False):
         t = int(np.dot(d, stride))
         code.append("{")
         for k in range(3):
-            code.append(f"const double x{k}=x[i+({t + k * N})];")
+            # A uniform translation contributes zero force. Take differences
+            # before summing blocks when checking a very large displacement.
+            shift = f"-x[i+{k * N}]" if relative else ""
+            code.append(f"const double x{k}=x[i+({t + k * N})]{shift};")
         sums = {}
         terms = []
         for j, z in enumerate(("u", "v", "w")):
@@ -132,21 +135,32 @@ def stencil(ke, nx, ny, nz, single=False):
     code.append("}")
     code.extend(
         [
-            'extern "C" __global__ void energy(const double* __restrict__ x, const double* __restrict__ K, double* __restrict__ y){',
+            'extern "C" __global__ void energy(const double* x, const double* v, const double* __restrict__ K, double* __restrict__ y){',
             f"int t=blockIdx.x*blockDim.x+threadIdx.x; if(t>={nx * ny * nz})return;",
-            f"int i=t%{nx}+1+(1+t/{nx}%{ny})*{X}+(1+t/{nx * ny})*{X * Y}; double s[24];",
+            f"int i=t%{nx}+1+(1+t/{nx}%{ny})*{X}+(1+t/{nx * ny})*{X * Y}; double s[24], a[24];",
         ]
     )
     for k, off in enumerate(offsets):
         for j in range(3):
-            code.append(f"s[{3 * k + j}]=x[i+{off + j * N}];")
+            code.append(f"s[{3 * k + j}]=x[i+{off + j * N}];a[{3 * k + j}]=v[i+{off + j * N}];")
+    # As in H8System._strained, remove the rigid part from both fields.
+    # Computing u' K v directly loses strain energy on nearly floating pieces.
+    for field in ("s", "a"):
+        code.append("{")
+        code.append(f"const double rx={field}[11]-{field}[2],ry={field}[2]-{field}[5],"
+                    f"rz={field}[4]-{field}[1];")
+        for k in range(7, -1, -1):
+            x, y, z = V[k]
+            for j, rotation in enumerate((f"ry*{z}-rz*{y}", f"rz*{x}-rx*{z}", f"rx*{y}-ry*{x}")):
+                code.append(f"{field}[{3*k+j}]=({field}[{3*k+j}]-{field}[{j}])-({rotation});")
+        code.append("}")
     code.extend(
         [
             "double z=0.;",
             "#pragma unroll 4",
             "for (int j=0;j<24;j++){double sum=0.;",
             "#pragma unroll",
-            "for(int k=0;k<24;k++)sum+=s[k]*K[j*24+k];z+=sum*s[j];}",
+            "for(int k=0;k<24;k++)sum+=s[k]*K[j*24+k];z+=sum*a[j];}",
             "y[t]=z;}",
         ]
     )
@@ -182,6 +196,7 @@ class H8:
         self.KE = lk_H8(nu)
         self.devK = cp.asarray(np.ascontiguousarray(self.KE))
         self.kernel, self.ekern = stencil(self.KE, nx, ny, nz)
+        self.relative_kernel = None
         self.mat = cp.zeros(self.ss)
         self.mask = cp.zeros((3,) + self.ss)
         self.rhs = cp.zeros_like(self.mask)
@@ -193,10 +208,17 @@ class H8:
         self.n3 = self.N * 3
         self.previous = None
         self.pre = None
+        self.use_graph = False
+        self.allow_graph_fallback = False
+        self.graph_unavailable = None
+        self.graph = None
 
-    def mul(self, x):
+    def mul(self, x, *, relative=False):
+        if relative and self.relative_kernel is None:
+            self.relative_kernel, _ = stencil(self.KE, self.nx, self.ny, self.nz, relative=True)
+        kernel = self.relative_kernel if relative else self.kernel
         dest = cp.empty_like(x)
-        self.kernel(((self.N + 127) // 128,), (128,), (self.mat, x, self.mask, dest))
+        kernel(((self.N + 127) // 128,), (128,), (self.mat, x, self.mask, dest))
         return dest
 
     def set(self, q):
@@ -225,12 +247,14 @@ class H8:
         if displacement_scale != 1:
             u = u * displacement_scale
         energy = cp.empty((self.nz, self.ny, self.nx))
-        self.ekern(((energy.size + 127) // 128,), (128,), (u, self.devK, energy))
+        self.ekern(((energy.size + 127) // 128,), (128,), (u, u, self.devK, energy))
         return energy.transpose(1, 2, 0), residual
 
 
 class MatrixFreeEvaluator(DensityEvaluator):
     """Full-grid elasticity with a Galerkin preconditioner, no assembled fine CSR."""
+
+    system_type = H8
 
     def __init__(
         self, shape, rmin, obstacle_mask, solid_mask, ndof, F, free, scale, nu
@@ -267,7 +291,7 @@ class MatrixFreeEvaluator(DensityEvaluator):
         # Reaction-only loads must not overflow when scaling the free RHS.
         rhs = np.zeros_like(F, dtype=float)
         rhs[free] = F[free] / self.load_scale
-        self.system = H8(shape, nu, reshape(rhs), reshape(dofs))
+        self.system = self.system_type(shape, nu, reshape(rhs), reshape(dofs))
 
     def _energy(self, modulus):
         if self.stiffness_scale != 1:

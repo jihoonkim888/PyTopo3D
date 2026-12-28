@@ -24,6 +24,7 @@ from scipy.sparse.linalg import splu
 from pytopo3d.utils.stiffness import lk_H8
 
 from .evaluator import DensityEvaluator
+from ._timing import measure
 
 NAME = "NumPy CG + Galerkin multigrid (CPU), matrix-free H8, FFT cone"
 
@@ -293,6 +294,7 @@ class H8System:
 
     def __init__(self, shape, K, F, free):
         self.shape = tuple(shape)
+        self.metal = None
         self.grid = (3,) + tuple(np.add(self.shape, 1))
         self.K = np.ascontiguousarray(K, dtype=float)
         self.free = np.asarray(free, dtype=bool).ravel().copy()
@@ -346,13 +348,13 @@ class H8System:
             corner[:] = x[(slice(None),) + view]
         return v.reshape(24, -1)
 
-    def _apply(self, x, E, K=None):
+    def _apply(self, x, E, K=None, *, relative=False):
         """Stiffness times a nodal field, restricted to the free components."""
         K = self.K if K is None else K
         x = x.reshape(self.grid)
         y = np.zeros(self.grid)
         for a, b in self.slabs:
-            v = self._gather(x, a, b)
+            v = self._strained(x, a, b) if relative else self._gather(x, a, b)
             f = _product(K, v, self._buffers[1, : v.size].reshape(v.shape))
             f *= E[a:b].ravel()
             part = y[:, a : b + 1]
@@ -394,6 +396,8 @@ class H8System:
             d[active] = s[active] / (abs(A) @ s)[active]
             multiply = A.dot
         below = self._cycle(E, scale, level + 1, coarse)
+        if level == 0 and self.metal is not None:
+            return self.metal(E, d, P, R, below)
         d4 = 4 * d
 
         def apply(r):
@@ -521,7 +525,16 @@ class H8System:
         """
         return self._guarded(lambda shared: self._solve(shared, weight), E)
 
-    def respond(self, E, loads, starts):
+    def prepare(self, E):
+        """Freeze a stiffness field for primal and subsequent adjoint loads."""
+        shared = self._guarded(lambda data: data, np.array(E, dtype=float, order="C", copy=True))
+
+        def respond(loads, starts):
+            return self.respond(shared[0], loads, starts, _shared=shared)
+
+        return respond
+
+    def respond(self, E, loads, starts, *, _shared=None):
         """Displacements under several loads on the same moduli, as flat fields.
 
         starts holds a displacement to begin from for each load, or None. residual is
@@ -532,6 +545,10 @@ class H8System:
             raise ValueError("Pass one start for every load")
 
         def each(shared):
+            if len(loads) == 0:
+                self.residuals, self.residual, self.iterations = (), 0.0, 0
+                return []
+
             def one(load, start):
                 if not np.any(np.ravel(load)[self.free]):
                     return np.zeros(self.free.size), 0.0, 0
@@ -548,18 +565,19 @@ class H8System:
                 with ThreadPoolExecutor(workers) as pool:
                     found = list(pool.map(one, loads, starts))
             fields, residuals, iterations = zip(*found)
+            self.residuals = tuple(residuals)
             self.residual, self.iterations = max(residuals), sum(iterations)
             return list(fields)
 
-        return self._guarded(each, E)
+        return self._guarded(each, E, _shared)
 
-    def _guarded(self, work, E):
+    def _guarded(self, work, E, shared=None):
         E = np.ascontiguousarray(E, dtype=float)
         if E.shape != self.shape or not (E.min() > 0 and np.isfinite(E.max())):
             raise ValueError(f"Expected finite positive moduli of shape {self.shape}")
         try:
             with np.errstate(**STRICT):
-                return work(self._share(E))
+                return work(measure("hierarchy", self._share, E) if shared is None else shared)
         except (ArithmeticError, np.linalg.LinAlgError) as exc:
             raise RuntimeError("Matrix-free elasticity left the floating-point range") from exc
 
@@ -641,11 +659,17 @@ class H8System:
             self.residual = np.sqrt(_dot(r, r) / load[0])
             # Leave out what rounding may cause where these forces meet.
             forces = np.abs(b) + self._apply(np.abs(u), modulus, np.abs(self.K)) / self.peak
-            rest = np.sign(r) * np.maximum(np.abs(r) - 64 * EPS * forces, 0)
             # A loaded piece that hangs in void moves so far that rounding alone exceeds
             # the target. Accept that level, and only that.
             reach = largest * np.sqrt(_dot(u, u) / load[0]) / unit
             level = min(ROUNDING_LIMIT, max(TOLERANCE, 128 * EPS * (1 + reach)))
+            if self.residual > level and level == ROUNDING_LIMIT:
+                # A stiff island may translate by millions of cell widths. H8
+                # annihilates rigid motion. Subtract it before forming forces
+                # so its roundoff does not swamp the true residual.
+                r = (self.F - self._apply(u, modulus, relative=True)) / self.peak
+                self.residual = np.sqrt(_dot(r, r) / load[0])
+            rest = np.sign(r) * np.maximum(np.abs(r) - 64 * EPS * forces, 0)
             if self.residual <= level and size(rest) <= TOLERANCE:
                 energy = self._energy(settled)
                 if weight is None:
@@ -702,11 +726,28 @@ class MatrixFreeEvaluator(DensityEvaluator):
         ny, nx, nz = self.shape
         return self.system.previous.reshape(3, nz + 1, ny + 1, nx + 1).transpose(2, 3, 1, 0)
 
-    def respond(self, modulus, loads, starts):
-        starts = [None if u is None else np.ravel(u) for u in starts]
-        fields = self.system.respond(modulus.transpose(2, 0, 1), loads, starts)
-        self.residual = self.system.residual
-        return [u.reshape(self.system.grid) for u in fields]
+    def prepare(self, modulus):
+        solve = self.system.prepare(modulus.transpose(2, 0, 1))
+
+        def respond(loads, starts):
+            guesses = [None if u is None else np.ravel(u) for u in starts]
+            fields = solve(loads, guesses)
+            self.residual, self.residuals = self.system.residual, self.system.residuals
+            return [u.reshape(self.system.grid) for u in fields]
+
+        return respond
+
+    def load_checker(self, modulus):
+        from ._load_basis import check
+
+        e = np.ascontiguousarray(modulus.transpose(2, 0, 1))
+        diagonal = self.system._diagonal(e)
+
+        def verify(load, u):
+            applied = self.system._apply(u, e, relative=True)
+            return check(load, u, applied, TOLERANCE, diagonal)
+
+        return verify
 
     def mutual_energy(self, u, v):
         return self.system._energy(u, None if v is u else v).transpose(1, 2, 0)

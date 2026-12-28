@@ -29,12 +29,60 @@ def quick(**options):
     return topo.OptimizationSettings(rmin=1.5, **options)
 
 
+@pytest.mark.parametrize("ratio, expected", [(1.0, True), (1.01, False)])
+def test_verification_checks_limits_even_below_screening_threshold(ratio, expected):
+    problem = arm(None, size=(5, 3, 3), pitch=1.0)
+    problem.force(problem.domain.faces("xmax"), total=(0, 0, -10))
+    full = np.ones(problem.domain.shape)
+    displacement = topo.summary(problem, full)["design"]["largest_displacement"]
+    problem.limit_displacement(displacement / ratio)
+    report = topo.evaluate(problem, full)
+    assert report["flags"] == []
+    assert report["limits"][0]["met"] is expected
+    check = topo.verification_summary(report, "converged")
+    assert check["geometry_passed"] and check["reanalysis_passed"]
+    assert check["limits_met"] is expected
+    assert check["verified"] is expected
+
+
+def test_a_physical_limit_cannot_be_overruled_by_a_passing_binary_check():
+    problem = arm(None, size=(5, 3, 3), pitch=1.0)
+    problem.force(problem.domain.faces("xmax"), total=(0, 0, -10))
+    full = np.ones(problem.domain.shape)
+    upper = topo.summary(problem, full)["design"]["largest_displacement"] * 1.01
+    problem.limit_displacement(upper)
+    # A very slightly gray density passes the screens and becomes a full box at 0.5.
+    field = full * 0.995
+    field[problem.solid_mask] = 1.0
+    limits = Model(problem, quick()).report(field, 3.0)[2]
+    info = dict(stop_reason="converged", penal=3.0, projection_beta=0.0, limits=limits)
+    design = topo.Result(problem, field, info, quick(), problem.fingerprint())
+    report = topo.evaluate(problem, design)
+    assert report["flags"] == []
+    assert report["limits"][0]["met"] and not report["physical_limits"][0]["met"]
+    assert not report["verification"]["verified"]
+
+
+def test_disconnected_solid_is_not_verified_after_convergence():
+    problem = arm(None, size=(5, 3, 3), pitch=1.0)
+    problem.force(problem.domain.faces("xmax"), total=(0, 0, -10))
+    cells = np.ones(problem.domain.shape)
+    cells[:, 2, :] = 0
+    report = topo.evaluate(problem, cells)
+    check = topo.verification_summary(report, "converged")
+    assert not check["geometry_passed"] and not check["verified"]
+
+
 # Responses ------------------------------------------------------------------------
 
 
-def check_gradient(problem, function, *, cases=8, power=3.0, matrix_free=True, tolerance=2e-6):
+def check_gradient(problem, function, *, cases=8, power=3.0, matrix_free=True, tolerance=2e-6, use_gpu=False,
+                   cuda_fused_cg=False):
     """A response of a random design against central differences."""
-    model = Model(problem, topo.OptimizationSettings(rmin=1.0, matrix_free=matrix_free))
+    model = Model(problem, topo.OptimizationSettings(
+        rmin=1.0, matrix_free=matrix_free, use_gpu=use_gpu, cuda_fused_cg=cuda_fused_cg,
+        cuda_solver_fallback=not cuda_fused_cg,
+    ))
     from pytopo3d.core.general import State
 
     rng = np.random.default_rng(1)
@@ -376,15 +424,19 @@ def test_a_light_design_does_not_leave_its_load_behind():
 
 def test_the_best_design_within_the_limits_comes_back():
     """A run that is cut off outside of its limits returns an earlier design that met them."""
+    check_best_design(use_gpu=False)
+
+
+def check_best_design(use_gpu):
     p = arm(None)
     p.force(p.domain.faces("xmax"), total=(0, 0, -10))
     p.limit_displacement(0.3, where="load")
     states = []
-    full = topo.optimize(p, quick(maxloop=60), callback=lambda s: states.append(s))
+    full = topo.optimize(p, quick(maxloop=60, use_gpu=use_gpu), callback=lambda s: states.append(s))
     outside = [s["iteration"] for s in states if s["violation"] > 1e-3]
     met = [s["iteration"] for s in states if s["violation"] <= 1e-3]
     cut = next(n for n in outside if met and n > met[0])
-    short = topo.optimize(p, quick(maxloop=cut, save_history=True))
+    short = topo.optimize(p, quick(maxloop=cut, save_history=True, use_gpu=use_gpu))
     assert short.info["stop_reason"] == "maxloop" and short.info["iterations"] == cut
     best = min((s for s in states[:cut] if s["violation"] <= 1e-3), key=lambda s: s["objective"])
     assert short.info["returned_update"] == best["iteration"] < cut
@@ -429,6 +481,10 @@ def test_the_limits_count_for_the_design_that_comes_back(beta):
 
 def test_a_design_between_two_exact_looks_comes_back_too():
     """With a projection the loop only estimates four of five updates. One of them may be the one."""
+    check_intermediate_design(use_gpu=False)
+
+
+def check_intermediate_design(use_gpu):
     p = topo.Problem(topo.Box(1, 1, 1), volume_fraction=0.3)
     p.fix(p.domain.faces("xmin"))
     for case in ("a", "b"):
@@ -437,6 +493,7 @@ def test_a_design_between_two_exact_looks_comes_back_too():
     p.limit_displacement(20 * full, where="load")
     info = topo.optimize(p, topo.OptimizationSettings(
         rmin=1, penal=1, projection=True, projection_beta=8, beta_continuation=False, penal_continuation=False, maxloop=2,
+        use_gpu=use_gpu,
     ), initial_guess=np.full((1, 1, 1), 0.3)).info
     assert info["returned_update"] == 1 and all(limit["met"] for limit in info["limits"])
 
@@ -467,6 +524,10 @@ def within(problem, settings, states):
 ])
 def test_a_run_that_is_cut_off_keeps_a_design_that_met_the_limits(size, room, sharp, cuts):
     """Between two comparisons the loop only estimates where a design is. Only the design itself counts."""
+    check_cut_off(size, room, sharp, cuts, use_gpu=False)
+
+
+def check_cut_off(size, room, sharp, cuts, *, use_gpu):
     box = topo.Box(*size)
     p = topo.Problem(box, material=topo.Material(2000.0, 0.3))
     p.fix(box.faces("xmin"))
@@ -475,7 +536,11 @@ def test_a_run_that_is_cut_off_keeps_a_design_that_met_the_limits(size, room, sh
     if not sharp:
         p.self_supporting("+z")  # all else as it is by default
     settings = dict(projection=True, projection_beta=8.0, beta_continuation=False) if sharp else {}
-    run = lambda n, **options: topo.optimize(p, topo.OptimizationSettings(maxloop=n, **settings), **options)
+
+    def run(n, **options):
+        cfg = topo.OptimizationSettings(maxloop=n, use_gpu=use_gpu, **settings)
+        return topo.optimize(p, cfg, **options)
+
     states = []
     run(cuts[0], callback=states.append)
     assert any(within(p, topo.OptimizationSettings(**settings), states[:-1]))
@@ -909,8 +974,15 @@ def test_settings_are_checked_as_in_the_first_loop(bad):
         topo.optimize(two_loads(), topo.OptimizationSettings(**bad))
 
 
-def test_the_gpu_is_refused():
-    with pytest.raises(ValueError, match="CPU"):
+def test_assembled_gpu_is_refused():
+    with pytest.raises(ValueError, match="matrix-free"):
+        topo.optimize(two_loads(), topo.OptimizationSettings(use_gpu=True, matrix_free=False))
+
+
+def test_mma_never_silently_falls_back_to_cpu(monkeypatch):
+    from pytopo3d.core import optimizer
+    monkeypatch.setattr(optimizer, "HAS_CUPY", False)
+    with pytest.raises(RuntimeError, match="CuPy"):
         topo.optimize(two_loads(), topo.OptimizationSettings(use_gpu=True))
 
 

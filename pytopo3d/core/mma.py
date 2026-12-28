@@ -7,6 +7,8 @@ which has one unknown for each limit.
 
 import numpy as np
 
+from ._timing import current
+
 COST = 1000.0  # price of breaking a limit, for a goal and limits of order one
 NEWTON = 60
 
@@ -63,6 +65,10 @@ class MMA:
         p0 = up * (np.maximum(df0, 0.0) + flat)
         q0 = down * (np.maximum(-df0, 0.0) + flat)
         P, Q = up * np.maximum(df, 0.0), down * np.maximum(-df, 0.0)
+        profile = current.get()
+        if profile is not None:
+            profile.arrays("sensitivities", (df0, df))
+            profile.arrays("mma_coefficients", (p0, q0, P, Q))
         rest = f - (P / (high - x) + Q / (x - low)).sum(axis=1)
         level = np.zeros(f.size)
         level[list(worst)] = 1.0

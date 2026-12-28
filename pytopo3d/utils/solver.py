@@ -1,75 +1,56 @@
-# solver.py  ───────── 2025-04-24 refactor
+"""Select a direct CPU or assembled CUDA solver only when requested."""
 
-"""
-GPU/CPU solver factory.
-✅ GPU : CG + Jacobi(preconditioner)  (cupyx ≥ 13.0)
-✅ CPU : PyPardiso -or- SciPy spsolve
-"""
-
-from __future__ import annotations
-
-from typing import Callable, Dict, Tuple, Union
+from functools import lru_cache
 
 import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import spsolve as seq_solve
 
-# ───────────────────────────────────────────────────────────────────── CPU
-solvers: Dict[str, Callable] = {
-    "cpu": seq_solve,
-    "cpu_name": "SciPy spsolve (single-core)",
-}
-
-try:
-    import pypardiso
-
-    solvers["cpu"] = pypardiso.spsolve
-    solvers["cpu_name"] = "PyPardiso (multi-core)"
-except ImportError:
-    pass
+from .optional import HAS_CUPY, cp, cusp
 
 
-# ───────────────────────────────────────────────────────────────────── GPU
-try:
-    import cupy as cp
-    import cupyx.scipy.sparse as cusp
-    from cupyx.scipy.sparse.linalg import (
-        LinearOperator as LinearOperatorGPU,
-    )
-    from cupyx.scipy.sparse.linalg import (
-        cg as cg_gpu,
-    )
-
-    def _gpu_cg_solver(
-        A: Union[cusp.csr_matrix, csr_matrix], b: Union[cp.ndarray, np.ndarray]
-    ):
-        """Symmetric CG with Jacobi preconditioner."""
-        if isinstance(A, csr_matrix):  # 히든 복사 방지
-            A = cusp.csr_matrix(A)
-
-        if isinstance(b, np.ndarray):
-            b = cp.asarray(b)
-
-        diag_M = 1.0 / (A.diagonal() + 1e-20)  # Jacobi
-        M = LinearOperatorGPU(A.shape, matvec=lambda x: diag_M * x)
-
-        x, info = cg_gpu(A, b, M=M)
-        if info != 0:
-            raise RuntimeError(f"CG failed to converge: info={info}")
-        return x
-
-    solvers["gpu"] = _gpu_cg_solver
-    solvers["gpu_name"] = "CuPy CG + Jacobi (GPU)"
-
-except ImportError:
-    pass
+@lru_cache(maxsize=1)
+def _direct():
+    try:
+        from pypardiso import spsolve
+    except (ImportError, OSError):
+        return seq_solve, "SciPy spsolve (single-core)"
+    return spsolve, "PyPardiso (multi-core)"
 
 
-# ──────────────────────────────────────────────────────────────────── API
-def get_solver(use_gpu: bool = False) -> Tuple[Callable, str]:
+def _gpu_cg_solver(A, b):
+    """Symmetric CG with a Jacobi preconditioner."""
+    from cupyx.scipy.sparse.linalg import LinearOperator, cg
+
+    if isinstance(A, csr_matrix):
+        A = cusp.csr_matrix(A)
+    if isinstance(b, np.ndarray):
+        b = cp.asarray(b)
+    inverse = 1.0 / (A.diagonal() + 1e-20)
+    M = LinearOperator(A.shape, matvec=lambda x: inverse * x)
+    x, info = cg(A, b, M=M)
+    if info != 0:
+        raise RuntimeError(f"CG failed to converge: info={info}")
+    return x
+
+
+def _default_cpu(matrix, rhs):
+    return _direct()[0](matrix, rhs)
+
+
+# The lazy default must be distinct from an explicit SciPy override, even
+# when the caller uses the same display name as the default SciPy solver.
+solvers = {"cpu": _default_cpu, "cpu_name": "CPU direct"}
+if HAS_CUPY:
+    solvers.update(gpu=_gpu_cg_solver, gpu_name="CuPy CG + Jacobi (GPU)")
+
+
+def get_solver(use_gpu=False):
     """Return (solver_func, solver_name)."""
     if use_gpu:
         if "gpu" not in solvers:
             raise RuntimeError("GPU solver unavailable. Check the CuPy sparse linear algebra installation.")
         return solvers["gpu"], solvers["gpu_name"]
+    if solvers["cpu"] is _default_cpu:
+        return _direct()
     return solvers["cpu"], solvers["cpu_name"]

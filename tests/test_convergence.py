@@ -157,8 +157,12 @@ def test_reload_pre_streak_settings(tmp_path):
     p, cfg = topo.benchmark("mbb")
     path = tmp_path / "settings.json"
     old = asdict(cfg)
+    # Construct the pre-auto schema, which had an explicit CPU default.
+    old.pop("acceleration")
+    old.pop("solver")
+    old["use_gpu"] = False
     path.write_text(json.dumps(old))
-    assert topo.OptimizationSettings.load(path) == replace(cfg, matrix_free=False)
+    assert topo.OptimizationSettings.load(path) == replace(cfg, matrix_free=False, use_gpu=False)
     del old["convergence_steps"]
     path.write_text(json.dumps(old))
     legacy = topo.OptimizationSettings.load(path)

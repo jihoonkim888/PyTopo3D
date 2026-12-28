@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .acceleration import ExecutionRecord, SolverSettings, effective, record as record_execution, for_problem, validate
 from .core.optimizer import _resolve_backend, top3d
 from .core.physical import _physical_density, unproject
 from .core.quality import assess_design, verification_summary
@@ -17,10 +18,15 @@ from .utils.stl_sampling import sample_stl
 
 @dataclass(frozen=True)
 class OptimizationSettings:
-    """Set rmin=R/domain.pitch for world radius R. CPU is the default.
+    """Set rmin=R/domain.pitch for world radius R. Acceleration defaults to auto.
 
     By default neither device assembles the stiffness matrix. matrix_free=False
-    selects a direct solver on the CPU and assembled CUDA on a GPU.
+    selects a direct solver on the CPU and assembled CUDA for OC. MMA uses
+    matrix-free CUDA and accepts cuda_devices for independent load cases.
+    Set acceleration to "cpu", "cuda" or "metal" to require that backend.
+    Use SolverSettings to pin a method. The legacy use_gpu flag keeps the
+    original algorithm and explicit CUDA flags. Result.execution.to_settings()
+    reproduces the selected policy without choosing the device again.
     """
 
     rmin: float = 1.5
@@ -32,13 +38,53 @@ class OptimizationSettings:
     beta_continuation: bool = True
     penal_continuation: bool = False
     continuation_interval: int = 50
-    use_gpu: bool = False
+    use_gpu: bool | None = None
     save_history: bool = False
     history_frequency: int = 10
     convergence_steps: int = 3
     matrix_free: bool | None = None
     gain_tolerance: float | None = None
     gain_steps: int = 50
+    cuda_devices: tuple[int, ...] | None = None
+    cuda_graph: bool = False
+    metal_preconditioner: bool = False
+    cuda_graph_fallback: bool = False
+    cuda_kcycle: bool = False
+    cuda_fused_cg: bool = False
+    cuda_solver_fallback: bool = True
+    acceleration: str = "auto"
+    solver: SolverSettings | None = None
+
+    def __post_init__(self):
+        if isinstance(self.solver, dict):
+            object.__setattr__(self, "solver", SolverSettings(**self.solver))
+        validate(self)
+        if type(self.cuda_kcycle) is not bool or type(self.cuda_fused_cg) is not bool:
+            raise ValueError("cuda_kcycle and cuda_fused_cg must be bool")
+        if self.cuda_kcycle and (self.cuda_fused_cg or self.cuda_devices is not None):
+            raise ValueError("cuda_kcycle requires single-device OC")
+        experimental = self.cuda_kcycle or self.cuda_fused_cg
+        if experimental and (not self.use_gpu or (self.matrix_free is not None and not self.matrix_free)):
+            raise ValueError("cuda_kcycle and cuda_fused_cg require matrix-free CUDA")
+        if type(self.cuda_solver_fallback) is not bool or (not experimental and not self.cuda_solver_fallback):
+            raise ValueError("Disabling cuda_solver_fallback requires cuda_kcycle or cuda_fused_cg")
+        if type(self.metal_preconditioner) is not bool or (self.metal_preconditioner and (
+            self.use_gpu or (self.matrix_free is not None and not self.matrix_free)
+        )):
+            raise ValueError("metal_preconditioner requires the matrix-free CPU solver")
+        if type(self.cuda_graph) is not bool or (self.cuda_graph and (
+            not self.use_gpu or (self.matrix_free is not None and not self.matrix_free)
+        )):
+            raise ValueError("cuda_graph requires matrix-free CUDA")
+        if type(self.cuda_graph_fallback) is not bool or (self.cuda_graph_fallback and not self.cuda_graph):
+            raise ValueError("cuda_graph_fallback requires cuda_graph=True")
+        devices = self.cuda_devices
+        if devices is not None:
+            if ((not self.use_gpu and self.acceleration != "cuda") or not isinstance(devices, (list, tuple)) or not devices
+                    or any(type(d) is not int or d < 0 for d in devices)
+                    or len(set(devices)) != len(devices)):
+                raise ValueError("cuda_devices needs use_gpu=True and distinct nonnegative device IDs")
+            object.__setattr__(self, "cuda_devices", tuple(devices))
 
     def to_dict(self):
         """Name the solver that None selects, so that a replay does not depend on the default."""
@@ -56,8 +102,14 @@ class OptimizationSettings:
         record = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(record, dict):
             raise ValueError("Expected a settings object")
+        if "acceleration" in record:
+            return cls(**record)
+        if record.get("use_gpu") is None:
+            record["use_gpu"] = False
         record.setdefault("convergence_steps", 1)
         # Files without a choice are older than the matrix-free default of their device.
+        if record.get("metal_preconditioner") and record.get("matrix_free") is None:
+            record["matrix_free"] = True
         if not record.get("use_gpu") and record.get("matrix_free") is None:
             record["matrix_free"] = False
         record.setdefault("matrix_free", False)
@@ -71,6 +123,7 @@ class Result:
     info: dict
     settings: OptimizationSettings
     problem_id: str
+    execution: ExecutionRecord | None = field(default=None, repr=False)
 
     _stamp: tuple = field(init=False, repr=False)
 
@@ -184,15 +237,19 @@ def _assess(problem, rho, **options):
     return report
 
 
-def _limits_after(problem, report, cells, kind, penal, matrix_free):
+def _limits_after(problem, report, cells, kind, penal, matrix_free, use_gpu):
     """What the limits say about the design as solid cells."""
     from .core.general import Model
 
     if not (problem._limits or problem._own_limits) or cells is None:
         return
-    model = Model(problem, OptimizationSettings(rmin=1.0, matrix_free=matrix_free))
+    # The assembled CUDA evaluator handles one load at a time. Preserve its
+    # existing CPU limit check and identify the solver used in the report.
+    matrix_free_cuda = use_gpu and (matrix_free is None or matrix_free)
+    model = Model(problem, OptimizationSettings(rmin=1.0, matrix_free=matrix_free, use_gpu=matrix_free_cuda))
     if all(case.get(kind, {}).get("status") == "solved" for case in report.get("cases", {"": report}).values()):
         limits = model.report(cells.astype(float), penal)[2]
+        report["limit_solver"] = model.solver
         broken = [li for li in limits if li["name"] != "volume" and li["value"] > 1.02 * li["at_most"]]
     else:  # the solid cells do not carry the load
         limits = broken = [
@@ -215,18 +272,26 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
     problem.validate()
     problem._check_goal()
     ident = problem.fingerprint()
+    plan = for_problem(problem, settings)
+    request = settings
+    settings = effective(settings, plan)
     if not problem._classic:
         from .core.general import optimize_general
 
-        density, info = optimize_general(problem, settings, initial_guess=initial_guess, callback=callback)
+        density, info = optimize_general(
+            problem, settings, initial_guess=initial_guess, callback=callback, reuse=plan.reuse,
+        )
         if problem.fingerprint() != ident:
             raise ValueError("Problem changed during optimization")
-        return Result(problem, density, info, settings, ident)
+        return Result(problem, density, info, request, ident, record_execution(settings, plan, info))
+    options = asdict(settings)
+    for key in ("cuda_fused_cg", "cuda_devices", "solver", "acceleration"):
+        options.pop(key)
     density, info = top3d(
         *problem.domain.dimensions,
         disp_thres=0.5,
         **_physics(problem),
-        **asdict(settings),
+        **options,
         preserve_loads=False,
         preserve_supports=False,
         return_info=True,
@@ -235,7 +300,7 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
     )
     if problem.fingerprint() != ident:
         raise ValueError("Problem changed during optimization")
-    return Result(problem, density, info, settings, ident)
+    return Result(problem, density, info, request, ident, record_execution(settings, plan, info))
 
 
 def _field(problem, design):
@@ -314,7 +379,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
         cells = None
         if output["stl"]["status"] != "invalid_mesh":
             cells = sample_stl(design, d.shape, threshold=threshold, stl_origin=d.origin, pitch=d.pitch)[0]
-        _limits_after(problem, output, cells, "stl", 3.0, matrix_free)
+        _limits_after(problem, output, cells, "stl", 3.0, matrix_free, use_gpu)
         if problem.volume_fraction is None:  # there is no volume to compare the file with
             output["flags"] = [flag for flag in output["flags"] if flag != "stl.volume"]
             return output
@@ -349,7 +414,9 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
             use_gpu=use_gpu, matrix_free=matrix_free,
         )
     )
-    _limits_after(problem, output, rho >= threshold, "binary", output["penal"], matrix_free)
+    _limits_after(problem, output, rho >= threshold, "binary", output["penal"], matrix_free, use_gpu)
+    if isinstance(design, Result) and design.info.get("limits"):
+        output["physical_limits"] = [dict(item) for item in design.info["limits"]]
     if isinstance(design, Result) and stl_path is not None:
         output["grid_verification"] = verification_summary(
             output, design.info["stop_reason"], require_stl=True

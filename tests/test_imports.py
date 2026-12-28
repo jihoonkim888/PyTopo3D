@@ -1,11 +1,4 @@
-"""Import smoke tests.
-
-Every module must import on a CPU-only machine (no CuPy installed). GPU-only
-names such as `cp` / `cusp` are defined only inside a `try: import cupy` block, so
-any code that references them outside a `HAS_CUPY` guard fails to import (or, worse,
-crashes at call time -- see issue #7). Importing every module is the cheapest guard
-against that whole class of regression.
-"""
+"""Every module must import on CPU. Default CPU runs must leave optional solvers alone."""
 
 import importlib
 import pkgutil
@@ -51,3 +44,40 @@ def test_slow_libraries_are_there_when_they_are_used():
     assert trimesh.Trimesh in typing.get_args(typing.get_type_hints(pytopo3d.voxel_to_stl)["return"])
     with pytest.raises(AttributeError):
         export.trimesh.no_such_name
+
+
+def test_cpu_does_not_import_optional_solvers():
+    import subprocess
+    import sys
+
+    program = """
+import sys
+touched = []
+class Broken:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in ('cupy', 'pypardiso'):
+            from importlib.machinery import ModuleSpec
+            return ModuleSpec(fullname, self)
+    def create_module(self, spec):
+        touched.append(spec.name)
+        raise OSError('missing shared library')
+    def exec_module(self, module):
+        raise AssertionError()
+sys.meta_path.insert(0, Broken())
+import pytopo3d as topo
+p, settings = topo.benchmark('cantilever')
+topo.optimize(p, topo.OptimizationSettings(maxloop=1))
+assert topo.show_config()['cuda'] == 'not probed'
+assert not touched, touched
+from pytopo3d.utils.solver import get_solver
+assert 'SciPy' in get_solver()[1]
+assert touched == ['pypardiso']
+try:
+    topo.optimize(p, topo.OptimizationSettings(use_gpu=True))
+except RuntimeError as error:
+    assert 'CuPy' in str(error)
+else:
+    raise AssertionError('GPU must never fall back silently')
+assert 'failed' in topo.show_config(probe_gpu=True)['cuda']
+"""
+    subprocess.run([sys.executable, "-c", program], check=True, timeout=90)

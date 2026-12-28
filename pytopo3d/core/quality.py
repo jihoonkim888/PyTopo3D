@@ -99,14 +99,24 @@ def verification_summary(report, stop_reason, *, require_stl=False):
     screens = [
         flag for flag in report["flags"] if flag.endswith((".gray", ".volume", ".compliance", ".mesh_volume"))
     ]
+    # The 2% screening flags alone miss smaller violations of explicit limits.
+    limits_met = all(
+        item["met"]
+        for key in ("physical_limits", "limits")
+        for item in report.get(key, ())
+    )
     return dict(
         optimization=stop_reason,
         solver=report["solver"],
         stl_assessed="stl" in report,
         geometry_passed=geometry,
         reanalysis_passed=solved,
+        limits_met=limits_met,
         screening_flags=screens,
-        verified=stop_reason in ("converged", "settled") and geometry and solved and not report["flags"],
+        verified=(
+            stop_reason in ("converged", "settled") and geometry and solved
+            and limits_met and not report["flags"]
+        ),
     )
 
 

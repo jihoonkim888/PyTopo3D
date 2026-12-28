@@ -3,6 +3,7 @@
 from functools import cached_property
 from importlib import import_module
 from pathlib import Path
+import sys
 
 import numpy as np
 
@@ -21,6 +22,11 @@ def _kernel(shape=None):
         if name not in _BINDINGS:
             raise TypeError("Expected a CadQuery, build123d or OCP solid")
         return import_module(name)
+    # Do not load a second native Open CASCADE runtime to read a STEP file
+    # or make a box in a process that already uses one (e.g. build123d).
+    for name in _BINDINGS:
+        if sys.modules.get(name) is not None:
+            return sys.modules[name]
     for name in _BINDINGS:
         try:
             return import_module(name)
@@ -124,8 +130,10 @@ def cut_solid(solid, bodies, *, unit):
 
 
 def _shapes(oc, items):
-    """A list as the kernel takes it. OCP has a name for it, and nanocct the template."""
+    """OCP 7, OCP 8 and nanocct expose the same shape list under different names."""
     named = getattr(oc.TopTools, "TopTools_ListOfShape", None)
+    if named is None:
+        named = getattr(getattr(oc, "collections", None), "List_TopoDS_Shape", None)
     out = named() if named else oc.NCollection.NCollection_List[oc.TopoDS.TopoDS_Shape]()
     for item in items:
         out.Append(item)
