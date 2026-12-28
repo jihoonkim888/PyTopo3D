@@ -68,7 +68,10 @@ For algorithm comparisons, pin `method="standard"`, `"kcycle"` (OC) or
 to no graph and no reuse. Set `graph=True` for strict graph capture,
 `reuse=True` for MMA reuse or `fallback=False` to stop on a rejected
 accelerated solve. For example, `topo.SolverSettings(method="fused_cg",
-graph=True, fallback=False)` requires that method throughout. You can
+graph=True, fallback=False)` requires that method throughout. With
+`graph=True, graph_fallback=True`, workers that cannot capture a graph
+can use ordinary CUDA launches. Replay preserves this permission when
+only some workers used graphs. You can
 also use the original switches below. Choose one set of controls per run.
 `use_gpu=False` and `use_gpu=True` keep the earlier standard CPU and CUDA
 paths. Evaluation and comparison are independent and still default to CPU.
@@ -158,8 +161,9 @@ still accepted. See [migration](verification/migration.md) for saved inputs.
 
 ### Faster single-load OC
 
-For an OC problem with one load and one volume, try the experimental
-K-cycle. Use the existing CPU or CUDA solver to recheck the result.
+For an OC problem with one load and one volume, auto can select a K-cycle
+on the devices listed above. To request it explicitly, use the following
+settings. Use the standard CPU or CUDA solver to recheck the result.
 
 ```python
 from dataclasses import replace
@@ -201,8 +205,8 @@ Compare the full run, including the final check.
 | Optional setting | Effect |
 | --- | --- |
 | `cuda_fused_cg=True` | Use fused CG for MMA loads and adjoints. Check `info["cuda_fused_cg"]` for acceptance and retry counts. |
-| `cuda_solver_fallback=False` | Stop if an experimental linear solve fails its checks. Applies to fused CG or the OC K-cycle. |
-| `cuda_graph=True` | Replay both halves of the standard multigrid cycle or a complete experimental CG iteration. Check the replay count in `info["cuda_graph"]`. |
+| `cuda_solver_fallback=False` | Stop if an accelerated linear solve fails its checks. Applies to fused CG or the OC K-cycle. |
+| `cuda_graph=True` | Replay both halves of the standard multigrid cycle or a complete fused CG iteration. Check the replay count in `info["cuda_graph"]`. |
 | `cuda_graph_fallback=True` | With graphs enabled, allow ordinary CUDA if the device or CuPy lacks graph capture. Check `info.get("cuda_graph_fallback")` for the reason on each affected device. |
 | `cuda_devices=(0, 1)` | Assign independent MMA loads and adjoints to two visible CUDA devices, in round-robin order. Check `info["rhs_by_device"]` in the same device order. |
 

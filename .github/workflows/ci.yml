@@ -78,11 +78,11 @@ jobs:
           python -m pip install --upgrade pip
           # setuptools is needed by tests/test_packaging.py (find_packages) and is no
           # longer bundled in Python 3.12+ venvs.
-          versions=()
+          versions=(numpy scipy scikit-image)
           if [[ "${{ matrix.python-version }}" == "3.10" ]]; then
             versions=(numpy==1.26.4 scipy==1.11.4 scikit-image==0.22.0)
           fi
-          python -m pip install "${versions[@]}" setuptools numpy scipy matplotlib pandas scikit-image \
+          python -m pip install "${versions[@]}" setuptools matplotlib pandas \
                       networkx pillow tqdm trimesh manifold3d psutil pytest
 
       - name: Fetch the historical solver for same-host comparisons
@@ -176,10 +176,24 @@ jobs:
         run: python -m pip install .
       - name: Solve, draw and save a part with the installed package
         run: python scripts/check_install.py --machine ${{ matrix.machine }}
-      - name: Exercise automatic selection, legacy settings and replay
+      - name: Exercise automatic selection, legacy settings and replay in the installed package
         run: |
           python -m pip install pytest
-          python -m pytest -q tests/test_auto.py tests/test_acceleration.py
+          # Isolated mode loads the installed library before adding checkout
+          # helpers. Ignore pytest.ini's source-tree pythonpath for this run.
+          python -I - <<'PY'
+          from pathlib import Path
+          import sys
+          import pytest
+          import pytopo3d as topo
+          root = Path.cwd().resolve()
+          assert root not in Path(topo.__file__).resolve().parents
+          sys.path.append(str(root))
+          raise SystemExit(pytest.main([
+              "-q", "-o", "pythonpath=", "--import-mode=importlib",
+              "tests/test_auto.py", "tests/test_acceleration.py",
+          ]))
+          PY
 
   research-checks:
     name: STEP and independent elasticity (Python 3.12)

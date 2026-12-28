@@ -259,6 +259,30 @@ def test_exception_in_a_user_derivative_keeps_the_cause():
     assert isinstance(failure.value.__cause__, ValueError)
 
 
+@pytest.mark.skipif(count < 2, reason="needs two CUDA devices")
+def test_replay_when_only_one_worker_can_capture_a_graph(monkeypatch):
+    from pytopo3d.core import _cuda_graph
+
+    capture = _cuda_graph.capture
+
+    def capture_on_first_device(root):
+        if cp.cuda.Device().id == 1:
+            raise _cuda_graph.GraphUnsupported("capture unavailable")
+        return capture(root)
+
+    monkeypatch.setattr(_cuda_graph, "capture", capture_on_first_device)
+    p = two_loads()
+    settings = topo.OptimizationSettings(
+        maxloop=2, use_gpu=True, cuda_devices=(0, 1), cuda_graph=True, cuda_graph_fallback=True,
+    )
+    first = topo.optimize(p, settings)
+    second = topo.optimize(p, first.execution.to_settings())
+    for result in (first, second):
+        assert result.info["cuda_graph"] > 0
+        assert result.info["cuda_graph_fallback"] == {1: "capture unavailable"}
+    np.testing.assert_allclose(first.density, second.density, atol=1e-10)
+
+
 @pytest.mark.parametrize("case", ["passive", "named"])
 def test_graph_fallback_requires_consent_and_records_the_cause(monkeypatch, case):
     from pytopo3d.core import _cuda_graph

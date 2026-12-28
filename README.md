@@ -172,8 +172,8 @@ print(result.execution.device, result.execution.method, result.execution.reason)
 repeat_settings = result.execution.to_settings()
 ```
 
-For research, [pin the solver and save its settings](docs/matrix-free.md#automatic-selection-and-replay).
-[Full-run comparisons](docs/verification/acceleration.md#automatic-selection)
+For research, [pin the solver and save its settings](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md#automatic-selection-and-replay).
+[Full-run comparisons](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/acceleration.md#automatic-selection)
 cover OC, minimax MMA, several loads and displacement constraints.
 
 ### GPU scaling across problem sizes

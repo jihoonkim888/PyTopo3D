@@ -72,12 +72,13 @@ assert not touched, touched
 from pytopo3d.utils.solver import get_solver
 assert 'SciPy' in get_solver()[1]
 assert touched == ['pypardiso']
-try:
-    topo.optimize(p, topo.OptimizationSettings(use_gpu=True))
-except RuntimeError as error:
-    assert 'CuPy' in str(error)
-else:
-    raise AssertionError('GPU must never fall back silently')
+for options in (dict(use_gpu=True), dict(acceleration='cuda')):
+    try:
+        topo.optimize(p, topo.OptimizationSettings(**options))
+    except RuntimeError as error:
+        assert 'CuPy' in str(error)
+    else:
+        raise AssertionError('GPU must never fall back silently')
 assert 'failed' in topo.show_config(probe_gpu=True)['cuda']
 """
     subprocess.run([sys.executable, "-c", program], check=True, timeout=90)

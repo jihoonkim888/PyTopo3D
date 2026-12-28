@@ -49,8 +49,8 @@ topo.top3d(nelx, nely, nelz, volfrac, penal, rmin, disp_thres,
 | use_gpu | Legacy choice. False fixes CPU, True requires CUDA and CuPy. Omit for automatic selection. The density is a NumPy array. |
 | matrix_free | Default None selects the [matrix-free solver](matrix-free.md) on both devices, like True. False assembles the stiffness matrix, for a direct CPU solver or Jacobi CG on CUDA. `info["solver"]` names the one that ran. |
 | cuda_graph | Replay multigrid operations on matrix-free CUDA. Default False with legacy flags. |
-| cuda_kcycle | Experimental K-cycle with double-precision checks and CUDA retries. Only for single-device matrix-free OC. Default False. |
-| cuda_solver_fallback | Allow an experimental solver to repeat a rejected linear solve with standard CUDA. Default True. Set False with `cuda_kcycle=True` to stop on the first rejection. |
+| cuda_kcycle | K-cycle with double-precision checks and CUDA retries. Only for single-device matrix-free OC. Default False with legacy flags. |
+| cuda_solver_fallback | Allow an accelerated solver to repeat a rejected linear solve with standard CUDA. Default True. Set False with `cuda_kcycle=True` to stop on the first rejection. |
 | cuda_graph_fallback | With graphs enabled, allow ordinary CUDA when capture is unsupported. Default False. The result records the reason per device. |
 | metal_preconditioner | Experimental Apple GPU smoothing with matrix-free CPU CG. Default False. Requires PyTorch with MPS shader support. |
 
@@ -172,7 +172,7 @@ example that supplies both arrays. An STL cannot specify supports or loads.
 hold the following. These problems use MMA. Set `use_gpu=True` in
 `OptimizationSettings` for matrix-free CUDA elasticity. An optional
 `cuda_devices=(0, 1)` shares independent loads between two visible devices.
-For MMA only, `cuda_fused_cg=True` opts into experimental fused CG for
+For MMA only, `cuda_fused_cg=True` explicitly requests fused CG for
 the loads and adjoints. This is a legacy switch. For a comparison that must
 use this solver throughout, set `cuda_solver_fallback=False` as well.
 Inspect `result.info["cuda_fused_cg"]` for the target, accepted solves,

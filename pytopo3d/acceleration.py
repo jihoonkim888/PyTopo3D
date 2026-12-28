@@ -17,6 +17,7 @@ class SolverSettings:
     graph: bool | None = None
     fallback: bool = True
     reuse: bool | None = None
+    graph_fallback: bool = False
 
     def __post_init__(self):
         if self.method not in ("auto", "standard", "kcycle", "fused_cg"):
@@ -25,6 +26,8 @@ class SolverSettings:
             v is not None and type(v) is not bool for v in (self.graph, self.reuse)
         ):
             raise ValueError("Expected bool for solver flags")
+        if type(self.graph_fallback) is not bool or (self.graph_fallback and self.graph is not True):
+            raise ValueError("solver.graph_fallback requires graph=True")
 
 
 @dataclass(frozen=True)
@@ -160,11 +163,16 @@ def select(settings, shape, *, oc, loads=1, limits=0, restricted=False):
     automatic = not legacy and free
     if automatic and device == "cuda" and tested is None and method == "auto" and HAS_CUPY:
         # Honor the device request and apply the same algorithm policy as auto.
-        runtime = cp.cuda.runtime
-        devices = settings.cuda_devices or (runtime.getDevice(),)
-        if settings.cuda_devices and max(devices) >= runtime.getDeviceCount():
-            raise ValueError("cuda_devices must refer to visible CUDA devices")
-        tested = _benchmarked(runtime, devices)
+        try:
+            runtime = cp.cuda.runtime
+            devices = settings.cuda_devices or (runtime.getDevice(),)
+            if settings.cuda_devices and max(devices) >= runtime.getDeviceCount():
+                raise ValueError("cuda_devices must refer to visible CUDA devices")
+            tested = _benchmarked(runtime, devices)
+        except (ImportError, OSError, RuntimeError) as exc:
+            raise RuntimeError(
+                "GPU solver could not initialize CuPy. Check the CUDA driver and device visibility."
+            ) from exc
         if not tested:
             reason = "standard CUDA on an unbenchmarked device"
     if method == "auto":
@@ -183,7 +191,7 @@ def select(settings, shape, *, oc, loads=1, limits=0, restricted=False):
     reuse = (automatic and s.method == "auto") if s.reuse is None else s.reuse
     return Execution(
         request, device, method, graph, reason, bool(reuse and not oc), retry,
-        bool(settings.cuda_graph_fallback or automatic_graph),
+        bool(settings.cuda_graph_fallback or s.graph_fallback or automatic_graph),
     )
 
 
@@ -231,7 +239,7 @@ def record(settings, plan, info):
         settings, use_gpu=None, acceleration=plan.device, matrix_free=settings.matrix_free is None or bool(settings.matrix_free),
         cuda_graph=False, cuda_kcycle=False, cuda_fused_cg=False, cuda_graph_fallback=False,
         cuda_solver_fallback=True, metal_preconditioner=False,
-        solver=SolverSettings(plan.method, plan.graph, plan.fallback, plan.reuse),
+        solver=SolverSettings(plan.method, plan.graph, plan.fallback, plan.reuse, graph_fallback=plan.graph_fallback),
     )
     execution = ExecutionRecord(**plan.to_dict(), _settings=pinned)
     info["execution"] = execution.to_dict()

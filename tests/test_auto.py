@@ -72,6 +72,31 @@ def test_auto_allocations_memory_and_probe_failures(runtime, monkeypatch):
     assert "probe failed" in choose().reason
 
 
+@pytest.mark.parametrize("captured", [0, 3])
+def test_replay_keeps_graph_policy_for_mixed_workers(captured, monkeypatch):
+    monkeypatch.setattr(policy, "HAS_CUPY", False)
+    settings = topo.OptimizationSettings(
+        use_gpu=True, cuda_devices=(0, 1), cuda_graph=True, cuda_graph_fallback=True,
+    )
+    plan = choose(settings)
+    info = dict(cuda_graph=captured, cuda_graph_fallback={1: "unsupported"})
+    replay = policy.record(settings, plan, info).to_settings()
+    recovered = choose(topo.OptimizationSettings(**replay.to_dict()))
+    assert recovered.graph == recovered.graph_fallback == bool(captured)
+    assert replay.cuda_devices == (0, 1)
+
+
+def test_reference_studies_pin_cpu_without_changing_shared_scenarios(runtime):
+    from scripts.verify_general import ARM, _solve_cpu, cantilever
+
+    problem = cantilever((16, 6, 6), 0.4)
+    problem.limit_displacement(1e6)
+    settings = replace(ARM, maxloop=1)
+    assert policy.for_problem(problem, settings).device == "cuda"
+    assert _solve_cpu(problem, settings).execution.device == "cpu"
+    assert settings.acceleration == "auto"
+
+
 def test_auto_solver_coverage_and_overrides(runtime):
     assert choose().method == "fused_cg"
     assert choose(oc=True).method == "kcycle"
