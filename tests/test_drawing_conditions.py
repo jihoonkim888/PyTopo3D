@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 import pytest
-from scipy.ndimage import binary_dilation
+from scipy.ndimage import binary_dilation, binary_opening, label
 
 import pytopo3d as topo
 from pytopo3d.drawing import surface
@@ -632,8 +632,10 @@ def random_nodes(rng, shape):
 
 
 def test_marks_of_random_problems_match_their_arrays():
-    rng, turn, near = np.random.default_rng(4), lambda a: np.moveaxis(a, 0, 1), np.ones((3, 3, 3))
-    for _ in range(250):
+    turn, near = lambda a: np.moveaxis(a, 0, 1), np.ones((3, 3, 3))
+    # In the last ones forces given node by node look like even loads at first sight.
+    odd = [np.random.default_rng(seed) for seed in (455, 491, 1023, 1333, 1864, 2745, 3610, 8203, 8303, 9261, 9582)]
+    for rng in [np.random.default_rng(4)] * 250 + odd:
         size = rng.integers(1, 15, 3)
         centre = rng.uniform(0, size[[1, 0, 2]])[:, None, None, None]
         away = np.sum((np.indices(size[[1, 0, 2]]) - centre) ** 2, 0)
@@ -706,6 +708,337 @@ def block(*size, inside=None):
 def cells_under(points):
     """Indices of the cells of a level face under these points."""
     return tuple(np.floor(points[:, [1, 0]]).astype(int).T)
+
+
+@pytest.mark.parametrize("much", [1, 1.5, 20])
+@pytest.mark.parametrize("angle", [30, 60, 90, 130, 150, 170, 180])
+def test_two_loads_that_meet_have_one_line_between_them(angle, much):
+    """The nodes on the border carry a part of both and are no load of their own."""
+    p, x, y, _ = block(24, 20, 10)
+    a = np.radians(angle)
+    ways = np.array([[0, 0, -1], [np.sin(a), 0, -np.cos(a)]])
+    p.force(p.domain.faces("zmax", where=x < 10), total=ways[0] * 10)
+    p.force(p.domain.faces("zmax", where=x > 10), total=ways[1] * 14 * much)
+    loads = sorted(read(p).loads, key=lambda load: load.points[:, 0].mean())
+    assert len(loads) == 2
+    for load, way, low, high in zip(loads, ways, (0, 10), (10, 24)):
+        np.testing.assert_allclose(load.directions, [way] * len(load.points), atol=1e-9)
+        assert load.line is None and [extent(ring) for ring in load.outlines] == [[[low, 0, 10], [high, 20, 10]]]
+
+
+def test_a_round_patch_in_a_face_with_another_load():
+    p, x, y, _ = block(40, 24, 12)
+    disc = np.hypot(x - 20, y - 12) < 8
+    p.force(p.domain.faces("zmax", where=disc), total=(0, 0, -200))
+    p.force(p.domain.faces("zmax", where=~disc), total=(600, 0, 450))
+    around, patch = sorted(read(p).loads, key=lambda load: load.directions[0, 2], reverse=True)
+    np.testing.assert_allclose(around.directions, [[0.8, 0, 0.6]] * len(around.points), atol=1e-9)
+    np.testing.assert_allclose(patch.directions, [[0, 0, -1]] * len(patch.points), atol=1e-9)
+    (ring,), (outer, inner) = patch.outlines, around.outlines
+    assert np.abs(np.hypot(*(ring[:, :2] - [20, 12]).T) - 8).max() < 0.5 and extent(outer) == [[0, 0, 12], [40, 24, 12]]
+    gap = np.linalg.norm(inner[:, None] - ring, axis=2).min(1)
+    assert gap.max() < 0.5  # both loads have the same line there, with points of their own
+
+
+def test_outlines_beside_a_slanted_border_stay_on_their_face():
+    p, x, y, _ = block(40, 30, 8)
+    across = y + 0.4 * x
+    for low, high, way in ((-1, 12, (0, 0, -1)), (12, 26, (1, 0, 0)), (26, 99, (0, 0, -1))):
+        face = p.domain.faces("zmax", where=(across > low) & (across < high))
+        p.force(face, total=np.array(way) * face.area)
+    loads = read(p).loads
+    points = np.concatenate([ring[:, :2] for load in loads for ring in load.outlines])
+    assert len(loads) == 3 and points.min() >= 0 and (points <= [40, 30]).all()
+    for corner in ((0, 0), (40, 0), (0, 30), (40, 30)):
+        assert (points == corner).all(1).any()
+
+
+def test_loads_that_meet_at_a_point():
+    p, x, y, _ = block(24, 20, 10)
+    for right, back, way in (0, 0, (0, 0, -1)), (1, 0, (1, 0, 0)), (1, 1, (0, 0, 1)), (0, 1, (0, 1, 0)):
+        p.force(p.domain.faces("zmax", where=((x > 12) == right) & ((y > 10) == back)), total=way)
+    loads = read(p).loads
+    assert len(loads) == 4
+    for load in loads:
+        ((ring),) = load.outlines
+        assert (ring == [12, 10, 10]).all(1).any() and np.ptp(ring, axis=0).tolist() == [12, 10, 0]
+
+
+def test_equal_loads_that_cancel_at_their_border():
+    """No force is left at the nodes between them. The outlines meet there all the same."""
+    p, x, y, _ = block(24, 20, 10)
+    for right, back in np.ndindex(2, 2):
+        where = ((x > 12) == right) & ((y > 10) == back)
+        p.pressure(p.domain.faces("zmax", where=where), 1 if right == back else -1)
+    loads = read(p).loads
+    assert len(loads) == 4 and sorted(load.directions[0, 2] for load in loads) == [-1, -1, 1, 1]
+    assert all(np.ptp(ring, axis=0).tolist() == [12, 10, 0] for load in loads for ring in load.outlines)
+    p, *_ = block(20, 16, 12)  # over an edge
+    p.force(p.domain.faces("zmax"), total=(0, 0, -320))
+    p.force(p.domain.faces("xmax"), total=(0, 0, 192))
+    down, up = sorted(read(p).loads, key=lambda load: load.directions[0, 2])
+    assert [extent(load.outlines[0]) for load in (down, up)] == [[[0, 0, 12], [20, 16, 12]], [[20, 0, 1], [20, 16, 12]]]
+
+
+@pytest.mark.parametrize("wide, way", [(1, (1, 0, 0)), (2, (1, 0, 0)), (2, (0, 0, 1))])
+def test_a_strip_between_the_same_load_on_both_sides(wide, way):
+    """All nodes of a narrow strip carry a half of both, as if it had a load of its own kind."""
+    p, x, y, _ = block(24, 20, 10)
+    where = x < 11, x > 11 + wide, (x > 11) & (x < 11 + wide)
+    for some, force in zip(where, ((0, 0, -1), (0, 0, -1), way)):
+        p.force(p.domain.faces("zmax", where=some), total=np.array(force) * some[..., 0].sum())
+    strip, left, right = sorted(read(p).loads, key=lambda load: (load.line is None, load.points[0, 0]))
+    np.testing.assert_allclose(strip.directions, [way] * len(strip.points), atol=1e-9)
+    assert 11 <= strip.points[:, 0].min() and strip.points[:, 0].max() <= 11 + wide
+    for load, low, high in ((left, 0, 11), (right, 11 + wide, 24)):
+        np.testing.assert_allclose(load.directions, [[0, 0, -1]] * len(load.points), atol=1e-9)
+        assert load.line is None and [extent(ring) for ring in load.outlines] == [[[low, 0, 10], [high, 20, 10]]]
+
+
+def test_a_strip_that_goes_on_over_an_edge_is_one_load():
+    """No corner of a cell tells the load of a strip by itself."""
+    p, x, y, z = grid(12, 10, 8)
+    y, x, z = np.indices(p.domain.shape) + 0.5
+    top, front = p.domain.faces("zmax", where=x < 4), p.domain.faces("ymin", where=(x > 5) & (x < 7) & (z < 7))
+    p.force(top, total=(-40, 0, 0))
+    p.force(p.domain.faces("zmax", where=x > 6), total=(0, 0, 60))
+    p.force(front, total=(0, -14, 0))
+    p.force(p.domain.faces("zmax", where=(x > 4) & (x < 6) & (y < 4)), total=(8, 0, 0))
+    p.force(p.domain.faces("ymin", where=x < 5), total=(40, 0, 0))
+    loads = read(p).loads
+    ways = np.array([load.directions.mean(0) for load in loads])
+    assert len(loads) == 4 and (np.abs(ways).max(1) > 0.99).all()
+    (along,) = [load for load in loads if load.directions[0, 0] > 0.9]
+    assert extent(along.nodes) == [[0, 0, 0], [6, 4, 8]]
+
+
+def test_a_strip_against_the_load_beside_it():
+    p, x, y, _ = block(24, 20, 10)
+    p.force(p.domain.faces("zmax", where=x < 14), total=(0, 0, -280))
+    p.force(p.domain.faces("zmax", where=(x > 14) & (x < 15)), total=(0, 0, 20))
+    wide, strip = sorted(read(p).loads, key=lambda load: load.directions[0, 2])
+    assert extent(wide.outlines[0]) == [[0, 0, 10], [14, 20, 10]] and strip.line is not None
+    assert strip.points[:, 0].min() >= 14 and not strip.push
+
+
+@pytest.mark.parametrize("much", [0.05, 40])
+def test_a_line_load_shows_on_the_border_of_two_others(much):
+    p, x, y, _ = block(24, 20, 10)
+    p.force(p.domain.faces("zmax", where=x < 12), total=(0, 0, -240))
+    p.force(p.domain.faces("zmax", where=x > 12), total=(240, 0, 0))
+    p.nodal_forces[:, 12, 10] += [much, 0, -much]  # between the directions of the others
+    line, *others = sorted(read(p).loads, key=lambda load: load.line is None)
+    assert len(others) == 2 and (line.points[:, 0] == 12).all() and np.ptp(line.points[:, 1]) == 20
+    np.testing.assert_allclose(line.directions, [unit([1, 0, -1])] * len(line.points), atol=1e-6)
+    for load, way in zip(sorted(others, key=lambda load: load.points[0, 0]), ((0, 0, -1), (1, 0, 0))):
+        np.testing.assert_allclose(load.directions, [way] * len(load.points), atol=1e-9)
+        assert load.line is None and np.ptp(load.outlines[0][:, 0]) == 12
+
+
+@pytest.mark.parametrize("size", [(24, 16, 10), (40, 24, 2), (40, 24, 1)])
+def test_pressure_on_all_sides(size):
+    """Six loads that hang together. None of them looks like a load along a line, unless its side
+    is that narrow, and none acts on an edge."""
+    p, *_ = grid(*size)
+    for side in ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax"):
+        p.pressure(p.domain.faces(side), 1, preserve=False)
+    loads = read(p).loads
+    ways = np.array([unit(load.directions.sum(0)) for load in loads])
+    assert len(loads) == 6 and np.abs(ways).max(1).min() > 0.99 and np.abs(ways.sum(0)).max() < 0.2
+    for load, way in zip(loads, ways):
+        if size[2] > 2 or abs(way[2]) > 0.9:
+            assert load.push and load.line is None and len(load.points) >= 4
+            (ring,) = load.outlines
+            assert np.ptp(ring, axis=0).tolist() == [0 if abs(a) > 0.9 else n for a, n in zip(way, size)]
+
+
+@pytest.mark.parametrize("size, ways", [
+    ((29, 18, 2), ((-1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0.3), (0, 0, -1), (0, -1, 0))),
+    ((20, 14, 2), ((-1, 0, 0), (0, 0, -1), (1, 0, 0), (0, -1, 0), (0, 1, 1), (0, 0, 1))),
+])
+def test_a_load_on_every_side_of_a_thin_plate(size, ways):
+    """All nodes of its narrow sides carry parts of other loads, those on its edges of three."""
+    p, *_ = grid(*size)
+    for side, way in zip(("zmax", "zmin", "xmin", "xmax", "ymin", "ymax"), ways):
+        p.force(p.domain.faces(side), total=way)
+    shown = unit([load.directions.sum(0) for load in read(p).loads]) @ unit(np.array(ways, float)).T
+    assert shown.shape == (6, 6) and (shown.max(0) > 0.98).all() and (shown.max(1) > 0.98).all()
+
+
+def test_two_single_cells_on_the_border_of_two_loads():
+    p, x, y, _ = block(24, 20, 10)
+    cells = (x > 12) & (x < 13) & (y > 6) & (y < 7), (x > 11) & (x < 12) & (y > 7) & (y < 8)
+    rest, ways = ~cells[0] & ~cells[1], ((-1, 0, 0), (0, 1, 0), (0, 0, -1), (1, 0, 0))
+    for where, way in zip((*cells, rest & (x < 12), rest & (x > 12)), ways):
+        p.force(p.domain.faces("zmax", where=where), total=np.array(way) * where[..., 0].sum())
+    loads = sorted(read(p).loads, key=lambda load: len(load.nodes))
+    assert len(loads) == 4
+    for load, way, near in zip(sorted(loads[:2], key=lambda load: load.directions[0, 0]), ways, ((12.5, 6.5), (11.5, 7.5))):
+        assert (load.directions @ way > 0.9).all() and np.abs(load.points[:, :2] - near).max() < 1.1
+
+
+def test_loads_on_a_part_with_its_weight_in_the_array():
+    """Forces inside it that point another way take nothing from the loads on its surface."""
+    p, *_ = grid(30, 20, 8)
+    p.nodal_forces[..., 2] = -0.05
+    x = np.indices(p.domain.shape)[1] + 0.5
+    p.force(p.domain.faces("zmax", where=x < 14), total=(280, 0, 0))
+    p.force(p.domain.faces("zmax", where=x > 14), total=(0, 320, 0))
+    loads = read(p).loads
+    assert len(loads) == 3
+    for way, low, high in ((1, 0, -0.05), 0, 14), ((0, 1, -0.05), 14, 30):
+        (load,) = [load for load in loads if (load.directions @ unit(np.array(way)) > 1 - 1e-6).all()]
+        assert [extent(ring) for ring in load.outlines] == [[[low, 0, 8], [high, 20, 8]]]
+
+
+def test_rounded_forces_look_as_the_exact_ones():
+    p, *_ = grid(24, 16, 10)
+    for side in ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax"):
+        p.pressure(p.domain.faces(side), 1 / 3, preserve=False)
+    exact = read(p).loads
+    p.nodal_forces[:] = np.round(p.nodal_forces, 4)
+    rounded = read(p).loads
+    assert len(rounded) == len(exact) == 6
+    for load, other in zip(rounded, exact):
+        np.testing.assert_allclose(load.points, other.points)
+        np.testing.assert_allclose(load.directions, other.directions, atol=2e-3)
+        np.testing.assert_array_equal(load.outlines[0], other.outlines[0])
+
+
+def test_the_same_force_at_every_node_of_a_face():
+    """Not in quarters from squares. A node on an edge has the forces of all its faces in full."""
+    p, x, y, z = grid(24, 20, 12)
+    faces = [(z == 12, (0, 0, -1)), (y == 20, (0, -1, 0)), (x == 0, (1, 0, 0))]
+    faces += [(z == 0, (0, 0, 1)), (y == 0, (0, 1, 0)), (x == 24, (-1, 0, 0))]
+    for number in (3, 6):
+        p.nodal_forces[:] = 0
+        for face, way in faces[:number]:
+            p.nodal_forces[face] += way
+        loads = read(p).loads
+        ways = np.array([unit(load.directions.sum(0)) for load in loads])
+        assert len(loads) == number and all(load.line is None and load.outlines for load in loads)
+        assert ((ways @ np.transpose([way for _, way in faces[:number]]) > 0.98).sum(0) == 1).all()
+
+
+@pytest.mark.parametrize("size, cut", [((12, 4, 6), 4), ((24, 16, 1), 8)])
+def test_forces_on_two_regions_of_cells(size, cut):
+    """They act on the layer of nodes below the surface as well, or on both sides of a plate."""
+    forces = np.zeros((size[1], size[0], size[2], 3))
+    forces[:, :cut, -1], forces[:, cut:, -1] = (0, 0, -1), (1, 0, 0)
+    loads = read(topo.Problem.from_cells(topo.Box(*size), volume_fraction=0.4, force_field=forces)).loads
+    push, pull = sorted(loads, key=lambda load: load.directions[0, 2])
+    assert push.push and push.line is pull.line is None
+    for load, way in (push, (0, 0, -1)), (pull, (1, 0, 0)):
+        assert (load.directions @ way > 0.99).all() and (load.points[:, 2] == size[2]).all()
+
+
+def marks(load):
+    return [load.push, load.points, load.directions, *load.outlines]
+
+
+@pytest.mark.parametrize("slope", [0, 1])
+@pytest.mark.parametrize("way", [(0, 0, -1), (1, 0, -2)])
+def test_loads_with_a_free_node_between_them_look_as_they_do_alone(slope, way):
+    """Also if they run against each other, as loads that cancel at a common border do."""
+    p, *_ = grid(24, 16, 2)
+    y, x, _ = np.indices(p.domain.shape) + 0.5
+    faces = [p.domain.faces("zmax", where=where) for where in (x + slope * y < 14, x + slope * y > 16 + 1.5 * slope)]
+    alone = []
+    for face, much in zip([p.domain.faces("zmin"), *faces], (-1, 1, -1)):
+        q = topo.Problem(p.domain, volume_fraction=0.3)
+        for problem in (p, q):
+            problem.force(face, total=np.array(way) * much * face.area)
+        alone += read(q).loads
+    together, place = read(p).loads, lambda load: (load.push, *load.points.mean(0))
+    assert len(together) == len(alone) == 3
+    for load, other in zip(sorted(together, key=place), sorted(alone, key=place)):
+        for a, b in zip(marks(load), marks(other)):
+            np.testing.assert_array_equal(a, b)
+
+
+def test_a_load_through_the_part_beside_one_on_its_surface():
+    p, x, y, _ = grid(30, 20, 6)
+    p.nodal_forces[np.hypot(x - 10, y - 10) < 5] = (0, 0, -1)
+    p.force(p.domain.faces("zmax", where=np.indices(p.domain.shape)[1] >= 16), total=(280, 0, 0))
+    pad, side = sorted(read(p).loads, key=lambda load: load.points[:, 0].mean())
+    np.testing.assert_allclose(pad.directions, [[0, 0, -1]] * len(pad.points), atol=1e-9)
+    np.testing.assert_allclose(side.directions, [[1, 0, 0]] * len(side.points), atol=1e-9)
+    assert pad.push and extent(side.outlines[0]) == [[16, 0, 6], [30, 20, 6]]
+
+
+def test_loads_apart_keep_all_of_their_arrows():
+    p, x, y, _ = block(24, 20, 10)
+    p.pressure(p.domain.faces("zmax", where=x < 11), 1)
+    p.pressure(p.domain.faces("zmax", where=x > 13), -1)
+    assert [len(load.points) for load in read(p).loads] == [12, 12]
+    p, x, y, z = grid(24, 20, 10)
+    p.nodal_forces[z == 10, 2] = x[z == 10] - 12  # bending, with nothing in the middle
+    assert [len(load.points) for load in read(p).loads] == [12, 12]
+
+
+def test_loads_beside_a_held_edge():
+    """The supports take the forces at the edge. What is left of a border there is no load."""
+    p, x, y, z = block(24, 20, 10)
+    p.force(p.domain.faces("xmax", where=y < 10), total=(-1, 0, 0))
+    p.force(p.domain.faces("xmax", where=y > 10), total=(0.5, 0, 0.8))
+    first, second = sorted(read(p).loads, key=lambda load: load.points[:, 1].mean())
+    assert extent(first.outlines[0]) == [[24, 0, 1], [24, 10, 10]]
+    assert extent(second.outlines[0]) == [[24, 10, 1], [24, 20, 10]]
+
+
+def side_by_side(seed, sides, equal):
+    """A box with faces cut into regions, each with a force of its own or all with one of the same
+    size along an axis. For every region its nodes and its direction. Nothing acts on rests
+    narrower than three cells."""
+    rng, regions = np.random.default_rng(seed), []
+    p = topo.Problem(topo.Box(24, 20, 14), volume_fraction=0.3)
+    y, x, z = np.indices(p.domain.shape) + 0.5
+    for side in sides:
+        axis, layer = "xyz".index(side[0]), [slice(None)] * 3
+        layer["yxz".index(side[0])] = -1 if side.endswith("max") else 0
+        a, b = [q[tuple(layer)] for i, q in enumerate((x, y, z)) if i != axis]
+        names = np.zeros(a.shape, int)
+        for k in range(1, rng.integers(2, 5)):
+            u, v, r, slope = *rng.uniform(2, 20, 2), rng.uniform(3, 9), rng.uniform(-1, 1)
+            kinds = np.hypot(a - u, b - v) < r, np.maximum(abs(a - u), abs(b - v)) < r, a < u, b + slope * (a - u) > v
+            names[kinds[rng.integers(4)]] = k
+        for k in np.unique(names):
+            flat, count = label(binary_opening(names == k, np.ones((3, 3))))
+            for i in range(1, count + 1):
+                where = np.zeros(p.domain.shape, bool)
+                where[tuple(layer)] = flat == i
+                face, on = p.domain.faces(side, where=where), np.zeros(p.fixed_dofs.shape[:3], bool)
+                on[tuple(face.nodes[:, [1, 0, 2]].T)] = True
+                beside = [way for other, way in regions if (on & other).any()]
+                ways = np.eye(3)[rng.integers(3, size=5000)] * rng.choice([-1, 1], (5000, 1))
+                ways = ways if equal else unit(rng.normal(size=(5000, 3)))
+                way = next((way for way in ways if all(way @ other < 0.7 for other in beside)), None)
+                if way is None:
+                    return p, None  # all axes are taken
+                p.force(face, total=way * where.sum() * (1 if equal else 10.0 ** rng.uniform(-0.5, 0.5)))
+                regions.append((on, way))
+    return p, regions
+
+
+@pytest.mark.parametrize("equal", [False, True])
+@pytest.mark.parametrize("sides, seeds", [(("zmax",), range(40)), (("zmax", "xmax", "ymin"), range(20))])
+def test_every_load_shows_and_no_other(sides, seeds, equal):
+    for seed in seeds:
+        p, regions = side_by_side(seed, sides, equal)
+        if regions is None:
+            continue
+        shown = []
+        for load in read(p).loads:
+            x, y, z = np.round(load.points).astype(int).T
+            fits = [on[y, x, z].mean() >= 0.5 and (load.directions @ way).min() > 1 - 1e-6 for on, way in regions]
+            assert sum(fits) == 1, seed
+            shown.append(fits.index(True))
+            if load.outlines:
+                nodes = np.argwhere(regions[shown[-1]][0])[:, [1, 0, 2]]
+                around = np.concatenate(load.outlines)
+                off = np.abs([around.min(0) - nodes.min(0), around.max(0) - nodes.max(0)])
+                assert off.max() < 0.75, seed
+        assert sorted(shown) == list(range(len(regions))), seed
 
 
 def test_a_torque_is_one_curved_arrow_in_the_outline_of_its_face():
@@ -1084,6 +1417,12 @@ def test_no_force_gets_lost_beside_a_swirl():
             loads = read(q).loads
             found = [load.directions @ way > 0.9 for load in loads if (load.points == [*at, 8]).all(1).any()]
             assert any(some.any() for some in found) and all(load.line is None for load in loads)
+    # Nor one on a few nodes in it, which looks like an even load on the squares between them
+    for much in (30, 600):
+        q = written(p)
+        q.nodal_forces[13:16, 22:24, 8, 2] -= much * usual
+        (push,) = [load for load in read(q).loads if load.push and load.directions[0, 2] < -0.9]
+        assert (np.abs(push.points - [22.5, 14, 8]) <= [0.5, 1, 0]).all()
     q = written(p)
     q.nodal_forces[[0, -1], :, 8, 2] = q.nodal_forces[:, [0, -1], 8, 2] = -usual
     assert any(load.line is not None and load.push for load in read(q).loads)

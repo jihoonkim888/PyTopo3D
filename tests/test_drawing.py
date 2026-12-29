@@ -70,6 +70,88 @@ def test_steps_become_the_line_they_stand_for():
     assert outline.smooth(square) is square
 
 
+def test_outlines_that_share_a_border_have_one_line_there():
+    x, y = np.indices((60, 40)) + 0.5
+    low, disc = y < 8 + x / 7, np.hypot(x - 30, y - 25) < 9
+    regions = low & ~disc, ~low & ~disc, disc
+    curves = outline.together([path for region in regions for path in outline.loops(region)])
+    a, b, ring, (disc,) = curves[0], curves[1], curves[2:-1], curves[-1:]
+    line = lambda curve: curve[(curve[:, 0] > 2) & (curve[:, 0] < 15) & (np.abs(curve[:, 1] - 10) < 2.5)]
+    assert len(line(a)) == len(line(b)) > 10
+    np.testing.assert_array_equal(np.unique(line(a), axis=0), np.unique(line(b), axis=0))
+    assert np.abs(line(a)[:, 1] - 8 - line(a)[:, 0] / 7).max() < 0.8  # no steps
+    away = np.linalg.norm(disc - disc.mean(0), axis=1)
+    assert np.ptp(away) < 1e-9 and np.abs(disc.mean(0) - [30, 25]).max() < 0.3  # still round
+    alone = outline.loops(low)
+    np.testing.assert_array_equal(outline.together(alone)[0], outline.smooth(alone[0]))
+
+
+def nearest(points, ring):
+    """The nearest point of a closed line to each of these."""
+    along = np.roll(ring, -1, 0) - ring
+    t = ((points[:, None] - ring) * along).sum(2) / np.maximum((along**2).sum(1), 1e-12)
+    on = ring + np.clip(t, 0, 1)[..., None] * along
+    return on[np.arange(len(points)), np.linalg.norm(points[:, None] - on, axis=2).argmin(1)]
+
+
+def away(points, ring):
+    return np.linalg.norm(nearest(points, ring) - points, axis=1)
+
+
+@pytest.mark.parametrize("radius", [2.6, 4, 7.3])
+def test_a_disc_on_the_border_of_two_regions_stays_round(radius):
+    """Its neighbours follow it and are straight elsewhere, even where the whole loop has few steps."""
+    x, y = np.indices((40, 30)) + 0.5
+    disc = np.hypot(x - 20, y - 14.6) < radius
+    regions = (x < 20) & ~disc, (x > 20) & ~disc, disc
+    left, right, ring = outline.together([outline.loops(region)[0] for region in regions])
+    centre = ring.mean(0)
+    size = np.linalg.norm(ring - centre, axis=1)
+    assert np.ptp(size) < 1e-9 and abs(size.mean() - radius) < 0.5
+    for curve in (left, right):
+        near = np.linalg.norm(curve - centre, axis=1) < size.mean() + 0.95
+        assert near.sum() >= 5 and np.abs(np.linalg.norm(curve[near] - centre, axis=1) - size.mean())[1:-1].max() < 0.5
+        assert (away(curve[~near], np.array([[0, 0], [20, 0], [20, 30], [0, 30]]) + [20 * (curve is right), 0]) < 1e-9).all()
+
+
+def test_all_borders_of_random_regions_have_one_line():
+    for seed in range(60):
+        rng = np.random.default_rng(seed)
+        x, y = np.indices((36, 28)) + 0.5
+        names = np.zeros(x.shape, int)
+        for k in range(1, 5):
+            a, b, r, slope = rng.uniform(4, 32), rng.uniform(4, 24), rng.uniform(2.6, 9), rng.uniform(-1, 1)
+            kinds = np.hypot(x - a, y - b) < r, x < a, y + slope * x > b + slope * 18, (abs(x - a) < r) & (abs(y - b) < 4)
+            names[kinds[rng.integers(4)]] = k
+        paths = [path for k in np.unique(names) for path in outline.loops(names == k)]
+        curves, edges = outline.together(paths), []
+        for path in paths:
+            steps = np.abs(np.roll(path, -1, 0) - path).sum(1).astype(int)
+            corners = np.concatenate([np.linspace(a, b, n, endpoint=False) for a, b, n in zip(path, np.roll(path, -1, 0), steps)])
+            edges.append({(*a, *b) for a, b in zip(corners.tolist(), np.roll(corners, -1, 0).tolist())})
+        for i in range(len(paths)):
+            assert away(curves[i], paths[i]).max() < 1, seed
+            for j in range(i):
+                both = [(*edge[:2], *edge[2:]) for edge in edges[i] if (*edge[2:], *edge[:2]) in edges[j]]
+                if len(both) > 9:
+                    first = nearest(np.array(both).reshape(-1, 2, 2).mean(1), curves[i])
+                    gap = away(first, curves[j])
+                    assert np.median(gap) < 0.05 and gap.max() < 0.6, (seed, i, j)
+
+
+def test_a_straight_outline_stays_straight_beside_a_circle():
+    """One that only lies over it or touches it, such as a load of another case."""
+    x, y = np.indices((40, 40)) + 0.5
+    square, disc = (np.abs(x - 12) < 8) & (np.abs(y - 20) < 8), np.hypot(x - 24, y - 20) < 9
+    (box,), (path,) = outline.loops(square), outline.loops(disc)
+    first, second = outline.together([box, path])
+    np.testing.assert_array_equal(first, box)
+    np.testing.assert_array_equal(second, outline.smooth(path))
+    (rest,) = outline.loops(disc & ~square)
+    first, second = outline.together([box, rest])  # now they have a border in common
+    assert away(first, box).max() < 1e-9 and away(second[second[:, 0] < 20.5], box).max() < 0.5
+
+
 def regions():
     x, y, z = np.indices((30, 20, 24)) + 0.5
     foot = z < 6
