@@ -31,7 +31,7 @@ def _records(problem, case):
 
 
 def _conditions(problem):
-    """Coordinate and resultant checks, independent of the grid's node numbering."""
+    """Physical conditions independent of the grid's node numbering."""
     d = problem.domain
     values = [d.bounds.ravel()]
     patches = []
@@ -42,7 +42,6 @@ def _conditions(problem):
     counts = []
     sizes = []
     for case, forces in problem.cases.items():
-        values.extend(problem.resultant(case=case))
         torques = [t for _, _, turns in _records(problem, case) for t in turns.values() if t.moment.any()]
         counts.append(len(torques))
         if torques:
@@ -69,6 +68,27 @@ def _conditions(problem):
     functions = [entry.pop() for entry in rules.get("functions", [])]
     spec = d.unit, problem.material, problem.volume_fraction, tuple(problem.cases), counts, rules
     return spec, np.concatenate(values), sizes, dict(support_components=patches, custom_functions=functions)
+
+
+def _check_resultants(coarse, fine):
+    """Keep ambiguous cancellation separate from both a match and a changed load."""
+    matched = True
+    for name in coarse._load_cases or ("load",):
+        a = np.asarray(coarse.resultant(case=name))
+        b = np.asarray(fine.resultant(case=name))
+        if not np.isfinite([a, b]).all():
+            raise ValueError("Nonfinite load resultant or moment")
+        if np.allclose(b, a, rtol=1e-9, atol=1e-9):
+            continue
+        # Even with accurate sums, coordinate times force rounds before
+        # cancellation. Estimate its scale separately for each case.
+        force = sum(np.abs(p.cases[name]).sum() for p in (coarse, fine))
+        arm = max(np.abs(p.domain.bounds).max() for p in (coarse, fine))
+        noise = 8 * np.finfo(float).eps * force * np.array([[1.], [arm]])
+        if not np.isfinite(noise).all() or not np.allclose(b, a, rtol=1e-9, atol=np.maximum(1e-9, noise)):
+            raise ValueError("Physical load resultant or moment changed")
+        matched = False
+    return matched
 
 
 def _check_nested(coarse, fine):
@@ -271,8 +291,8 @@ def mesh_study(path, problems, *, rtol=MET, independent=False, use_gpu=False, ma
     Supply problems rebuilt in physical coordinates for each pitch. The
     spread test uses every grid. Set independent=True for a scikit-fem
     comparison on the first grid. This directly factors a sparse matrix.
-    Inspect unverified for differences in supports, discrete torques or
-    custom functions that prevent a conclusion across grids.
+    Inspect unverified for differences in supports, loads or custom
+    functions that prevent a conclusion across grids.
     """
     if isinstance(rtol, bool) or not isinstance(rtol, Real) or not 0 < rtol <= 1:
         raise ValueError("rtol must be in (0, 1]")
@@ -293,6 +313,8 @@ def mesh_study(path, problems, *, rtol=MET, independent=False, use_gpu=False, ma
         elif spec != reference or not np.allclose(values, expected, rtol=1e-9, atol=1e-9):
             raise ValueError("Physical frame, material, supports, load cases or limits changed")
         else:
+            if not _check_resultants(coarse, problem):
+                unverified.add("resultant_roundoff")
             if not _check_nested(coarse, problem) or not np.allclose(sizes, base_sizes, rtol=1e-9, atol=1e-9):
                 unverified.add("torque_distribution")
             unverified.update(key for key, value in checks.items() if value != base_checks[key])

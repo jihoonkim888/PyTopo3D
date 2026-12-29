@@ -271,7 +271,8 @@ def test_common_and_case_torques_on_one_face(tmp_path):
     assert study["unverified"] == ["torque_distribution"]
 
 
-def test_large_load_has_no_spurious_moment_on_refinement(tmp_path):
+@pytest.mark.parametrize("force", [(0, 1e6, 1e6), (1e6, 0, 5e5)])
+def test_large_load_cancellation_on_refinement(tmp_path, force):
     mesh = trimesh.creation.box((1000., 1000., 1000.))
     mesh.apply_translation((500, 500, 500))
     path = tmp_path / "cube.stl"
@@ -281,10 +282,18 @@ def test_large_load_has_no_spurious_moment_on_refinement(tmp_path):
         b = topo.Box(1000, 1000, 1000, pitch=1000 / n)
         p = topo.Problem(b, volume_fraction=1.)
         p.fix(b.faces("xmin"))
-        p.force(b.faces("xmax"), total=(0, 1e6, 1e6))
-        assert abs(p.resultant()[1][0]) < 1e-9
+        p.force(b.faces("xmax"), total=force)
         grids.append(p)
-    assert topo.mesh_study(path, grids)["unverified"] == []
+    study = topo.mesh_study(path, grids, rtol=1)
+    if force[0] == 0:
+        assert all(abs(p.resultant()[1][0]) < 1e-9 for p in grids)
+        assert study["unverified"] == []
+    else:
+        assert study["unverified"] == ["resultant_roundoff"]
+        assert study["status"] == "inconclusive"
+    grids[1].force(grids[1].domain.faces("xmax"), total=tuple(-2 * x for x in force))
+    with pytest.raises(ValueError, match="resultant or moment changed"):
+        topo.mesh_study(path, grids)
 
 
 def test_refined_custom_limit_keeps_values_and_requires_same_cap(tmp_path):

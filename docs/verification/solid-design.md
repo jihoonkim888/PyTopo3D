@@ -111,6 +111,10 @@ conclusion across them, even with a large `rtol`.
 - `support_components` means the number of separate sets of fixed nodes
   changed. A narrow gap between two pads can be invisible on a coarse grid.
   Changing a restraint at a shared node still raises an error on nested grids.
+- `resultant_roundoff` means the forces or moments differ beyond the
+  comparison tolerance but by an amount that could come from rounding
+  large opposing terms. The check cannot distinguish that from a real
+  change in loading. Larger discrepancies still raise an error.
 - `torque_distribution` means the recorded torque has the same moment,
   centre and surface bounds but its nodal forces differ in total magnitude
   or in work on the coarse grid. The discrete inertia of the face changes
