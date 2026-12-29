@@ -104,10 +104,13 @@ first grid by virtual work. Review the boundary conditions yourself,
 especially on nonmatching meshes. Equal resultants alone can hide a
 different traction distribution.
 
-Check `study["unverified"]` when the result is `inconclusive`. Two
+Check `study["unverified"]` when the result is `inconclusive`. The following
 differences allow you to inspect the individual grids but prevent a
 conclusion across them, even with a large `rtol`.
 
+- `support_components` means the number of separate sets of fixed nodes
+  changed. A narrow gap between two pads can be invisible on a coarse grid.
+  Changing a restraint at a shared node still raises an error on nested grids.
 - `torque_distribution` means the recorded torque has the same moment,
   centre and surface bounds but its nodal forces differ in total magnitude
   or in work on the coarse grid. The discrete inertia of the face changes

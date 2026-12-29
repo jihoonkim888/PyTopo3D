@@ -311,6 +311,21 @@ def test_refined_custom_limit_keeps_values_and_requires_same_cap(tmp_path):
         topo.mesh_study(path, [limited(1.), limited(.5, .5)])
 
 
+def test_support_pads_that_only_appear_connected_on_the_coarse_grid(tmp_path):
+    grids = []
+    for h in (1., .5):
+        b = topo.Box(6, 2, 2, pitch=h)
+        p = topo.Problem(b, volume_fraction=1.)
+        x = (np.indices(b.shape)[1] + .5) * h
+        p.fix(b.faces("zmin", where=(x < 2) | (x > 3)))
+        p.force(b.faces("zmax"), total=(0, 0, -1))
+        grids.append(p)
+    study = topo.mesh_study(box_file(tmp_path), grids, rtol=1)
+    assert study["status"] == "inconclusive"
+    assert study["unverified"] == ["support_components"]
+    assert all(row["cases"] for row in study["grids"])
+
+
 def test_independent_assembly_on_a_small_grid(tmp_path):
     pytest.importorskip("skfem")
     problems = [beam(case="down"), beam(.5, case="down")]
@@ -438,6 +453,26 @@ def test_external_field_with_a_passing_binary_can_still_fail():
     assert report["limits"][0]["met"]
     assert set(report.failed_limits) == {"physical_limits"}
     assert not topo.verification_summary(report, "converged")["verified"]
+
+
+def test_different_stl_cannot_erase_physical_limits_of_another_case(tmp_path):
+    b = topo.Box(3, 3, 1)
+    p = topo.Problem(b, volume_fraction=.5, material=topo.Material(2000, .3))
+    p.fix(b.faces("xmin"))
+    y = np.indices(b.shape)[0]
+    for case, row in [("a", 0), ("b", 2)]:
+        p.force(b.faces("xmax", where=y == row), total=(0, 0, -1), case=case, preserve=False)
+    p.limit_displacement(1e6)
+    rho = (y == 0).astype(float)
+    path = tmp_path / "other.stl"
+    topo.export_stl(p, (y == 2).astype(float), path, cell_faces=True)
+    alone = topo.evaluate(p, rho, matrix_free=False)
+    together = topo.evaluate(p, rho, stl_path=path, matrix_free=False)
+    assert together["cases"]["a"]["stl"]["status"] == "disconnected"
+    assert together["cases"]["b"]["binary"]["status"] == "disconnected"
+    assert all(limit["value"] is None for limit in together["limits"])
+    assert together["physical_limits"] == alone["physical_limits"]
+    assert all(limit["value"] is not None for limit in together["physical_limits"])
 
 
 def test_nonfinite_user_limits_cannot_pass():

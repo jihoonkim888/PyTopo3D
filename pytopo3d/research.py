@@ -256,6 +256,11 @@ def _assess(problem, rho, **options):
     return report
 
 
+def _all_solved(report, kind):
+    """The hardest case can depend on a different representation of the part."""
+    return all(case.get(kind, {}).get("status") == "solved" for case in report.get("cases", {"": report}).values())
+
+
 def _limits_after(problem, report, cells, kind, penal, matrix_free, use_gpu):
     """Check every explicit limit on this representation in its own right."""
     from .core.general import Model
@@ -273,7 +278,7 @@ def _limits_after(problem, report, cells, kind, penal, matrix_free, use_gpu):
     # existing CPU limit check and identify the solver used in the report.
     matrix_free_cuda = use_gpu and (matrix_free is None or matrix_free)
     model = Model(problem, OptimizationSettings(rmin=1.0, matrix_free=matrix_free, use_gpu=matrix_free_cuda))
-    if all(case.get(kind, {}).get("status") == "solved" for case in report.get("cases", {"": report}).values()):
+    if _all_solved(report, kind):
         limits = model.report(cells.astype(float), penal)[2]
         report["limit_solver" if kind == "binary" else f"{kind}_limit_solver"] = model.solver
         broken = [li for li in limits if li["name"] != "volume" and li["value"] > 1.02 * li["at_most"]]
@@ -485,7 +490,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
     if isinstance(design, Result) and design.info.get("limits"):
         output["physical_limits"] = [dict(item) for item in design.info["limits"]]
     elif problem._limits or problem._own_limits:
-        if np.array_equal(rho, rho >= threshold) and output["binary"]["status"] == "solved":
+        if np.array_equal(rho, rho >= threshold) and _all_solved(output, "binary") and _all_solved(output, "physical"):
             output["physical_limits"] = [dict(item) for item in output["limits"]]
             if "limit_solver" in output:
                 output["physical_limit_solver"] = output["limit_solver"]

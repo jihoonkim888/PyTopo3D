@@ -34,9 +34,11 @@ def _conditions(problem):
     """Coordinate and resultant checks, independent of the grid's node numbering."""
     d = problem.domain
     values = [d.bounds.ravel()]
+    patches = []
     for axis in range(3):
         fixed = problem.fixed_dofs[..., axis]
-        values.extend(([ndimage.label(fixed)[1]], _positions(problem, fixed).ravel()))
+        patches.append(ndimage.label(fixed)[1])
+        values.extend(([fixed.any()], _positions(problem, fixed).ravel()))
     counts = []
     sizes = []
     for case, forces in problem.cases.items():
@@ -66,7 +68,7 @@ def _conditions(problem):
     # rebuilt with an array of nodal weights can have a new fingerprint.
     functions = [entry.pop() for entry in rules.get("functions", [])]
     spec = d.unit, problem.material, problem.volume_fraction, tuple(problem.cases), counts, rules
-    return spec, np.concatenate(values), sizes, functions
+    return spec, np.concatenate(values), sizes, dict(support_components=patches, custom_functions=functions)
 
 
 def _check_nested(coarse, fine):
@@ -269,8 +271,8 @@ def mesh_study(path, problems, *, rtol=MET, independent=False, use_gpu=False, ma
     Supply problems rebuilt in physical coordinates for each pitch. The
     spread test uses every grid. Set independent=True for a scikit-fem
     comparison on the first grid. This directly factors a sparse matrix.
-    Inspect unverified for differences in discrete torques and custom
-    functions that prevent a conclusion across grids.
+    Inspect unverified for differences in supports, discrete torques or
+    custom functions that prevent a conclusion across grids.
     """
     if isinstance(rtol, bool) or not isinstance(rtol, Real) or not 0 < rtol <= 1:
         raise ValueError("rtol must be in (0, 1]")
@@ -281,10 +283,10 @@ def mesh_study(path, problems, *, rtol=MET, independent=False, use_gpu=False, ma
     settings = OptimizationSettings(rmin=1.0, use_gpu=use_gpu, matrix_free=matrix_free)
     for problem in problems:
         problem.validate()
-        spec, values, sizes, functions = _conditions(problem)
+        spec, values, sizes, checks = _conditions(problem)
         if not rows:
             reference, expected = spec, values
-            base_sizes, base_functions = sizes, functions
+            base_sizes, base_checks = sizes, checks
             coarse = problem
         elif problem.domain.pitch >= rows[-1]["pitch"]:
             raise ValueError("Supply strictly decreasing grid pitches")
@@ -293,8 +295,7 @@ def mesh_study(path, problems, *, rtol=MET, independent=False, use_gpu=False, ma
         else:
             if not _check_nested(coarse, problem) or not np.allclose(sizes, base_sizes, rtol=1e-9, atol=1e-9):
                 unverified.add("torque_distribution")
-            if functions != base_functions:
-                unverified.add("custom_functions")
+            unverified.update(key for key, value in checks.items() if value != base_checks[key])
         rows.append(_sample(problem, path, settings, independent and not rows))
     if len(rows) < 2:
         raise ValueError("Supply at least two physical grids")
