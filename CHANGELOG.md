@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `topo.draw` shows a torque as the outline of its cells and one curved arrow, also
+  on a part of a face, in a hole and around a shaft. An arrow that stands on a face
+  like an arch tilts it. A force on the same flat face has one arrow at the middle.
+  Pictures of `force` and `pressure` alone stay the same. See
+  [the marks](docs/drawing.md#read-the-marks).
+- Problem files keep the surface and the axis of every torque for the picture.
+  Versions 0.7.0 and 0.8.0 can read them. Files that these versions saved know no
+  torques. Their forces are spread arrows, as below.
+
+### Fixed
+
+- Thick lines crossed like a pinwheel in a face under a torque. Next to another load
+  on the same face both were hard to make out, and beside a much larger force the
+  torque did not show at all.
+- Forces in an array that turn from node to node on a flat face, such as a torque
+  written by hand, had the same lines. They are now evenly spread arrows.
+
 ## [0.8.0] - 2026-12-28
 
 ### Breaking changes

@@ -1,4 +1,6 @@
-"""The marks that topo.draw reads from the arrays of a problem."""
+"""The marks that topo.draw reads from a problem."""
+
+import json
 
 import numpy as np
 import pytest
@@ -8,9 +10,10 @@ import pytopo3d as topo
 from pytopo3d.drawing import surface
 from pytopo3d.drawing.conditions import read
 from pytopo3d.drawing.outline import unit
-from pytopo3d.drawing.picture import Picture
+from pytopo3d.drawing.picture import Picture, Stage
+from pytopo3d.geometry import Surface
 from pytopo3d.utils.assembly import incident_nodes
-from tests.test_drawing import beam, lesson
+from tests.test_drawing import beam, head_of, lesson
 
 
 COUNTS = {
@@ -685,3 +688,537 @@ def test_supports_show_from_every_side(tmp_path):
     for view in ((0, 90), (90, 0), (-55, 28)):
         plain, marked = (np.asarray(topo.draw(q, view=view)._picture(None, 1), int) for q in (p, with_point))
         assert (np.abs(plain - marked) > 60).sum() > 15
+
+
+# Torques -------------------------------------------------------------------------------
+
+VIEWS = [(-55, 28), (0, 0), (90, 0), (35, 5), (0, 90), (0, -90), (130, -40)]
+
+
+def block(*size, inside=None):
+    """A box held at its bottom, or a part of one, and the middles of its cells."""
+    y, x, z = np.indices((size[1], size[0], size[2])) + 0.5
+    p = topo.Problem(topo.Grid(np.ones(y.shape, bool) if inside is None else inside(x, y, z)), volume_fraction=0.3)
+    p.fix(p.domain.faces("zmin"))
+    return p, x, y, z
+
+
+def cells_under(points):
+    """Indices of the cells of a level face under these points."""
+    return tuple(np.floor(points[:, [1, 0]]).astype(int).T)
+
+
+def test_a_torque_is_one_curved_arrow_in_the_outline_of_its_face():
+    for size, inside in (((24, 24, 10), None), ((24, 24, 10), lambda x, y, z: np.hypot(x - 12, y - 12) < 12)):
+        for way in (3, -3):
+            p, x, *_ = block(*size, inside=inside)
+            p.torque(p.domain.faces("zmax"), (0, 0, way))
+            c = read(p)
+            (turn,) = c.turns
+            assert not c.loads and not c.reserved and c.caption == "1 load + 1 support"
+            np.testing.assert_allclose(turn.centre, [12, 12, 10])
+            np.testing.assert_allclose(turn.axis, [0, 0, np.sign(way)])
+            assert 7 < turn.radius < 10 and turn.normal is turn.start is turn.ends is None and turn.size == 1
+            (outline,) = turn.outlines
+            np.testing.assert_allclose(extent(outline), [[0, 0, 10], [24, 24, 10]], atol=0.1)
+            for view in VIEWS:  # by the right-hand rule, whoever looks at it
+                shown, real, _ = Stage(c, view).arc(turn)
+                np.testing.assert_allclose(real[:, 2], 10)
+                for arc in (shown, real):
+                    steps = np.cross(arc[:-1] - turn.centre, arc[1:] - turn.centre)
+                    assert (steps @ turn.axis > 0).all()
+                    np.testing.assert_allclose(np.linalg.norm(arc - turn.centre, axis=1), turn.radius)
+
+
+def test_the_arrow_of_a_ring_lies_on_it():
+    p, x, y, _ = block(30, 30, 8, inside=lambda x, y, z: np.abs(np.hypot(x - 15, y - 15) - 11) < 3)
+    p.torque(p.domain.faces("zmax"), (0, 0, 1))
+    (turn,) = read(p).turns
+    assert 10 < turn.radius < 12 and len(turn.outlines) == 1  # dashes tell the inner edge
+    p, x, y, _ = block(30, 30, 8)
+    p.torque(p.domain.faces("zmax", where=np.abs(np.hypot(x - 15, y - 15) - 11) < 3), (0, 0, 1))
+    (turn,) = read(p).turns
+    assert 10 < turn.radius < 12 and len(turn.outlines) == 2
+
+
+def test_a_torque_on_some_cells_beside_other_loads():
+    p, x, y, _ = block(24, 24, 10)
+    top = lambda where: p.domain.faces("zmax", where=where)
+    p.torque(top(x < 12), (0, 0, 1))
+    p.force(top(x > 12), total=(0, 0, -1))
+    c = read(p)
+    (turn,), (push,) = c.turns, c.loads
+    assert extent(turn.outlines[0]) == [[0, 0, 10], [12, 24, 10]] and turn.radius < 6
+    assert extent(push.outlines[0]) == [[12, 0, 10], [24, 24, 10]] and push.push and push.line is None
+    assert len(push.points) == 12 and (push.points[:, 0] > 12).all() and c.counts[0] == 1
+    # Four parts with a load of their own
+    p, x, y, _ = block(24, 24, 10)
+    p.torque(top((x < 12) & (y < 12)), (0, 0, 1))
+    p.torque(top((x > 12) & (y > 12)), (0, 0, -1))
+    p.torque(top((x < 12) & (y > 12)), (1, 0, 0))
+    p.force(top((x > 12) & (y < 12)), total=(1, 0, 0))
+    c = read(p)
+    middles = {tuple(turn.centre[:2]): turn.axis.tolist() for turn in c.turns}
+    assert middles == {(6, 6): [0, 0, 1], (18, 18): [0, 0, -1], (6, 18): [1, 0, 0]}
+    (side,) = c.loads
+    assert extent(side.outlines[0]) == [[12, 0, 10], [24, 12, 10]] and side.line is None
+    # Pads that turn together are one load with one arrow between them.
+    p, x, y, _ = block(40, 40, 6)
+    p.torque(top(np.hypot(np.abs(x - 20) - 12, np.abs(y - 20) - 12) < 4), (0, 0, 1))
+    c = read(p)
+    (turn,) = c.turns
+    assert c.counts[0] == 1 and len(turn.outlines) == 4 and turn.radius < 12 * 2**0.5 - 4
+
+
+def test_a_force_on_turned_cells_has_one_arrow_at_their_middle():
+    middle = [[12, 12, 10]]
+    for case in ("turn", "push"):  # together, or at different times
+        p, x, y, _ = block(24, 24, 10)
+        top = p.domain.faces("zmax")
+        p.torque(top, (0, 0, 1), case="turn")
+        p.force(top, total=(0, 0, -1e4), case=case)  # by far the larger one
+        c = read(p)
+        (turn,), (push,) = c.turns, c.loads
+        np.testing.assert_allclose(push.points, middle)
+        assert push.push and push.size == 1 and push.outlines and c.counts[0] == (1 if case == "turn" else 2)
+    assert len(read(p, "push").loads[0].points) == 12 and not read(p, "push").turns
+    assert not read(p, "turn").loads and len(read(p, "turn").turns) == 1
+    p.force(top, total=(3, 0, 0), case="turn")
+    side = next(load for load in read(p, "turn").loads)
+    np.testing.assert_allclose(side.points, middle)
+    assert side.size * 0.115 * 24 < turn.radius  # it ends before the curved arrow
+    beam, *_ = block(80, 12, 16)
+    end = beam.domain.faces("xmax")
+    beam.torque(end, (0, 1, 0))
+    beam.force(end, total=(0, 0, -1))
+    (arch,), (side,) = read(beam).turns, read(beam).loads
+    assert 0.5 * arch.radius < side.size * 0.115 * 80 < arch.radius  # or before the foot of an arch
+    # A larger load keeps its arrows around them.
+    p, x, y, _ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax", where=np.hypot(x - 12, y - 12) < 6), (0, 0, 1))
+    p.pressure(p.domain.faces("zmax"), 1)
+    c = read(p)
+    away = np.sort(np.hypot(*(c.loads[0].points[:, :2] - 12).T))
+    assert len(c.turns) == 1 and away[0] == 0 and away[1] > 6 and len(away) > 8
+
+
+def test_a_force_on_a_round_end_has_one_arrow_as_well():
+    """The steps of its rim belong to it. In a tube there is no place in the middle."""
+    for size, wide in ((16, 8), (22, 11), (25, 12.3), (30, 14.2)):
+        for hole in (0, 0.6 * wide):
+            away = lambda x, y, z: np.hypot(x - size / 2 - 0.2, y - size / 2)
+            p, *_ = block(size, size, 8, inside=lambda *at: (away(*at) < wide) & (away(*at) > hole - 1e-9))
+            p.torque(p.domain.faces("zmax"), (0, 0, 1))
+            p.force(p.domain.faces("zmax"), total=(0, 0, -1))
+            c = read(p)
+            ((push,), (turn,)) = c.loads, c.turns
+            gap = np.abs(np.linalg.norm(push.points - turn.centre, axis=1) - turn.radius)
+            assert (len(push.points) == 1) if not hole else (len(push.points) > 4 and gap.min() > 0.4 * 0.06 * size)
+
+
+def test_other_arrows_step_aside():
+    p, x, y, _ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax", where=np.hypot(x - 10, y - 10) < 7), (0, 0, 1))
+    p.force(p.domain.faces("zmax", where=(x > 10) & (y > 10)), total=(0, 0, -1))
+    c = read(p)
+    (turn,), (push,) = c.turns, c.loads
+    away = np.linalg.norm(push.points - turn.centre, axis=1)
+    assert np.abs(away - turn.radius).min() >= 0.5 * 0.06 * 24 and (push.points[:, :2] >= 10).all()
+
+
+def test_a_torque_that_tilts_its_face_stands_on_it():
+    p, x, y, _ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax"), (0, 1, 0))
+    c = read(p)
+    (turn,) = c.turns
+    assert not c.loads and c.counts[0] == 1
+    np.testing.assert_allclose(turn.normal, [0, 0, 1])
+    for view in VIEWS:
+        arc = Stage(c, view).arc(turn)[1]
+        assert arc[1:-1, 2].min() > 10 and np.allclose(arc[[0, -1], 2], 10)
+        assert (arc[[0, -1], :2] > 2).all() and (arc[[0, -1], :2] < 22).all()
+        # It begins where the face is pulled and ends where it is pushed.
+        at = np.round(arc[[0, -1]]).astype(int)
+        pulled, pushed = p.nodal_forces[at[:, 1], at[:, 0], 10, 2]
+        assert pulled > 0 > pushed
+    p, *_ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax"), (0.1, 0, 1))  # so little that it lies on the face
+    np.testing.assert_allclose(read(p).turns[0].axis, [0, 0, 1])
+
+
+def test_an_arc_follows_the_cells_it_turns():
+    p, x, y, _ = block(24, 24, 10)
+    corner = (x < 10) | (y < 10)
+    p.torque(p.domain.faces("zmax", where=corner), (0, 0, 1))
+    c = read(p)
+    (turn,) = c.turns
+    assert turn.start is not None and turn.radius > 4
+    for view in ((-55, 28), (0, 60), (90, 90), (200, 40)):
+        assert corner[..., 0][cells_under(Stage(c, view).arc(turn)[1])].all()
+
+
+def wall(p, beside, ways=((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))):
+    """The surface between a problem's cells and these empty ones, as seen from them in these ways."""
+    inside, nodes, normals = np.pad(p.domain.inside, 1), [], []
+    cells = np.zeros(p.domain.shape, bool)
+    for y, x, z in np.argwhere(np.pad(beside, 1)):
+        for way in np.array(ways):
+            behind = (y + way[1], x + way[0], z + way[2])
+            if inside[behind]:
+                cells[tuple(np.subtract(behind, 1))] = True
+                a, b = np.eye(3, dtype=int)[way == 0]
+                low = [x - 1, y - 1, z - 1] + (way > 0)
+                nodes += [low, low + a, low + b, low + a + b]
+                normals += [-way] * 4
+    return Surface(np.array(nodes, int), np.full(len(nodes), 0.25), np.array(normals, float), cells)
+
+
+def test_walls_of_holes_and_shafts():
+    round_ = lambda x, y, r: np.hypot(x - 15, y - 15) < r
+    p, x, y, _ = block(30, 30, 10, inside=lambda x, y, z: ~round_(x, y, 6))
+    p.torque(wall(p, round_(x, y, 6)), (0, 0, 1))
+    c = read(p)
+    (turn,) = c.turns
+    assert not c.loads and not turn.outlines and 3.5 < turn.radius < 5
+    np.testing.assert_allclose(turn.ends, [-5, 5])
+    for view, height in (((-55, 28), 10), ((-55, -28), 0)):  # at the end in sight
+        np.testing.assert_allclose(Stage(c, view).arc(turn)[1][:, 2], height, atol=1e-9)
+    p, x, y, z = block(30, 30, 20, inside=lambda x, y, z: round_(x, y, 7) | (z < 4))
+    p.torque(wall(p, ~p.domain.inside), (0, 0, 1))
+    c = read(p)
+    (turn,) = c.turns
+    assert not c.loads and turn.ends is None and 6.5 < turn.radius < 8.5  # around it
+    np.testing.assert_allclose(turn.centre, [15, 15, 12])
+
+
+def test_a_wall_hides_a_curved_arrow_in_every_view():
+    """The arrow leans when it is seen from its side, and is not where the page shows it."""
+    p, x, y, z = block(24, 24, 16, inside=lambda x, y, z: (z < 6) | (y < 5))
+    p.torque(wall(p, (y > 6) & (np.abs(z - 6.5) < 0.1), [(0, 0, -1)]), (0, 0, 1))
+    given = read(p)
+    (turn,) = given.turns
+    np.testing.assert_allclose(turn.centre, [12, 15, 6])
+    for elevation in (0, 4, 16, 25):
+        for azimuth, shade in ((-90, 0.45), (90, 0)):
+            body = surface.shape(np.moveaxis(p.domain.inside.astype(float), 0, 1), (azimuth, elevation), lit=False)
+            for shape in (body, None):
+                picture = Picture(given, (azimuth, elevation), fine=1, shape=shape)
+                assert head_of(picture, turn) == np.float32(shade), (azimuth, elevation, shape is None)
+
+
+def test_two_torques_on_one_face():
+    p, x, *_ = block(24, 24, 10)
+    top = p.domain.faces("zmax")
+    p.torque(top, (0, 0, 2), case="a")
+    p.torque(top, (0, 0, -1), case="b")
+    outer, inner = read(p).turns
+    assert outer.axis @ inner.axis < 0 and inner.radius < 0.7 * outer.radius and read(p).counts[0] == 2
+    p, *_ = block(24, 24, 10)
+    p.torque(top, (0, 0, 2))
+    p.torque(top, (2, 0, 0))  # together they are one about an axis between them
+    (turn,) = read(p).turns
+    np.testing.assert_allclose(turn.axis, unit([1, 0, 1]))
+    for order in ((x > 0, x < 13), (x < 13, x > 0)):  # one is a part of the other
+        p, *_ = block(24, 24, 10)
+        p.force(top, total=(0, 0, -1))
+        for where in order:
+            p.torque(p.domain.faces("zmax", where=where), (0, 0, 1))
+        (push,) = read(p).loads
+        np.testing.assert_allclose(push.points, [[12, 12, 10]])  # in the middle of all that it pushes
+
+
+def test_a_small_turned_face_can_be_read():
+    p, x, y, z = block(80, 20, 20)
+    where = (np.abs(y - 10) < 2) & (np.abs(z - 10) < 2)
+    p.torque(p.domain.faces("xmax", where=where), (1, 0, 0))
+    (turn,) = read(p).turns
+    assert turn.radius == pytest.approx(0.06 * 80)  # it goes around the face
+    p, *_ = block(12, 4, 6)
+    for name in "abcdef":
+        p.torque(p.domain.faces("xmax"), (1, 0, 0), case=name)
+    p.force(p.domain.faces("xmax"), total=(-1, 0, 0), case="a")
+    c = read(p)
+    assert {mark.size for mark in [*c.turns, *c.loads]} == {0.75} and read(p, "a").loads[0].size == 1
+
+
+@pytest.mark.parametrize("size", [1e-165, 1e-18, 1e-13, 1e155])
+def test_a_torque_of_any_size_looks_the_same(size):
+    for way in (1, -1):
+        p, *_ = block(24, 24, 10)
+        p.torque(p.domain.faces("zmax"), (0, 0, way * size))
+        (turn,) = read(p).turns
+        np.testing.assert_allclose(turn.axis, [0, 0, way])
+        assert turn.normal is None and 7 < turn.radius < 10
+
+
+@pytest.mark.parametrize("moments", [[(0, 0, 0.1), (0, 0, 0.2), (0, 0, -0.3)], [(0, 0, 2), (2, 0, 0), (-2, 0, -2)]])
+def test_torques_that_cancel_leave_nothing(moments, tmp_path):
+    """The first ones are not quite zero in binary numbers."""
+    p, *_ = block(24, 24, 10)
+    for moment in moments:
+        p.torque(p.domain.faces("zmax"), moment)
+    p.save(tmp_path / "none.json")
+    for q in (p, topo.Problem.load(tmp_path / "none.json")):
+        c = read(q)
+        assert not c.turns and not c.loads and c.counts[0] == 0
+        q.torque(q.domain.faces("zmax"), (0, 0, 1))
+        c = read(q)
+        assert len(c.turns) == 1 and not c.loads
+
+
+def test_a_held_torque_has_no_arrow():
+    p, *_ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmin"), (0, 0, 1))
+    c = read(p)
+    assert not c.turns and c.counts[0] == 0
+    assert [extent(kept.vertices)[1] for kept in c.reserved] == [[24, 24, 1]]  # so the cells need a mark
+
+
+def same_marks(a, b):
+    assert (len(a.turns), len(a.loads), a.counts) == (len(b.turns), len(b.loads), b.counts)
+    for s, t in zip(a.turns, b.turns):
+        np.testing.assert_allclose([*s.centre, *s.axis, s.radius], [*t.centre, *t.axis, t.radius])
+    for s, t in zip(a.loads, b.loads):
+        np.testing.assert_allclose(s.points, t.points)
+        np.testing.assert_allclose(s.directions, t.directions)
+        assert (s.push, s.size, s.line is None, len(s.outlines)) == (t.push, t.size, t.line is None, len(t.outlines))
+
+
+def test_a_saved_torque_is_drawn_as_before(tmp_path):
+    p, x, y, _ = block(24, 24, 10)
+    top = lambda where: p.domain.faces("zmax", where=where)
+    p.torque(top(x < 12), (0, 0, 1), case="a")
+    p.force(top(x > 12), total=(0, 0, -1), case="a")
+    p.torque(top(y < 9), (0, 3, 0), case="b")
+    p.torque(p.domain.faces("xmax"), (1, 0, 0), case="all")
+    p.save(tmp_path / "new.json")
+    q = topo.Problem.load(tmp_path / "new.json")
+    for case in (None, "a", "b"):
+        same_marks(read(p, case), read(q, case))
+    q.torque(top(x < 12), (0, 0, 1), case="a")  # on the surface of the first one
+    assert len(read(q, "a").turns) == 2
+    # Version 0.8.0 kept no more than the sum of all forces. They still show without a pinwheel.
+    meta = json.loads((tmp_path / "new.json").read_text())
+    data = tmp_path / f"new-{meta['fingerprint']}.npz"
+    with np.load(data) as arrays:
+        kept = {name: arrays[name] for name in arrays.files if not name.startswith(("front", "torque"))}
+        assert len(kept) == len(arrays.files) - 3 * 2 - 3 and "arrows0" in kept
+        np.testing.assert_allclose(kept["arrows1"] + kept["arrows0"], p.cases["a"], atol=1e-12)
+    np.savez_compressed(data, **kept)
+    old = topo.Problem.load(tmp_path / "new.json")
+    c = read(old, "a")
+    assert not c.turns and len(c.loads) >= 3 and all(load.line is None for load in c.loads)
+    old.torque(top(x < 12), (0, 0, 1), case="a")  # it adds up with the one that the file has
+    old.torque(top(y < 9), (0, 0, 1), case="a")
+    c = read(old, "a")
+    assert len(c.turns) == 1 and all(load.line is None for load in c.loads)
+    # To save it once more next to its archive brings the torques back.
+    (tmp_path / "new.json").unlink()
+    p.save(tmp_path / "new.json")
+    same_marks(read(p), read(topo.Problem.load(tmp_path / "new.json")))
+
+
+def test_a_problem_that_an_earlier_version_pickled():
+    p, *_ = block(24, 24, 10)
+    top = p.domain.faces("zmax")
+    p.torque(top, (0, 0, 1))
+    size = p._load_size("load")
+    front = p._arrows[0]
+    p._applied = {name: (applied, front, mark) for name, (applied, *_, mark) in p._applied.items()}  # as in 0.8.0
+    (swirl,) = read(p).loads
+    assert not read(p).turns and swirl.line is None and p._load_size("load") == size
+    p.torque(top, (0, 0, 1))
+    assert p._load_size("load") == pytest.approx(2 * size)
+
+
+# Forces written by hand ----------------------------------------------------------------
+
+
+def written(p):
+    """The same forces as numbers in an array, without a word about where they come from."""
+    q = topo.Problem(p.domain, volume_fraction=p.volume_fraction)
+    q.fixed_dofs[:], q.excluded[:], q.nodal_forces[:] = p.fixed_dofs, p.excluded, sum(p.cases.values())
+    return q
+
+
+def test_forces_that_turn_from_node_to_node_are_spread_out():
+    p, x, y, _ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax"), (0, 0, 1))
+    (swirl,) = read(written(p)).loads
+    assert swirl.line is None and not swirl.push and 8 <= len(swirl.points) <= 16
+    (outline,) = swirl.outlines  # the node without a force in the middle is no hole
+    assert extent(outline) == [[0, 0, 10], [24, 24, 10]]
+    np.testing.assert_allclose(swirl.directions, unit(np.cross([0, 0, 1], swirl.points - [12, 12, 10])), atol=1e-9)
+    p.nodal_forces *= -1  # what the array holds counts, also after a call of torque
+    (swirl,) = read(p).loads
+    assert not read(p).turns
+    np.testing.assert_allclose(swirl.directions, unit(np.cross([0, 0, -1], swirl.points - [12, 12, 10])), atol=1e-9)
+    # Beside an even load, which looks as it always does
+    p, x, y, _ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax", where=x < 12), (0, 0, 100))
+    p.force(p.domain.faces("zmax", where=x > 12), total=(0, 0, -5))
+    swirl, push = sorted(read(written(p)).loads, key=lambda load: load.points[:, 0].mean())
+    assert push.push and len(push.points) == 12 and extent(push.outlines[0])[1] == [24, 24, 10]
+    assert swirl.line is push.line is None and extent(swirl.outlines[0])[0] == [0, 0, 10]
+    # A push that turns as well
+    p, *_ = block(24, 24, 10)
+    p.torque(p.domain.faces("zmax"), (0, 0, 100))
+    p.force(p.domain.faces("zmax"), total=(0, 0, -5))
+    loads = read(written(p)).loads
+    assert all(load.line is None for load in loads) and sum(len(load.outlines) for load in loads) == 1
+    for load in loads:
+        at = np.round(load.points).astype(int)
+        np.testing.assert_allclose(load.directions, unit(p.nodal_forces[at[:, 1], at[:, 0], 10]), atol=1e-9)
+        assert load.push == bool(load.directions[0, 2] < -0.45)
+
+
+def test_no_force_gets_lost_beside_a_swirl():
+    """Not one on a single node in it, whatever its direction, nor a rim next to it."""
+    p, x, y, _ = block(40, 40, 8)
+    p.torque(p.domain.faces("zmax", where=np.hypot(x - 20, y - 20) < 9), (0, 0, 1))
+    usual = np.median(np.linalg.norm(p.nodal_forces[p.nodal_forces.any(-1)], axis=1))
+    for at in ((20, 20), (24, 22), (27, 24), (29, 20)):
+        for way in np.r_[np.eye(3), -np.eye(3), unit([[1, 1, 0], [1, 0, -1]])]:
+            q = written(p)
+            q.nodal_forces[at[1], at[0], 8] += 30 * usual * way
+            loads = read(q).loads
+            found = [load.directions @ way > 0.9 for load in loads if (load.points == [*at, 8]).all(1).any()]
+            assert any(some.any() for some in found) and all(load.line is None for load in loads)
+    q = written(p)
+    q.nodal_forces[[0, -1], :, 8, 2] = q.nodal_forces[:, [0, -1], 8, 2] = -usual
+    assert any(load.line is not None and load.push for load in read(q).loads)
+    # Nor one along an edge of it. Near the corners it points almost as the swirl does.
+    y, x = np.indices((25, 25)) - 12.0
+    for way in (*np.eye(3), -np.eye(3)[0], -np.eye(3)[1]):
+        for much in (2, 4, 20):
+            p, *_ = block(24, 24, 10)
+            f = p.nodal_forces[:, :, 10]
+            f[..., 0], f[..., 1] = -y, x
+            f[0] += 9 * much * way
+            swirl, *edge = read(p).loads
+            points, ways = (np.concatenate([getattr(load, name) for load in edge]) for name in ("points", "directions"))
+            assert len(points) > 2 and (points[:, 1] == 0).all() and (swirl.points[:, 1] > 0).all()
+            assert ((ways * unit(f[0, np.round(points[:, 0]).astype(int)])).sum(1) > 0.95).all()
+
+
+@pytest.mark.parametrize("shape", ["ring", "thin ring", "open ring", "frame"])
+def test_a_swirl_on_a_ring_goes_around_it(shape):
+    p, x, y, _ = block(60, 60, 6)
+    away = np.hypot(x - 30, y - 30)
+    where = {
+        "ring": np.abs(away - 20) < 3,
+        "thin ring": np.abs(away - 19.5) < 0.8,
+        "open ring": (np.abs(away - 20) < 2) & (x < 40),
+        "frame": np.abs(np.maximum(np.abs(x - 30), np.abs(y - 30)) - 20) < 1,
+    }[shape]
+    p.torque(p.domain.faces("zmax", where=where), (0, 0, 1))
+    (load,) = read(written(p)).loads
+    assert load.line is None and 5 <= len(load.points) <= 12 and load.outlines
+    assert np.ptp(np.arctan2(*(load.points[:, 1::-1] - 30).T)) > 4  # not on one side only
+
+
+def test_a_swirl_is_one_load_wherever_it_turns():
+    """Its middle may lie beside a node, which has hardly any force, or outside the face. A mapped
+    load may be a little rough."""
+    rng = np.random.default_rng(0)
+    for i in range(60):
+        p, *_ = block(24, 24, 10)
+        y, x = np.indices((25, 25))
+        a, b = rng.uniform(-4, 28, 2)
+        f = np.stack([b - y, x - a, np.full(x.shape, i % 3 * 3.0)], -1)
+        p.nodal_forces[:, :, 10] = f * (1 + 0.03 * (i % 2) * rng.normal(size=f.shape))
+        loads = read(p).loads
+        assert all(load.line is None for load in loads) and sum(len(load.outlines) for load in loads) == 1
+        assert sum(len(load.points) for load in loads) in range(9, 17)
+
+
+def test_a_thin_plate_shows_a_swirl_on_both_sides():
+    p, *_ = block(24, 24, 1)
+    y, x = np.indices((25, 25)) - 12.0
+    p.fixed_dofs[:] = False
+    p.nodal_forces[..., 0], p.nodal_forces[..., 1] = -y[..., None], x[..., None]
+    below, above = sorted(read(p).loads, key=lambda load: load.points[0, 2])
+    for load, z in ((below, 0), (above, 1)):
+        assert load.line is None and len(load.points) in range(9, 17) and (load.points[:, 2] == z).all()
+
+
+def test_forces_that_turn_along_a_face():
+    """They are the same across it, but they are no load on strips."""
+    p, *_ = block(40, 24, 8)
+    t = np.arange(41) / 8
+    p.nodal_forces[:, :, 8, 0], p.nodal_forces[:, :, 8, 2] = np.sin(t), -np.cos(t)
+    loads = read(p).loads
+    assert all(load.line is None for load in loads) and len(loads) == 2  # one pushes and one pulls
+    for load in loads:
+        np.testing.assert_allclose(load.directions, unit(p.nodal_forces[0, load.points[:, 0].astype(int), 8]), atol=1e-9)
+
+
+def test_forces_of_very_different_size():
+    p, *_ = block(60, 60, 6)
+    y, x = np.indices((61, 61)) - 30
+    size = np.exp(-(x**2 + y**2) / 32)  # a vortex that fades to nothing
+    p.nodal_forces[:, :, -1, 0], p.nodal_forces[:, :, -1, 1] = -y * size, x * size
+    (load,) = read(p).loads
+    assert load.line is None and len(load.points) >= 4
+    assert np.linalg.norm(load.points[:, :2] - 30, axis=1).max() < 20  # where there is a force to speak of
+    p, *_ = block(24, 24, 10)
+    top = p.domain.faces("zmax")
+    p.torque(top, (0, 0, 1))
+    p.torque(top, (0, 0, -1))
+    p.nodal_forces[3, 3, 10, 2] = -1  # beside what rounding left of the others
+    assert any(load.push and (load.points == [3, 3, 10]).all(1).any() for load in read(p).loads)
+
+
+def test_forces_in_the_volume_stay_as_they_are():
+    p, *_ = block(16, 16, 16)
+    y, x, _ = np.indices((17, 17, 17)) - 8
+    p.nodal_forces[..., 0], p.nodal_forces[..., 1] = x, y  # the pull of a turning part
+    assert len(read(p).loads) < 40
+
+
+def test_even_forces_look_alike_however_they_came():
+    """Nothing but a swirl may change where forces are written by hand."""
+    ways = [(0, 0, -1), (0.87, 0, -0.5), (0.87, 0, 0.5), (0, 1, 0), (0, 0, 1)]
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        p, x, y, _ = block(24, 24, 10)
+        wide = rng.uniform(1.5, 8)
+        for k, way in enumerate(rng.permutation(ways)[: rng.integers(1, 5)]):
+            where = [np.abs(x - 4 - k * wide) < wide / 2, np.hypot(x - 6 * k, y - 12) < wide, y > 5 * k][seed % 3]
+            if where.any():
+                p.force(p.domain.faces("zmax", where=where), total=way * where[..., -1].sum())
+        same_marks(read(p), read(written(p)))
+
+
+def test_torques_of_random_problems():
+    """Any mix of loads on parts of a face: a curved arrow for every torque, and every straight
+    arrow on its own load."""
+    for seed in range(60):
+        rng = np.random.default_rng(seed)
+        p, x, y, _ = block(24, 24, 10)
+        torques, pushed = [], np.zeros(x.shape[:2], bool)
+        for _ in range(rng.integers(1, 5)):
+            a, b, r = *rng.uniform(2, 22, 2), rng.uniform(2, 14)
+            away = np.hypot(x - a, y - b)
+            where = [away < r, np.abs(away - r) < 2, x < a, (x < a) | (y < b), np.abs(x - a) < r / 3, y > 0][rng.integers(6)]
+            if where[..., -1].sum() < 4:
+                continue
+            top = p.domain.faces("zmax", where=where)
+            if rng.random() < 0.6:
+                torques.append((top, rng.normal(size=3) * [rng.random() < 0.3, rng.random() < 0.3, 1]))
+                p.torque(*torques[-1])
+            else:
+                p.force(top, total=rng.choice([-1, 1]) * np.eye(3)[rng.integers(3)] * 10.0 ** rng.integers(-3, 3))
+                pushed |= where[..., -1]
+        c = read(p)
+        assert len(c.turns) == len({top.nodes.tobytes() for top, _ in torques})
+        for top, moment in torques:
+            turn = min(c.turns, key=lambda turn: np.linalg.norm(turn.centre - top.centroid) - turn.axis @ unit(moment))
+            np.testing.assert_allclose(turn.centre, top.centroid, atol=1e-9)
+            assert turn.radius >= 0.6 * 0.06 * 24 and turn.outlines
+            assert all((ring[:, 2] == 10).all() for ring in turn.outlines)
+        near = incident_nodes(pushed[..., None])[..., 0]
+        for load in c.loads:
+            at = np.round(load.points).astype(int)
+            on = binary_dilation(near, np.ones((3, 3)))[at[:, 1], at[:, 0]] | (load.points[:, 2] < 10)
+            assert on.all()
