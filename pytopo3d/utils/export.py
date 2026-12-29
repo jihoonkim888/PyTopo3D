@@ -16,6 +16,38 @@ plt = Later("matplotlib.pyplot")
 trimesh = Later("trimesh")
 
 
+def cell_surface(rho):
+    """Triangulate only exposed faces of binary cells in world axis order."""
+    from ..core.feasibility import pinches
+
+    if not rho.any() or not np.array_equal(rho, rho > 0):
+        raise ValueError("Cell faces require a nonempty binary field of zeros and ones")
+    if next(pinches(rho.astype(bool)), None) is not None:
+        raise ValueError("Nonmanifold cell faces. Check for edge-only or vertex-only contacts")
+    cells = rho.transpose(1, 0, 2).astype(np.int8)
+    triangles = []
+    axes = np.eye(3, dtype=int)
+    for axis in range(3):
+        # Empty padding on the two ends makes boundary faces count too.
+        pad = np.zeros((3, 2), int)
+        pad[axis] = 1
+        jump = np.diff(np.pad(cells, pad), axis=axis)
+        a, b = axes[(axis + 1) % 3], axes[(axis + 2) % 3]
+        corners = np.array([a * 0, a, a + b, b])
+        for sign in (-1, 1):
+            quads = np.argwhere(jump == sign)[:, None, :] + corners
+            # Entering solid material means the normal points backwards.
+            if sign > 0:
+                quads = quads[:, ::-1]
+            triangles.extend([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+    xyz = np.concatenate(triangles).reshape(-1, 3)
+    vertices, indices = np.unique(xyz, axis=0, return_inverse=True)
+    mesh = trimesh.Trimesh(vertices=vertices, faces=indices.reshape(-1, 3), process=False)
+    if not mesh.is_volume:
+        raise ValueError("Nonmanifold cell faces. Check for edge-only contacts")
+    return mesh
+
+
 def _free_cells(rho, obstacle_mask, solid_mask, padding):
     """Match the physical masks before switching from array to STL axis order."""
     if rho.min() < 0 or rho.max() > 1:

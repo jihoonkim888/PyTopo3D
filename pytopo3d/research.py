@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -9,10 +10,11 @@ import numpy as np
 
 from .acceleration import ExecutionRecord, SolverSettings, effective, record as record_execution, for_problem, validate
 from .core.optimizer import _resolve_backend, top3d
+from .core.feasibility import preflight
 from .core.physical import _physical_density, unproject
 from .core.quality import assess_design, verification_summary
 from .problem import Problem
-from .utils.export import voxel_to_stl
+from .utils.export import cell_surface, voxel_to_stl
 from .utils.stl_sampling import sample_stl
 
 
@@ -137,6 +139,7 @@ class Result:
             self.info["stop_reason"],
             self.info["penal"],
             self.info["projection_beta"],
+            tuple(tuple(sorted(row.items())) for row in self.info.get("limits", ())),
         )
 
     @property
@@ -190,6 +193,13 @@ def _check_unchanged(result):
 class EvaluationReport(dict):
     """JSON-compatible assessment. External candidates have no optimization status."""
 
+    @property
+    def failed_limits(self):
+        """Unmet limits by representation, including violations below the 2% screen."""
+        return {k: [item for item in self[k] if not item["met"]]
+                for k in ("physical_limits", "limits", "stl_limits", "mesh_limits")
+                if any(not item["met"] for item in self.get(k, ()))}
+
 
 def _boundary(problem, forces=None):
     return {
@@ -226,6 +236,7 @@ def _assess(problem, rho, **options):
         for report in reports.values():
             report.pop("physical_limits", None)
             report.pop("limits", None)
+            report.pop("stl_limits", None)
     if not problem._load_cases:
         return next(iter(reports.values()))
     main = "stl" if rho is None else "physical"
@@ -233,7 +244,9 @@ def _assess(problem, rho, **options):
     hardest = max(
         reports, key=lambda name: reports[name][main].get("compliance") or (0.0 if rho is not None else np.inf)
     )
-    unsolved = [n for n, r in reports.items() if any(r[k]["status"] != "solved" for k in ("binary", "stl") if k in r)]
+    unsolved = [n for n, r in reports.items() if any(
+        r[k]["status"] != "solved" for k in ("physical", "binary", "stl") if k in r
+    )]
     hardest = unsolved[0] if unsolved else hardest
     report = dict(reports[hardest], hardest_case=hardest)
     report["flags"] = list(dict.fromkeys(flag for r in reports.values() for flag in r["flags"]))
@@ -244,10 +257,17 @@ def _assess(problem, rho, **options):
 
 
 def _limits_after(problem, report, cells, kind, penal, matrix_free, use_gpu):
-    """What the limits say about the design as solid cells."""
+    """Check every explicit limit on this representation in its own right."""
     from .core.general import Model
 
     if not (problem._limits or problem._own_limits) or cells is None:
+        return
+    if kind == "stl" and report["stl"].get("changed_cells") == 0 and "limits" in report:
+        # Identical samples imply the same boundary value problem. Keep a
+        # separate record but avoid another solve and duplicate flags.
+        report["stl_limits"] = [dict(item) for item in report["limits"]]
+        if "limit_solver" in report:
+            report["stl_limit_solver"] = report["limit_solver"]
         return
     # The assembled CUDA evaluator handles one load at a time. Preserve its
     # existing CPU limit check and identify the solver used in the report.
@@ -255,13 +275,18 @@ def _limits_after(problem, report, cells, kind, penal, matrix_free, use_gpu):
     model = Model(problem, OptimizationSettings(rmin=1.0, matrix_free=matrix_free, use_gpu=matrix_free_cuda))
     if all(case.get(kind, {}).get("status") == "solved" for case in report.get("cases", {"": report}).values()):
         limits = model.report(cells.astype(float), penal)[2]
-        report["limit_solver"] = model.solver
+        report["limit_solver" if kind == "binary" else f"{kind}_limit_solver"] = model.solver
         broken = [li for li in limits if li["name"] != "volume" and li["value"] > 1.02 * li["at_most"]]
     else:  # the solid cells do not carry the load
         limits = broken = [
             {"name": li.name, "value": None, "at_most": li.at_most, "met": False} for li in model.limits
         ]
-    report["limits"] = limits
+    if kind != "binary":
+        report[f"{kind}_limits"] = limits
+    if kind == "binary" or "binary" not in report:
+        report["limits"] = limits
+        if "stl_limit_solver" in report:
+            report["limit_solver"] = report["stl_limit_solver"]
     if broken:
         report["flags"].append(f"{kind}.limits")
 
@@ -277,6 +302,14 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
     settings = OptimizationSettings() if settings is None else settings
     problem.validate()
     problem._check_goal()
+    screening = None
+    if problem._upward or problem.obstacle_mask.any() or problem.solid_mask.any():
+        screening = preflight(problem)
+        if screening["issues"]:
+            logging.getLogger(__name__).warning(
+                "Preflight for one supported body: %s. Inspect topo.preflight(problem) before use.",
+                ", ".join(screening["issues"]),
+            )
     ident = problem.fingerprint()
     plan = for_problem(problem, settings)
     request = settings
@@ -287,7 +320,10 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
         density, info = optimize_general(
             problem, settings, initial_guess=initial_guess, callback=callback, reuse=plan.reuse,
             auto_method=request.use_gpu is None and (request.solver is None or request.solver.method == "auto"),
+            standard_after=request.solver.standard_after if request.solver else None,
         )
+        if screening is not None:
+            info["preflight"] = screening
         if problem.fingerprint() != ident:
             raise ValueError("Problem changed during optimization")
         return Result(problem, density, info, request, ident, record_execution(settings, plan, info))
@@ -305,6 +341,8 @@ def optimize(problem, settings=None, *, initial_guess=None, callback=None):
         callback=callback,
         initial_guess=initial_guess,
     )
+    if screening is not None:
+        info["preflight"] = screening
     if problem.fingerprint() != ident:
         raise ValueError("Problem changed during optimization")
     return Result(problem, density, info, request, ident, record_execution(settings, plan, info))
@@ -319,12 +357,19 @@ def _field(problem, design):
     return _physical_density(design, shape=problem.domain.shape)
 
 
-def export_stl(problem, design, path, *, threshold=0.5, smooth=False, preserve_boundaries=False):
-    """Save a surface in world coordinates. Smoothing requires explicit opt-in."""
+def export_stl(problem, design, path, *, threshold=0.5, smooth=False, preserve_boundaries=False,
+               cell_faces=False):
+    """Save a surface in world coordinates. Smoothing requires explicit opt-in.
+
+    With cell_faces=True a binary field is saved as exposed voxel faces.
+    This preserves the grid's steps and rejects nonmanifold contacts.
+    """
     rho = _field(problem, design)
     if not 0 < threshold < 1:
         raise ValueError("threshold must lie strictly between zero and one")
     extra = {}
+    if cell_faces and (smooth or preserve_boundaries or threshold != 0.5):
+        raise ValueError("Cell faces are incompatible with smoothing or contour options")
     if preserve_boundaries:
         if not isinstance(design, Result) or not design.info["projection_beta"]:
             raise ValueError("Boundary interpolation requires a projected Result")
@@ -333,11 +378,16 @@ def export_stl(problem, design, path, *, threshold=0.5, smooth=False, preserve_b
             "solid_mask": problem.solid_mask,
             "obstacle_mask": problem.obstacle_mask,
         }
-    mesh = voxel_to_stl(
+    mesh = cell_surface(rho) if cell_faces else voxel_to_stl(
         rho, level=threshold, smooth_mesh=smooth, preserve_boundaries=preserve_boundaries, **extra
     )
     mesh.apply_scale(problem.domain.pitch)
     mesh.apply_translation(problem.domain.origin)
+    if cell_faces:
+        # Even distinct float64 vertices may collapse when stored in STL.
+        rounding = np.spacing(np.abs(mesh.bounds).astype(np.float32))
+        if not np.isfinite(rounding).all() or np.any(rounding >= problem.domain.pitch):
+            raise ValueError("Grid pitch is too small for float32 STL coordinates at this origin")
     with Path(path).open("xb") as f:
         f.write(mesh.export(file_type="stl"))
     return mesh
@@ -357,6 +407,11 @@ def _check_mesh_volume(problem, report):
     )
     if abs(stl["relative_mesh_volume_error"]) > 0.02:
         report["flags"].append("stl.mesh_volume")
+    if problem.volume_fraction is not None:
+        from .core.quality import _volume_limit
+
+        size = int(np.count_nonzero(~problem.obstacle_mask))
+        report["mesh_limits"] = [_volume_limit(dict(volume_fraction=mesh_cells / size), problem.volume_fraction)]
 
 
 def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_gpu=False, matrix_free=None):
@@ -422,8 +477,20 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
         )
     )
     _limits_after(problem, output, rho >= threshold, "binary", output["penal"], matrix_free, use_gpu)
+    if stl_path is not None and (problem._limits or problem._own_limits):
+        surface = output["stl"]
+        if surface["status"] != "invalid_mesh":
+            cells = sample_stl(stl_path, d.shape, threshold=threshold, stl_origin=d.origin, pitch=d.pitch)[0]
+            _limits_after(problem, output, cells, "stl", output["penal"], matrix_free, use_gpu)
     if isinstance(design, Result) and design.info.get("limits"):
         output["physical_limits"] = [dict(item) for item in design.info["limits"]]
+    elif problem._limits or problem._own_limits:
+        if np.array_equal(rho, rho >= threshold) and output["binary"]["status"] == "solved":
+            output["physical_limits"] = [dict(item) for item in output["limits"]]
+            if "limit_solver" in output:
+                output["physical_limit_solver"] = output["limit_solver"]
+        else:
+            _limits_after(problem, output, rho, "physical", output["penal"], matrix_free, use_gpu)
     if isinstance(design, Result) and stl_path is not None:
         output["grid_verification"] = verification_summary(
             output, design.info["stop_reason"], require_stl=True

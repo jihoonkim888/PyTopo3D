@@ -651,7 +651,7 @@ class H8System:
 
         self.iterations = 0
         goal = 0.8 * TOLERANCE
-        for _ in range(5):
+        for refinement in range(5):
             settled = settled + correction(r, iterate)
             # Judge the result in the units of the problem.
             u = settled * unit
@@ -661,7 +661,9 @@ class H8System:
             forces = np.abs(b) + self._apply(np.abs(u), modulus, np.abs(self.K)) / self.peak
             # A loaded piece that hangs in void moves so far that rounding alone exceeds
             # the target. Accept that level, and only that.
-            reach = largest * np.sqrt(_dot(u, u) / load[0]) / unit
+            # Work with the normalized solution so changing units alone
+            # cannot overflow or underflow the squared norm.
+            reach = largest * np.sqrt(_dot(settled, settled) / load[0])
             level = min(ROUNDING_LIMIT, max(TOLERANCE, 128 * EPS * (1 + reach)))
             if self.residual > level and level == ROUNDING_LIMIT:
                 # A stiff island may translate by millions of cell widths. H8
@@ -681,11 +683,20 @@ class H8System:
                     break
                 goal = 0.5 * size(rest) * allowed / change
             if self.residual > TOLERANCE:
-                r = rest  # correcting the rounding as well would only bring new rounding
+                # Removing the roundoff allowance component by component
+                # can leave a net force on a nearly free piece. If a clipped
+                # correction failed, re-form the full imbalance from strains.
+                if refinement and (size(rest) > TOLERANCE or self.residual > level):
+                    r = (self.F - self._apply(u, modulus, relative=True)) / self.peak
+                    goal = min(goal, 0.05 * TOLERANCE)
+                else:
+                    r = rest
         else:
             raise RuntimeError(
                 f"Matrix-free CG stalled after {self.iterations} iterations at a relative "
-                f"residual of {self.residual:.1e}. Set matrix_free=False to use the direct solver."
+                f"residual of {self.residual:.1e} (roundoff-adjusted {size(rest):.2e}, "
+                f"target {TOLERANCE:.1e}, iteration limit {MAX_ITERATIONS}). "
+                "Set matrix_free=False to use the direct solver."
             )
 
         self.work = self.peak * _dot(b, u)

@@ -24,6 +24,9 @@ class _Worker:
         self.active = None
         self.fast = None
         self.by_role = {}
+        self.reuse_coarse = False
+        self._reference = None
+        self._age = self.coarse_uses = self.coarse_retries = 0
         with cp.cuda.Device(device):
             args = (shape, nu, np.zeros_like(free, dtype=float), free)
             self.system = H8(*args)
@@ -37,6 +40,11 @@ class _Worker:
     def _standard(self):
         from ._multigrid import solve
 
+        if self._age:
+            # The standard retry always sees a fresh hierarchy at the
+            # current modulus, including a newly factored coarsest level.
+            self.coarse_retries += 1
+            self._refresh(None)
         return solve(self.system, prepared=True, tolerance=_TARGET)
 
     def _guarded(self, counters):
@@ -82,13 +90,28 @@ class _Worker:
             raise RuntimeError("Nonfinite CUDA displacement")
         return u, residual
 
-    def _prepare(self, modulus):
+    def _refresh(self, modulus):
         from ._multigrid import prepare
 
-        self.system.set(measure("to_device", cp.asarray, modulus))
         measure("hierarchy", prepare, self.system)
         if self.fast is not None:
             measure("fused_refresh", self.fast.refresh)
+        self._age = 0
+        self._reference = modulus if self.reuse_coarse and self.fast is not None else None
+
+    def _prepare(self, modulus):
+        self.system.set(measure("to_device", cp.asarray, modulus))
+        # Lag only the coarse preconditioner. A pointwise stiffness bound
+        # also bounds the relative strain energy for every displacement.
+        # Always compare to the last full build, never the previous step.
+        ref = self._reference
+        if (self.fast is not None and ref is not None and self._age < 3
+                and not np.any((modulus > 4 * ref) | (ref > 4 * modulus))):
+            self.system.pre.update_fine()
+            self._age += 1
+            self.coarse_uses += 1
+        else:
+            self._refresh(modulus)
 
     def respond(self, token, modulus, batch, role):
         with cp.cuda.Device(self.device):
@@ -138,9 +161,11 @@ class CudaResponses(DensityEvaluator):
         field = np.ascontiguousarray(modulus / self.E0)
         if not (field.min() > 0 and np.isfinite(field.max())):
             raise ValueError("CUDA elasticity requires positive finite moduli")
-        token = object()
+        # Identity distinguishes preparations. Keep the host field so a
+        # later basis check can also confirm the actual coefficients.
+        token = field
 
-        def respond(loads, starts, *, role="load"):
+        def respond(loads, starts, *, role="load", basis=False):
             if len(loads) != len(starts):
                 raise ValueError("Expected one starting field for each load")
             jobs = [(i, load, starts[i]) for i, load in enumerate(loads)]
@@ -151,6 +176,8 @@ class CudaResponses(DensityEvaluator):
 
             def run(i):
                 batch = jobs[i::n]
+                if self.workers[i].fast is not None:
+                    self.workers[i].fast.basis = basis
                 return self.workers[i].respond(token, field, batch, role)
 
             if n == 1:
@@ -171,14 +198,33 @@ class CudaResponses(DensityEvaluator):
 
         return respond
 
-    def finish_fused_trial(self):
-        """Stay on standard CUDA if every nonzero solve needed it from the start."""
-        # Called once after all workers, including adjoints, have joined.
-        # Include the preliminary full-part check. Its displacements can
-        # seed the first design and must agree with a standard replay too.
-        if any(w.fast.accepted for w in self.workers) or not any(w.fast.retries for w in self.workers):
+    def fused_totals(self):
+        """Counters at a batch boundary, including all load and adjoint workers."""
+        return (sum(w.fast.accepted for w in self.workers),
+                sum(sum(w.fast.retries.values()) for w in self.workers))
+
+    def finish_fused_trial(self, step=0, *, replay=None, before=None):
+        """At an update boundary, check all workers, including adjoints.
+
+        The first check includes any preliminary solve of the full part.
+        Later, require three consecutive wholly rejected batches. A partial
+        success or a batch of zero loads breaks the streak.
+        """
+        if replay is None:
+            accepted, retried = self.fused_totals()
+            good, bad = before if before is not None else getattr(self, "_totals", (0, 0))
+            self._totals = accepted, retried
+            if accepted != good or retried == bad:
+                self._streak = 0
+                return None
+            self._streak = getattr(self, "_streak", 0) + 1
+            if step and self._streak < 3:
+                return None
+        elif step != replay:
             return None
         trial = self.fused_cg_summary()
+        if step:
+            trial["standard_after"] = step
         trial["graph_calls"] = sum(w.fast.calls for w in self.workers)
         trial["graph_fallback"] = {
             w.device: w.fast.graph_unavailable for w in self.workers if w.fast.graph_unavailable
@@ -211,14 +257,38 @@ class CudaResponses(DensityEvaluator):
 
         worker = self.workers[0]
         m = worker.system
+        prepared = worker.active
+        if prepared is None or not np.array_equal(prepared, modulus / self.E0):
+            raise ValueError("Load basis requires the currently prepared modulus")
+        with cp.cuda.Device(worker.device):
+            inverse = measure("to_host", cp.asnumpy, m.inv[m.sl[1:]])
+        # The common physical stiffness scale cancels in the ratio of
+        # the weighted squared residual to the weighted squared load.
+        diagonal = np.broadcast_to(1.0 / inverse, (3, *inverse.shape)).ravel()
+
+        def batch(loads, fields):
+            if worker.active is not prepared:
+                raise ValueError("Load basis belongs to a different design")
+            checked = []
+            # Only a bounded chunk lives on the device. Recheck every field
+            # with K itself, including combinations with substantial cancellation.
+            width = min(8, max(1, (1 << 20) // m.n3))
+            with cp.cuda.Device(worker.device):
+                for start in range(0, len(fields), width):
+                    group = fields[start:start + width]
+                    x = cp.zeros((len(group), *m.rhs.shape), dtype=m.rhs.dtype)
+                    region = (slice(None), *m.sl)
+                    x[region] = measure("to_device", cp.asarray, np.asarray(group) * worker.scale)
+                    force = m.mul(x, relative=True, batch=len(group))
+                    host = measure("to_host", cp.asnumpy, force[region])
+                    checked.extend(check(loads[start + i], u, host[i], _TARGET, diagonal)
+                                   for i, u in enumerate(group))
+            return checked
 
         def verify(load, u):
-            with cp.cuda.Device(worker.device):
-                x = cp.zeros_like(m.rhs)
-                x[m.sl] = measure("to_device", cp.asarray, u * worker.scale)
-                force = m.mul(x.ravel(), relative=True).reshape(m.rhs.shape)
-                return check(load, u, measure("to_host", cp.asnumpy, force[m.sl]), _TARGET)
+            return batch([load], [u])[0]
 
+        verify.batch = batch
         return verify
 
     def mutual_energy(self, u, v):

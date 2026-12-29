@@ -3,6 +3,7 @@
 from .acceleration import ExecutionRecord, SolverSettings
 from .benchmarks import benchmark, benchmarks
 from .core.optimizer import top3d
+from .core.feasibility import preflight
 from .core.preservation import resolve_solid_mask
 from .core.quality import assess_design, inspect_stl, verification_summary
 from .drawing import Drawing, draw
@@ -11,6 +12,7 @@ from .geometry import Box, Grid, Surface, load_stl
 from .materials import materials
 from .printing import printability
 from .problem import Material, Problem
+from .solid import SolidDesign, solid_design
 from .research import (
     EvaluationReport,
     OptimizationSettings,
@@ -24,6 +26,7 @@ from .research import (
 from .utils.optional import show_config
 from .utils.export import voxel_to_stl
 from .utils.import_design_space import stl_to_design_space
+from .verification import mesh_study
 
 
 def load_step(path, *, pitch, unit="mm"):
@@ -51,6 +54,7 @@ __all__ = [
     "Problem",
     "Result",
     "SolverSettings",
+    "SolidDesign",
     "Surface",
     "assess_design",
     "batch",
@@ -66,12 +70,15 @@ __all__ = [
     "load_step",
     "load_stl",
     "materials",
+    "mesh_study",
     "optimize",
+    "preflight",
     "printability",
     "resolve_solid_mask",
     "stl_to_design_space",
     "stress",
     "show_config",
+    "solid_design",
     "summary",
     "top3d",
     "verification_summary",

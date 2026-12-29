@@ -76,20 +76,31 @@ class State:
         model = self._model
         basis, combinations = model.basis
         fields = [None] * len(keys)
-        solved = self._solve([self._forces[i] for i in basis], [keys[i] for i in basis])
+        solved = self._solve([self._forces[i] for i in basis], [keys[i] for i in basis], basis=True)
         for i, u in zip(basis, solved):
             fields[i] = u
         verify = model.ev.load_checker(self._modulus)
         rejected = []
+        pending = []
         for i, weights in combinations.items():
             with np.errstate(over="ignore", invalid="ignore", under="ignore"):
                 u = sum(a * field for a, field in zip(weights, solved))
-            res = measure("check_load", verify, self._forces[i], u) if np.isfinite(u).all() else None
             model.saved["checked"] += 1
+            if np.isfinite(u).all():
+                fields[i] = u
+                pending.append(i)
+            else:
+                rejected.append(i)
+        if hasattr(verify, "batch") and len(pending) > 1:
+            residuals = measure("check_load", verify.batch, [self._forces[i] for i in pending],
+                                [fields[i] for i in pending])
+        else:
+            residuals = [measure("check_load", verify, self._forces[i], fields[i]) for i in pending]
+        for i, res in zip(pending, residuals, strict=True):
             if res is None:
                 rejected.append(i)
                 continue
-            fields[i] = self._starts[keys[i]] = u
+            self._starts[keys[i]] = fields[i]
             self._load_residuals[keys[i][1]] = res
             self._residual = max(self._residual, res)
             model.saved["load"] += 1
@@ -100,7 +111,7 @@ class State:
                 fields[i] = u
         return fields
 
-    def _solve(self, loads, keys, cases=None):
+    def _solve(self, loads, keys, cases=None, *, basis=False):
         ev = self._model.ev
         if self._prepared is None:
             self._prepared = measure("prepare", ev.prepare, self._modulus)
@@ -108,6 +119,8 @@ class State:
         starts = [self._starts.get(k) for k in keys]
         role = keys[0][0]
         options = {"role": role} if self._model.fused_cg else {}
+        if basis and self._model.fused_cg:
+            options["basis"] = True
         fields = measure(role, self._prepared, loads, starts, **options)
         profile = current.get()
         if profile is not None:
@@ -348,6 +361,16 @@ class Model:
         # Whether the optimizer sees the very design that is returned. A thinned copy is not it,
         # and with a printing direction the reserved cells give way until something carries them.
         self.plain = self.cut == 0.5 and not (self.shaping.layers and solid.any())
+        # Only built-in multi-load problems tested with the checked fused
+        # solver. A user derivative can be sensitive to small field changes.
+        self.reuse_coarse = bool(
+            reuse and self.fused_cg and settings.cuda_solver_fallback
+            and len(self.names) > 1 and not (problem._own_goal or problem._own_limits)
+            and self.ev.workers[0].system.N <= 65536
+        )
+        if self.reuse_coarse:
+            for worker in self.ev.workers:
+                worker.reuse_coarse = True
         self.starts, self.nominal_starts = {}, {}
         self.basis = None
         if reuse and weight is None and hasattr(self.ev, "load_checker"):
@@ -470,6 +493,8 @@ class Model:
         limits = []
         for li in self.limits:
             value = li.exact(state)
+            if not np.isfinite(value):
+                raise ValueError(f"Nonfinite value for limit {li.name!r}")
             limits.append(dict(name=li.name, value=value, at_most=li.at_most, met=bool(value <= li.at_most * (1 + MET))))
         if self.problem._own_goal:
             goal = float(self.parts[0](state)[0])
@@ -479,6 +504,8 @@ class Model:
             goal = sum(self.problem._case_weights.get(name, 1.0) * c["compliance"] for name, c in cases.items())
         else:
             goal = max(c["deflection"] for c in cases.values())
+        if not np.isfinite(goal):
+            raise ValueError("Nonfinite objective in a finished design")
         return goal, cases, limits, state._residual
 
 
@@ -578,7 +605,8 @@ def _check_settings(settings):
             raise ValueError(f"{name} is out of range: {value!r}")
 
 
-def optimize_general(problem, settings, *, initial_guess=None, callback=None, reuse=False, auto_method=False):
+def optimize_general(problem, settings, *, initial_guess=None, callback=None, reuse=False, auto_method=False,
+                     standard_after=None):
     """Solve a problem that top3d cannot express. Returns the density and the info of a Result."""
     _check_settings(settings)
     if settings.use_gpu and settings.matrix_free is not None and not settings.matrix_free:
@@ -613,12 +641,10 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None, re
             kept = step
             final_stage = stage == len(schedule) - 1
             fresh = model.sure or (step - schedule[stage][0]) % RENEW == 0
+            # Snapshot after the previous history entry. Optional reporting
+            # solves must never determine the solver on a subsequent design.
+            before_batch = model.ev.fused_totals() if step and model.fused_cg and auto_method else None
             now = model(x, beta, power, fresh)
-            if step == 0 and auto_method and model.fused_cg:
-                trial = model.ev.finish_fused_trial()
-                if trial is not None:
-                    model.fused_cg = False
-                    model.solver = CUDA_SOLVER
             # A goal can begin at zero, but not its gradient.
             scale = scale or max((float(np.abs(g).sum()) for _, g in now.parts), default=0.0) or abs(now.goal) or 1.0
             eligible = final_stage and step > schedule[stage][0]
@@ -654,6 +680,15 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None, re
                 # Until a design has been measured within its limits, every design is measured. After
                 # that, those that look better and seem to meet the limits or nearly so.
                 now.violation, measured = model.excess(now.rho, power), True
+            if model.fused_cg and (auto_method or standard_after is not None):
+                trial = model.ev.finish_fused_trial(step, replay=standard_after, before=before_batch)
+                if trial is not None:
+                    model.fused_cg = False
+                    if step == 0:
+                        # A run that rejected every initial solve replays as
+                        # standard CUDA, including its history measurements.
+                        model.reuse_coarse = False
+                    model.solver = CUDA_SOLVER if step == 0 else f"{CUDA_SOLVER}, fused CG through update {step}"
             met = now.violation <= MET
             # An estimate is not enough to come back to.
             better = final_stage and measured and met and (best is None or now.goal < best[0])
@@ -732,14 +767,20 @@ def optimize_general(problem, settings, *, initial_guess=None, callback=None, re
             contact["components"], contact["missing_load_nodes"], contact["lost_support_patches"], contact["load_path"],
         )
     graph_info = {}
+    if model.reuse_coarse:
+        model.saved["coarse"] = sum(w.coarse_uses for w in model.ev.workers)
+        model.saved["coarse_retries"] = sum(w.coarse_retries for w in model.ev.workers)
     if trial is not None:
-        graph_info["cuda_fused_cg_trial"] = trial
+        graph_info["cuda_fused_cg" if "standard_after" in trial else "cuda_fused_cg_trial"] = trial
     if model.fused_cg:
         graph_info["cuda_fused_cg"] = model.ev.fused_cg_summary()
     if settings.cuda_graph:
         workers = model.ev.workers
         graph_info["cuda_graph"] = sum(w.system.graph.calls for w in workers if w.system.graph)
         reasons = {w.device: w.system.graph_unavailable for w in workers if w.system.graph_unavailable}
+        if trial is not None and "standard_after" in trial:
+            graph_info["cuda_graph"] += trial["graph_calls"]
+            reasons.update(trial["graph_fallback"])
         if model.fused_cg:
             graph_info["cuda_graph"] += sum(w.fast.calls for w in workers)
             reasons.update({w.device: w.fast.graph_unavailable for w in workers if w.fast.graph_unavailable})
@@ -798,6 +839,7 @@ class _History:
 
     def __init__(self, settings, model):
         self.settings, self.model, self.kept = settings, model, {}
+        self.observer = None
         if settings.save_history:
             names = ("density", "iteration", "compliance", "objective", "beta", "penal", "volume", "change", "stable_steps")
             self.kept = {f"{name}_history": [] for name in names}
@@ -807,7 +849,13 @@ class _History:
             return
         rho = self.model.shaping.finish(rho)
         if self.model.cut != 0.5 or self.model.shaping.layers:  # the loop saw another density
-            goal, cases, *_ = self.model.report(rho, record["penal"])
+            # Saving an intermediate shape must not advance the age or
+            # change the reference field of the optimization hierarchy.
+            if not (self.model.reuse_coarse and self.model.fused_cg):
+                self.observer = self.model
+            elif self.observer is None:
+                self.observer = Model(self.model.problem, self.settings)
+            goal, cases, *_ = self.observer.report(rho, record["penal"])
             record = record | dict(objective=goal, compliance=max(c["compliance"] for c in cases.values()))
         values = dict(
             density=rho.copy(), iteration=record["iteration"], compliance=record["compliance"],

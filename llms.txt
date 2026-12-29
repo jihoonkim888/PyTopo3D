@@ -35,6 +35,8 @@ Also new in 0.7.0: loads that act at different times get case="name" in problem.
 - [Limits of the solver, such as buckling, fatigue and stress constraints](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/limitations.md)
 - [Troubleshooting](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/troubleshooting.md)
 - [Load preservation and output verification](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/output-quality.md)
+- [Solid candidates, saved volumes and displacement limits across grids](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/solid-design.md)
+- [Solver checks after 0.8.0](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/docs/verification/solver-checks.md)
 - [Check binary and STL outputs](https://raw.githubusercontent.com/jihoonkim888/PyTopo3D/main/examples/11_output_quality.py)
 
 ## Examples

@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `topo.preflight(problem)` checks whether the build direction, available
+  material, required cells and mounting patches allow one supported body.
+  Use `problem.fix(surface, preserve=True)` to keep a mounting layer.
+- `topo.solid_design` proposes a separate binary candidate, accounts for
+  bridges and supporting material, and checks every load and limit again.
+  `topo.export_stl(..., cell_faces=True)` saves the exposed faces of binary
+  cells when they form a closed surface.
+- `topo.mesh_study` compares one saved STL on several grids. The optional
+  independent check assembles the coarsest problem with scikit-fem.
+
+### Fixed
+
+- Retry stalled matrix-free CPU corrections with the full force imbalance
+  computed from element strains. The residual and sensitivity tests still apply.
+- Check explicit limits on an external density, the binary field, sampled
+  STL and enclosed mesh volume separately. `report.failed_limits` lists
+  violations even when the change is too small to raise a screening flag.
+- A gravity-only design must resist rigid motion. Verification now checks
+  geometry and reanalysis for every load case.
+- Check dependent CUDA load responses against the current material field
+  and include a diagonally scaled equilibrium test. Give a small residual
+  with a large work error a chance to refine before retrying on standard CUDA.
+
+### Changed
+
+- On small MMA grids, CUDA graph execution checks for convergence on the
+  device each step and polls from the host in groups. Automatic selection
+  can stop repeated failed trials later in the run. Save
+  `result.execution.to_settings()` to replay the switch.
+- Checked fused CG can reuse a coarse preconditioner across similar
+  material fields in built-in multi-load problems. It refreshes the fine
+  operator on every design. See the [solver checks](docs/verification/solver-checks.md).
+
 ## [0.8.0] - 2026-12-28
 
 ### Breaking changes

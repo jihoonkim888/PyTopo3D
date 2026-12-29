@@ -243,14 +243,16 @@ class Problem:
             raise ValueError("The surface touches cells that are excluded. Leave them out, for example with where=")
         return tuple(surface.nodes[:, [1, 0, 2]].T)
 
-    def fix(self, surface, axes="xyz"):
-        """Clamp selected world translations at surface nodes."""
+    def fix(self, surface, axes="xyz", *, preserve=False):
+        """Clamp selected world translations. Set preserve=True to keep the mounting surface."""
         self._check_surface(surface)
         if not isinstance(axes, str) or not axes or not set(axes) <= set("xyz"):
             raise ValueError("axes must name one or more of x, y and z")
         idx = tuple(surface._front[:, [1, 0, 2]].T)
         for axis in axes:
             self.fixed_dofs[idx + ("xyz".index(axis),)] = True
+        if preserve:
+            self.solid_mask |= surface._layer
 
     def force(self, surface, *, total, preserve=True, case=None):
         """Distribute a single total force by area. Forces of the same case superpose.

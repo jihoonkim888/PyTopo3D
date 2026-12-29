@@ -1,5 +1,7 @@
 # Choosing a solver for one or many loads
 
+For the development branch see [solver checks after 0.8.0](solver-checks.md).
+
 Use [automatic selection](../matrix-free.md) or pin the device and solver. A run can reach its stopping rule with no solid
 path from load to support. Check `info["connectivity"]["load_path"]`,
 each limit and the exported part before comparing times.

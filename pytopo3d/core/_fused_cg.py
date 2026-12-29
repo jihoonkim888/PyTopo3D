@@ -10,7 +10,7 @@ import math
 
 from ..utils.optional import HAS_CUPY, cp
 from ._cuda_graph import GraphCycle
-from ._kcycle import HEAD, T, _CheckedCG, blocks, fine_operator, i32, residual_source
+from ._kcycle import HEAD, T, _CheckedCG, _Rejected, blocks, fine_operator, i32, residual_source
 
 
 def _source(ke):
@@ -26,7 +26,7 @@ extern "C" __global__ void dense(int n, const long long* idx, const double* a,
     for (int k=16; k>0; k>>=1) t += __shfl_down_sync(0xffffffff,t,k);
     if (!lane) y[idx[i]] = (float)t;
 }
-// s = (rho, beta, alpha, unused, unused, ||r||^2)
+// s = (rho, beta, alpha, stop^2, completed steps, ||r||^2)
 extern "C" __global__ void products(int n, const float* z, const double* r, double* part) {
     const int i = blockIdx.x*blockDim.x + threadIdx.x;
     SUMS(1)
@@ -36,6 +36,7 @@ extern "C" __global__ void products(int n, const float* z, const double* r, doub
 extern "C" __global__ void beta(int n, const double* part, double* s, int begin) {
     TOTAL(1)
     if (!threadIdx.x) {
+        if (begin) s[4] = 0.;
         s[1] = begin ? 0. : sh[0][0]/s[0];
         s[0] = sh[0][0];
     }
@@ -47,10 +48,13 @@ extern "C" __global__ void direction(int n, const double* s, const float* z, dou
 }
 extern "C" __global__ void alpha(int n, const double* part, double* s) {
     TOTAL(1)
-    if (!threadIdx.x) s[2] = s[0]/sh[0][0];
+    if (!threadIdx.x) s[2] = s[0]>0 && sh[0][0]>0 ? s[0]/sh[0][0] : nan("");
 }
 extern "C" __global__ void update(int n, const double* s, const double* p, const double* q,
                                   double* u, double* r, float* small, double* part) {
+    // Polling several graph launches together must not advance past the
+    // first stopping point or overwrite a nonfinite residual.
+    if (s[4] && (!isfinite(s[5]) || s[5] <= s[3])) return;
     const int i = blockIdx.x*blockDim.x + threadIdx.x;
     SUMS(1)
     if (i<n) {
@@ -63,8 +67,12 @@ extern "C" __global__ void update(int n, const double* s, const double* p, const
     REDUCE(1,part)
 }
 extern "C" __global__ void norm2(int n, const double* part, double* s) {
+    if (s[4] && (!isfinite(s[5]) || s[5] <= s[3])) return;
     TOTAL(1)
-    if (!threadIdx.x) s[5] = sh[0][0];
+    if (!threadIdx.x) {
+        s[4] += 1.;
+        s[5] = sh[0][0];
+    }
 }
 extern "C" __global__ void stiffness(int X, int Y, int Z, const double* e,
         const u8* mb, const double* x, double* q, double* part) {
@@ -79,6 +87,7 @@ extern "C" __global__ void stiffness(int X, int Y, int Z, const double* e,
 
 class FusedCG(_CheckedCG):
     name = "fused CG"
+    basis = False
 
     def __init__(self, system, tolerance, fallback):
         super().__init__(tolerance)
@@ -135,6 +144,32 @@ class FusedCG(_CheckedCG):
         self.work = float(abs(error) / work) if work > 0 and math.isfinite(work) else math.inf
         self.cycle.steps[0].r[:] = self.r
         return math.sqrt(norm2) / self.nb
+
+    def _iterate(self, stop2):
+        # Only the host poll is batched. The same norm test runs on every
+        # step. A new right-hand side or refinement resets the device count.
+        # A small error can grow when several basis fields are combined.
+        # Spend a little more on the independent loads, then check each
+        # reconstructed field against the original tolerance as usual.
+        if self.basis:
+            stop2 *= 0.2**2
+        self.s[3] = stop2
+        if not self.use_graph or self.system.N > 65536:
+            return super()._iterate(stop2)
+        completed = 0
+        while completed < 128:
+            for i in range(4):
+                self._run(completed + i == 0)
+                if not self.use_graph:
+                    break
+            count, rr = cp.asnumpy(self.s[4:6])
+            self.iterations += int(count) - completed
+            self.cg_iterations += int(count) - completed
+            completed = int(count)
+            if not math.isfinite(rr):
+                raise _Rejected("nonfinite CG")
+            if rr <= stop2:
+                break
 
     def solve_rhs(self):
         """Use only this right-hand side's own start. Leave it intact for a retry."""

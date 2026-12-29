@@ -1,5 +1,8 @@
 # Numerical review and measured results
 
+For the development branch see [solid designs, limits and grid studies](solid-design.md)
+and [solver checks after 0.8.0](solver-checks.md).
+
 For 0.8.0 see [OC timings, multiple loads, CUDA and Apple GPU checks](acceleration.md).
 
 For what is new in 0.7.0 see the [matrix-free CPU solver](cpu-matrix-free.md),

@@ -7,6 +7,11 @@ minimum-compliance problem with inspectable inputs, solver behaviour and
 outputs. Correct equations, diagnosed failures and repeatable small examples
 take priority over speed or new features.
 
+The [solid design workflow](solid-design.md) tracks three distinct objects.
+The optimizer returns a density, a candidate contains whole cells, and an
+STL encloses a volume. A passed test on one applies only to that object and
+the boundary value problem used to test it.
+
 ## Development API
 
 The [research API](../research.md) adds physical pitch, material data, fixed

@@ -88,6 +88,7 @@ def stencil(ke, nx, ny, nz, single=False, *, relative=False):
     code = [
         'extern "C" __global__ void op(const double* __restrict__ e, const double* __restrict__ x, const double* __restrict__ mask, double* __restrict__ y){',
         f"int i=blockIdx.x*blockDim.x+threadIdx.x; if(i>={N})return;",
+        *([f"x += (size_t)blockIdx.y*{3*N}; y += (size_t)blockIdx.y*{3*N};"] if relative else []),
         f"int a=i%{X},b=(i/{X})%{Y},c=i/{X * Y};",
         f"if(!a||a=={X - 1}||!b||b=={Y - 1}||!c||c=={Z - 1}){{y[i]=y[i+{N}]=y[i+{2 * N}]=0.;return;}}",
         "double u=0.,v=0.,w=0.;",
@@ -213,12 +214,14 @@ class H8:
         self.graph_unavailable = None
         self.graph = None
 
-    def mul(self, x, *, relative=False):
+    def mul(self, x, *, relative=False, batch=1):
+        if batch != 1 and (not relative or x.size != batch * self.n3):
+            raise ValueError("A batch requires one full field per relative operator evaluation")
         if relative and self.relative_kernel is None:
             self.relative_kernel, _ = stencil(self.KE, self.nx, self.ny, self.nz, relative=True)
         kernel = self.relative_kernel if relative else self.kernel
         dest = cp.empty_like(x)
-        kernel(((self.N + 127) // 128,), (128,), (self.mat, x, self.mask, dest))
+        kernel(((self.N + 127) // 128, batch), (128,), (self.mat, x, self.mask, dest))
         return dest
 
     def set(self, q):
