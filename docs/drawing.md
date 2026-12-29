@@ -68,7 +68,7 @@ domain if cells were excluded.
 | Arrow | A load. The head touches the part where the load pushes. The tail touches it where the load pulls or acts along a face. |
 | Curved arrow | A torque. It turns the outlined cells the way it points. One that stands on a face like an arch tilts that face. |
 | Thick line through a row of arrows | A load along an edge or a strip |
-| Thin outline around an arrow or several | The loaded cells of a face |
+| Thin outline around an arrow or several | The loaded cells of a face. Loads that touch have one line between them. |
 | Dashed line | A region to keep empty |
 | White block | Cells kept solid, as long as there is no design. Those right under an arrow are left out. |
 | Light grey line | The design space. Before there is a design its hidden edges show as well, lighter still. |
@@ -81,12 +81,14 @@ hole. An arrow that leans can point two ways in a single view. Turn the
 drawing, or pass another `view`.
 
 Several loads on the same cells crowd the picture. If they belong to different
-cases, `case` shows one at a time.
+cases, `case` shows one at a time. Loads that touch and point the same way look
+like one. A load only one or two cells wide may not show among others. Between
+sloped or round faces with loads of their own, an edge can still look loaded.
 
 A torque is a curved arrow as long as it comes from `problem.torque` and nobody
-changes the array of forces by hand afterwards. In forces that you write into an
-array yourself nothing tells one load from another. Where they turn from node to
-node on a flat face, evenly spread arrows show their directions.
+changes the array of forces by hand afterwards. Forces that you write into an array
+yourself are told apart by their directions. Where they turn from node to node on a
+flat face, evenly spread arrows show them.
 
 The caption counts connected groups of loaded or held nodes. The nodes of
 one torque are one group. Round and slanted outlines are evened out by less
