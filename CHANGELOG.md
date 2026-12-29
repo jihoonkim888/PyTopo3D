@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
+### Migration
+
+- Check `report.failed_limits` after `evaluate`. The supplied density,
+  sampled STL or enclosed volume can fail a limit even if the thresholded
+  cells pass. Version 0.9.0 warns once when it finds such a new failure.
+  The 0.8.0 automatic device notice has expired.
+- Keep the package version with saved execution settings. Earlier versions
+  cannot replay a switch recorded as `standard_after`. See the
+  [migration guide](docs/verification/migration.md).
+
 ### Added
 
 - `topo.preflight(problem)` checks whether the build direction, available

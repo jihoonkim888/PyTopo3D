@@ -1,6 +1,6 @@
 # Limits of the solver
 
-- **Solid designs.** On the development branch, `preflight` checks necessary
+- **Solid designs.** `preflight` checks necessary
   geometric conditions and `solid_design` searches a subset of possible
   shapes. It can miss a feasible shape. A saved part can change the volume,
   load path or displacement. Check the [saved surface on several grids](verification/solid-design.md)

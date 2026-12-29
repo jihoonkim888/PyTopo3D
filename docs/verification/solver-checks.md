@@ -1,8 +1,7 @@
-# Solver checks after 0.8.0
+# Solver checks for 0.9.0
 
-Use the [0.8.0 record](acceleration.md) for the released policy. The
-development changes below keep the optimization defaults and existing
-stopping rules. Save the problem, installed version, requested settings and
+Version 0.9.0 keeps the optimization defaults and stopping rules from
+[0.8.0](acceleration.md). Save the problem, installed version, requested settings and
 `result.execution.to_settings().to_dict()` for a repeat run.
 
 ## Stalled CPU corrections

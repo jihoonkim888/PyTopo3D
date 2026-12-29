@@ -5,7 +5,7 @@ The base package can already solve boxes and STL grids. Keeping the CAD
 kernel optional lets these installations run without Open CASCADE or VTK.
 
 For a standalone STEP workflow without VTK, use a fresh environment and run
-`python -m pip install pytopo3d==0.8.0 "cadquery-ocp-novtk>=7.9,<9"`.
+`python -m pip install pytopo3d==0.9.0 "cadquery-ocp-novtk>=7.9,<9"`.
 Choose one OCP distribution per environment. Both the regular and VTK-free
 wheels provide the same Python module. Use the regular one with CadQuery.
 

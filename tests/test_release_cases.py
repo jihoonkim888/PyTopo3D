@@ -96,9 +96,8 @@ def test_perforated_cantilever(tmp_path):
 
 
 @pytest.mark.parametrize("first", ["top3d", "optimize"])
-def test_automatic_selection_gives_one_notice(monkeypatch, first):
+def test_automatic_selection_no_longer_gives_a_notice(first):
     import pytopo3d as topo
-    from pytopo3d.utils import release_notice
 
     def solve(**choice):
         top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1, **choice)
@@ -110,7 +109,6 @@ def test_automatic_selection_gives_one_notice(monkeypatch, first):
     def notices():
         return [str(w.message) for w in seen if str(w.message).startswith("PyTopo3D ")]
 
-    monkeypatch.setattr(release_notice, "_warned", set())
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         solve(use_gpu=False)
@@ -119,19 +117,25 @@ def test_automatic_selection_gives_one_notice(monkeypatch, first):
         assert not notices()
         start, repeat = (solve, optimize) if first == "top3d" else (optimize, solve)
         start()
-        (note,) = notices()
         repeat()
-        assert notices() == [note]
-    assert "0.8.0 selects CPU or CUDA" in note
-    assert "use_gpu=False" in note and "--acceleration cpu" in note
+        assert not notices()
 
 
-def test_automatic_selection_notice_only_interrupts_a_strict_program_once(monkeypatch):
+def test_new_limit_failure_only_interrupts_a_strict_program_once(monkeypatch):
+    import pytopo3d as topo
     from pytopo3d.utils import release_notice
 
+    b = topo.Box(6, 2, 2)
+    p = topo.Problem(b, volume_fraction=None)
+    p.fix(b.faces("xmin"))
+    p.force(b.faces("xmax"), total=(0, 0, -1))
+    full = np.ones(b.shape)
+    p.limit_displacement(1.005 * topo.summary(p, full)["design"]["largest_displacement"])
+    rho = np.where(p.solid_mask, 1., .995)
     monkeypatch.setattr(release_notice, "_warned", set())
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        with pytest.raises(UserWarning, match="0.8.0 selects CPU or CUDA"):
-            top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1)
-        top3d(4, 3, 2, 0.6, 3.0, 1.6, 0.5, maxloop=1)
+        assert not topo.evaluate(p, full).failed_limits
+        with pytest.raises(UserWarning, match=r"0\.9\.0 checks limits.*report\.failed_limits"):
+            topo.evaluate(p, rho)
+        assert set(topo.evaluate(p, rho).failed_limits) == {"physical_limits"}
