@@ -1,7 +1,7 @@
 # Numerical review and measured results
 
-For the development branch see [solid designs, limits and grid studies](solid-design.md)
-and [solver checks after 0.8.0](solver-checks.md).
+For 0.9.0 see [solid designs, limits and grid studies](solid-design.md)
+and [solver checks for 0.9.0](solver-checks.md).
 
 For 0.8.0 see [OC timings, multiple loads, CUDA and Apple GPU checks](acceleration.md).
 

@@ -1,6 +1,6 @@
 # From density to a checked solid
 
-Use a development checkout for these calls. A continuous design, a set of
+These calls require PyTopo3D 0.9.0 or later. A continuous design, a set of
 whole cells and a saved surface can give different answers under the same
 loads. Keep all three. A solver stopping rule says when to end the search.
 For a displacement limit the useful quantity is the remaining margin on the
@@ -124,8 +124,9 @@ conclusion across them, even with a large `rtol`.
   [tilt limit](../own-goals.md) uses a new array of weights on each grid.
   Check that the functions measure the same physical quantity.
 
-Run `python -m pip install . --group validation` in the checkout with
-pip 25.1 or later. Use `independent=True` to assemble the coarsest grid
+For the optional independent check, run `python -m pip install "scikit-fem>=11"`.
+From a checkout with pip 25.1 or later, `python -m pip install . --group validation`
+also installs the other validation tools. Use `independent=True` to assemble the coarsest grid
 with scikit-fem. Start small. Sparse
 factorization can use substantially more memory than a matrix-free solve.
 The independent element assembly uses the same cells, material contrast

@@ -40,6 +40,7 @@
 | Keep room for screws, cables and tools | [Reserve space](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/industrial.md) |
 | Show how a shape forms, as a GIF | [Draw a design](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/drawing.md) |
 | Create 3D training data for a neural network | [Build a data set](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/training-data.md) |
+| Check a saved part against displacement and volume limits on finer grids | [Solid designs and mesh studies](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/solid-design.md) |
 | Check a design from another tool under the same loads | [Compare designs](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/research.md#compare-another-method) |
 | Solve grids with millions of cells on an NVIDIA GPU | [Large grids](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md) |
 
@@ -52,7 +53,7 @@ Clamp the left face of a beam, load the opposite lower edge and use up to 40% of
 Install the Python package from [PyPI](https://pypi.org/project/pytopo3d/).
 
 ```sh
-python -m pip install pytopo3d==0.8.0
+python -m pip install pytopo3d==0.9.0
 ```
 
 The CPU solver needs nothing else and runs on Linux, macOS and Windows. On a MacBook Air with an M3 chip, a beam of 10,240 cells [converges in 35 seconds](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/cpu-matrix-free.md#apple-m3).
@@ -150,6 +151,7 @@ The checks cover the specified probes and contact regions. Manufacturing toleran
 Use [`topo.Problem`](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/research.md) to record units, forces, restraints and material properties. Save the problem once and use `topo.evaluate` or `topo.compare` to check designs on the same grid.
 
 - Run `python -m pip install "pytopo3d[cad]"` to select [planar or cylindrical STEP faces](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/cad.md).
+- Use `topo.preflight` to check the material budget and load paths. Keep the optimized density when you make a separate candidate with `topo.solid_design`. Check the saved STL with `topo.mesh_study` before relying on its displacement margins.
 - [Generate a dataset](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/13_benchmarks.py) with settings, density fields, iteration histories and verification reports.
 - Run `python -m pip install "pytopo3d[gpu]"` for CUDA 12. Set `use_gpu=True` for the [matrix-free GPU solver](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/matrix-free.md). PyTopo3D also supports [several loads and displacement limits on CUDA](https://github.com/jihoonkim888/PyTopo3D/blob/main/docs/verification/acceleration.md). To run separate designs, see [independent problems across multiple GPUs](https://github.com/jihoonkim888/PyTopo3D/blob/main/examples/15_gpu_batch.py).
 

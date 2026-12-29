@@ -1,6 +1,6 @@
 # Migration notes
 
-## After 0.8.0 on the development branch
+## From 0.8.0 to 0.9.0
 
 - The defaults for optimization, clamping and contour export stay the same.
   Reserving a mounting layer with `fix(..., preserve=True)` changes the
@@ -9,6 +9,8 @@
   a different sampled STL or its enclosed volume even when the thresholded
   field passes. Check `report.failed_limits` as well as `report["flags"]`.
   A user limit must return a finite value on every representation tested.
+  In 0.9.0 the first such failure outside a passing cell check emits a
+  `UserWarning`. The automatic device selection notice from 0.8.0 has expired.
 - For automatic MMA runs save the execution settings along with the
   installed version. A replay may contain a `standard_after` update for
   fused CG. Older PyTopo3D versions cannot replay this new switch.
@@ -23,8 +25,8 @@
   Old settings files retain their device and solver choices.
   Save `result.execution.to_settings().to_dict()` when repeating a new run.
   [Selection and replay](../matrix-free.md) covers deployment and research settings.
-  The first automatic device choice in a process emits a `UserWarning`
-  for this release. Specify the device to avoid the notice. In the CLI,
+  In 0.8.0 only, the first automatic device choice in a process emits a
+  `UserWarning`. Specify the device to avoid the notice. In the CLI,
   use `--acceleration cpu` for CPU or `--gpu` for the earlier CUDA path.
   To reproduce a published result exactly, keep the original package,
   settings, dependencies and device. The selected solver alone cannot

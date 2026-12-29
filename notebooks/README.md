@@ -1,6 +1,6 @@
 # Interactive Python lessons
 
-Run each lesson in a fresh kernel. The installation cells pin the 0.8.0
+Run each lesson in a fresh kernel. The installation cells pin the 0.9.0
 release on PyPI. To use the local source tree, run
 `python -m pip install . --group notebooks` from the repository root in the
 kernel environment and skip each notebook's installation cell. This needs

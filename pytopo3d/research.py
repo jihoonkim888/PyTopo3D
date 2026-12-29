@@ -15,6 +15,7 @@ from .core.physical import _physical_density, unproject
 from .core.quality import assess_design, verification_summary
 from .problem import Problem
 from .utils.export import cell_surface, voxel_to_stl
+from .utils.release_notice import warn_once
 from .utils.stl_sampling import sample_stl
 
 
@@ -199,6 +200,17 @@ class EvaluationReport(dict):
         return {k: [item for item in self[k] if not item["met"]]
                 for k in ("physical_limits", "limits", "stl_limits", "mesh_limits")
                 if any(not item["met"] for item in self.get(k, ()))}
+
+    def _notice_new_failures(self):
+        """In 0.9.0 only, flag violations missed by a passing cell check."""
+        failures = self.failed_limits
+        if not self.get("limits") or "limits" in failures:
+            return
+        if "stl_limits" in failures or "mesh_limits" in failures or (
+            self["source"] == "density"
+            and any(item["name"] != "volume" for item in failures.get("physical_limits", ()))
+        ):
+            warn_once("separate_limits")
 
 
 def _boundary(problem, forces=None):
@@ -451,6 +463,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
             output["flags"] = [flag for flag in output["flags"] if flag != "stl.volume"]
             return output
         _check_mesh_volume(problem, output)
+        output._notice_new_failures()
         return output
 
     rho = _field(problem, design)
@@ -501,6 +514,7 @@ def evaluate(problem, design, *, stl_path=None, threshold=0.5, penal=None, use_g
             output, design.info["stop_reason"], require_stl=True
         )
     _check_mesh_volume(problem, output)
+    output._notice_new_failures()
     if isinstance(design, Result):
         output["verification"] = verification_summary(
             output, design.info["stop_reason"], require_stl=stl_path is not None

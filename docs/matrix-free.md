@@ -4,8 +4,8 @@
 
 Since 0.8.0, `topo.optimize`, `topo.top3d` and the checkout CLI default
 to `acceleration="auto"`. Use `use_gpu=False` to keep the earlier CPU path.
-Run `python -m pip install pytopo3d==0.8.0` or
-`python -m pip install "pytopo3d[gpu]==0.8.0"` for CUDA 12. A CPU installation needs no
+Run `python -m pip install pytopo3d==0.9.0` or
+`python -m pip install "pytopo3d[gpu]==0.9.0"` for CUDA 12. A CPU installation needs no
 CUDA or PyTorch. The same grid, loads, material model and stopping criteria
 apply across devices. Finite precision can change the optimization path.
 

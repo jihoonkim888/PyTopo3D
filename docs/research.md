@@ -1,10 +1,10 @@
 # Define, solve and check a problem
 
-Install the package with `python -m pip install pytopo3d==0.8.0`. The
+Install the package with `python -m pip install pytopo3d==0.9.0`. The
 [migration guide](verification/migration.md) covers what changed since
 earlier versions. See the [quickstart](quickstart.md) for the array API.
 
-The development checkout adds [checks before optimization and after export](verification/solid-design.md).
+Version 0.9.0 adds [checks before optimization and after export](verification/solid-design.md).
 It can keep a mounting surface, propose a separate connected part and check
 the same file against several loads on successively finer grids.
 

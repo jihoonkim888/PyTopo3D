@@ -1,8 +1,8 @@
 # Python API
 
-Run `python -m pip install pytopo3d==0.8.0` for the
-[accelerator settings](verification/acceleration.md). For the problem-based API, see [research workflows](research.md).
-For the development checkout see [preflight, solid candidates and mesh studies](verification/solid-design.md).
+Run `python -m pip install pytopo3d==0.9.0` for the
+[accelerator settings](matrix-free.md). For the problem-based API, see [research workflows](research.md).
+For 0.9.0 see [preflight, solid candidates and mesh studies](verification/solid-design.md).
 The following sections cover the array interface.
 
 Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).
@@ -251,7 +251,7 @@ result.export_part("bracket-light.stl")
 print(result.summary("bracket-light.stl", g_per_cm3=2.7))
 ```
 
-Reading a STEP file needs `python -m pip install "pytopo3d[cad]==0.8.0"`.
+Reading a STEP file needs `python -m pip install "pytopo3d[cad]==0.9.0"`.
 [The guide](lighten-a-part.md#start-with-the-part) makes `bracket.step`. An
 existing file is kept and raises `FileExistsError`, so use a new name for every
 run. For a density array use `topo.export_part(problem, density, path)` and

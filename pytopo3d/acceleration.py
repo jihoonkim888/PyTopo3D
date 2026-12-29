@@ -7,7 +7,6 @@ import os
 import numpy as np
 
 from .utils.optional import HAS_CUPY, cp
-from .utils.release_notice import warn_once
 
 
 @dataclass(frozen=True)
@@ -162,7 +161,6 @@ def select(settings, shape, *, oc, loads=1, limits=0, restricted=False):
             device, reason = "cpu", "assembled CPU requested"
         else:
             device, reason, tested = _automatic(shape, loads, limits, oc)
-            warn_once("automatic_device")
     if device == "metal" and not free:
         raise ValueError("Metal requires matrix_free=True")
     if (method in ("kcycle", "fused_cg") or s.graph) and (device != "cuda" or not free):
