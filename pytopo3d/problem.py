@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -512,7 +513,13 @@ class Problem:
         idx = np.nonzero(loads.any(axis=-1))
         points = self.domain.origin + np.stack(idx, axis=-1)[:, [1, 0, 2]] * self.domain.pitch
         f = loads[idx]
-        return f.sum(axis=0), np.cross(points - _xyz(about, "about"), f).sum(axis=0)
+
+        # Large opposing contributions can leave a spurious moment when
+        # accumulated in node order. Keep the small terms across cancellation.
+        def total(vectors):
+            return np.array([math.fsum(component) for component in vectors.T])
+
+        return total(f), total(np.cross(points - _xyz(about, "about"), f))
 
     @classmethod
     def from_cells(

@@ -24,10 +24,10 @@ def _positions(problem, where):
     return np.array([xyz.min(axis=0), xyz.max(axis=0)])
 
 
-def _torques(problem, case):
-    """Recorded couples acting in this case, including loads common to all cases."""
+def _records(problem, case):
+    """Include the loads common to all cases."""
     names = (None, case) if case in problem._load_cases else (None,)
-    return [t for name in names for t in problem._record(name)[2].values() if t.moment.any()]
+    return [problem._record(name) for name in names]
 
 
 def _conditions(problem):
@@ -41,7 +41,7 @@ def _conditions(problem):
     sizes = []
     for case, forces in problem.cases.items():
         values.extend(problem.resultant(case=case))
-        torques = _torques(problem, case)
+        torques = [t for _, _, turns in _records(problem, case) for t in turns.values() if t.moment.any()]
         counts.append(len(torques))
         if torques:
             # The sum of the nodal push magnitudes depends on the discrete
@@ -89,18 +89,16 @@ def _check_nested(coarse, fine):
             np.add.at(projected, tuple((base[use] + corner).T), weights[use, None] * b[tuple(points[use].T)])
         return np.max(np.abs(a - projected)) <= 1e-9 * np.max(np.abs(a))
 
-    def without_torques(forces, torques):
-        remaining = forces.copy()
-        for t in torques:
-            remaining[tuple(t.nodes[:, [1, 0, 2]].T)] -= t.forces
-        return remaining
-
     matched = True
     for (case, a), b in zip(coarse.cases.items(), fine.cases.values(), strict=True):
         if same_load(a, b):
             continue
-        left, right = _torques(coarse, case), _torques(fine, case)
-        if not left or not same_load(without_torques(a, left), without_torques(b, right)):
+        # Only to diagnose an inconclusive comparison. The saved forces
+        # in front of the surfaces already exclude the recorded couples.
+        # Subtracting overlapping couples here would leave roundoff.
+        left, right = _records(coarse, case), _records(fine, case)
+        has_turns = any(t.moment.any() for _, _, turns in left for t in turns.values())
+        if not has_turns or not same_load(sum(r[1] for r in left), sum(r[1] for r in right)):
             raise ValueError("Physical load distribution changed on refinement")
         matched = False
     for a, b in zip(coarse._limits, fine._limits, strict=True):

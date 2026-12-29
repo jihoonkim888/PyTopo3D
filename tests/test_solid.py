@@ -257,6 +257,36 @@ def test_torque_cannot_mask_a_redistributed_force(tmp_path):
         topo.mesh_study(box_file(tmp_path), grids)
 
 
+def test_common_and_case_torques_on_one_face(tmp_path):
+    grids = []
+    for h in (.5, .25):
+        b = topo.Box(6, 2, 2, pitch=h)
+        p = topo.Problem(b, volume_fraction=1.)
+        p.fix(b.faces("xmin"))
+        p.torque(b.faces("xmax"), (1, 0, 0), case="all")
+        p.torque(b.faces("xmax"), (.3, 0, 0), case="turn")
+        grids.append(p)
+    study = topo.mesh_study(box_file(tmp_path), grids)
+    assert study["status"] == "inconclusive"
+    assert study["unverified"] == ["torque_distribution"]
+
+
+def test_large_load_has_no_spurious_moment_on_refinement(tmp_path):
+    mesh = trimesh.creation.box((1000., 1000., 1000.))
+    mesh.apply_translation((500, 500, 500))
+    path = tmp_path / "cube.stl"
+    mesh.export(path)
+    grids = []
+    for n in (3, 6):
+        b = topo.Box(1000, 1000, 1000, pitch=1000 / n)
+        p = topo.Problem(b, volume_fraction=1.)
+        p.fix(b.faces("xmin"))
+        p.force(b.faces("xmax"), total=(0, 1e6, 1e6))
+        assert abs(p.resultant()[1][0]) < 1e-9
+        grids.append(p)
+    assert topo.mesh_study(path, grids)["unverified"] == []
+
+
 def test_refined_custom_limit_keeps_values_and_requires_same_cap(tmp_path):
     def limited(h, cap=1.):
         p = beam(h)
