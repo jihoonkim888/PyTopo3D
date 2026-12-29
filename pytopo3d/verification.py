@@ -24,6 +24,12 @@ def _positions(problem, where):
     return np.array([xyz.min(axis=0), xyz.max(axis=0)])
 
 
+def _torques(problem, case):
+    """Recorded couples acting in this case, including loads common to all cases."""
+    names = (None, case) if case in problem._load_cases else (None,)
+    return [t for name in names for t in problem._record(name)[2].values() if t.moment.any()]
+
+
 def _conditions(problem):
     """Coordinate and resultant checks, independent of the grid's node numbering."""
     d = problem.domain
@@ -31,9 +37,22 @@ def _conditions(problem):
     for axis in range(3):
         fixed = problem.fixed_dofs[..., axis]
         values.extend(([ndimage.label(fixed)[1]], _positions(problem, fixed).ravel()))
+    counts = []
+    sizes = []
     for case, forces in problem.cases.items():
         values.extend(problem.resultant(case=case))
-        values.append([problem._load_size(case)])
+        torques = _torques(problem, case)
+        counts.append(len(torques))
+        if torques:
+            # The sum of the nodal push magnitudes depends on the discrete
+            # inertia of the face. Keep it as a separate check below.
+            sizes.append(problem._load_size(case))
+            for torque in torques:
+                points = d.origin + d.pitch * torque.nodes
+                values.extend((torque.moment, d.origin + d.pitch * torque.centre,
+                               points.min(axis=0), points.max(axis=0)))
+        else:
+            values.append([problem._load_size(case)])
         values.append(_positions(problem, forces.any(axis=-1)).ravel())
     for limit in problem._limits:
         if "share" in limit:
@@ -43,7 +62,11 @@ def _conditions(problem):
             values.append(share[tuple(idx.T)] @ (d.origin + d.pitch * idx[:, [1, 0, 2]]))
     rules = problem._extras()
     rules.pop("load_sizes", None)
-    return (d.unit, problem.material, problem.volume_fraction, tuple(problem.cases), rules), np.concatenate(values)
+    # Keep the kind, name, order and cap in the strict comparison. A function
+    # rebuilt with an array of nodal weights can have a new fingerprint.
+    functions = [entry.pop() for entry in rules.get("functions", [])]
+    spec = d.unit, problem.material, problem.volume_fraction, tuple(problem.cases), counts, rules
+    return spec, np.concatenate(values), sizes, functions
 
 
 def _check_nested(coarse, fine):
@@ -51,7 +74,7 @@ def _check_nested(coarse, fine):
     ratio = coarse.domain.pitch / fine.domain.pitch
     n = round(ratio)
     if not np.isclose(n, ratio, rtol=1e-12, atol=0):
-        return
+        return True
     if not np.array_equal(coarse.fixed_dofs, fine.fixed_dofs[::n, ::n, ::n]):
         raise ValueError("Physical supports changed at shared nodes")
 
@@ -66,12 +89,24 @@ def _check_nested(coarse, fine):
             np.add.at(projected, tuple((base[use] + corner).T), weights[use, None] * b[tuple(points[use].T)])
         return np.max(np.abs(a - projected)) <= 1e-9 * np.max(np.abs(a))
 
-    for a, b in zip(coarse.cases.values(), fine.cases.values(), strict=True):
-        if not same_load(a, b):
+    def without_torques(forces, torques):
+        remaining = forces.copy()
+        for t in torques:
+            remaining[tuple(t.nodes[:, [1, 0, 2]].T)] -= t.forces
+        return remaining
+
+    matched = True
+    for (case, a), b in zip(coarse.cases.items(), fine.cases.values(), strict=True):
+        if same_load(a, b):
+            continue
+        left, right = _torques(coarse, case), _torques(fine, case)
+        if not left or not same_load(without_torques(a, left), without_torques(b, right)):
             raise ValueError("Physical load distribution changed on refinement")
+        matched = False
     for a, b in zip(coarse._limits, fine._limits, strict=True):
         if "share" in a and not same_load(a["share"][..., None], b["share"][..., None]):
             raise ValueError("Physical measurement surface changed on refinement")
+    return matched
 
 
 def _independent(problem, cells, cases, limits):
@@ -236,28 +271,39 @@ def mesh_study(path, problems, *, rtol=MET, independent=False, use_gpu=False, ma
     Supply problems rebuilt in physical coordinates for each pitch. The
     spread test uses every grid. Set independent=True for a scikit-fem
     comparison on the first grid. This directly factors a sparse matrix.
+    Inspect unverified for differences in discrete torques and custom
+    functions that prevent a conclusion across grids.
     """
     if isinstance(rtol, bool) or not isinstance(rtol, Real) or not 0 < rtol <= 1:
         raise ValueError("rtol must be in (0, 1]")
     path = Path(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     rows = []
+    unverified = set()
     settings = OptimizationSettings(rmin=1.0, use_gpu=use_gpu, matrix_free=matrix_free)
     for problem in problems:
         problem.validate()
-        spec, values = _conditions(problem)
+        spec, values, sizes, functions = _conditions(problem)
         if not rows:
             reference, expected = spec, values
+            base_sizes, base_functions = sizes, functions
             coarse = problem
         elif problem.domain.pitch >= rows[-1]["pitch"]:
             raise ValueError("Supply strictly decreasing grid pitches")
         elif spec != reference or not np.allclose(values, expected, rtol=1e-9, atol=1e-9):
             raise ValueError("Physical frame, material, supports, load cases or limits changed")
         else:
-            _check_nested(coarse, problem)
+            if not _check_nested(coarse, problem) or not np.allclose(sizes, base_sizes, rtol=1e-9, atol=1e-9):
+                unverified.add("torque_distribution")
+            if functions != base_functions:
+                unverified.add("custom_functions")
         rows.append(_sample(problem, path, settings, independent and not rows))
     if len(rows) < 2:
         raise ValueError("Supply at least two physical grids")
     if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         raise ValueError("STL changed during mesh study")
-    return dict(status=_verdict(rows, rtol), sha256=digest, unit=reference[0], rtol=float(rtol), grids=rows)
+    status = _verdict(rows, rtol)
+    if unverified and status in ("consistent", "failed"):
+        status = "inconclusive"
+    return dict(status=status, sha256=digest, unit=reference[0], rtol=float(rtol), grids=rows,
+                unverified=sorted(unverified))

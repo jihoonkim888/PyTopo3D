@@ -218,6 +218,69 @@ def test_same_frame_required_and_displacements_rechecked(tmp_path):
     json.dumps(result, allow_nan=False)
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_refined_torque_retains_each_grid_without_certifying_equivalence(tmp_path, named):
+    def loaded(h, torque=1.):
+        b = topo.Box(6, 2, 2, pitch=h)
+        p = topo.Problem(b, volume_fraction=1., material=topo.Material(2000, .3))
+        p.fix(b.faces("xmin"), preserve=True)
+        if named:
+            p.force(b.faces("xmax"), total=(0, 0, -1), case="down")
+        p.torque(b.faces("xmax"), (torque, 0, 0), case="all" if named else None)
+        return p
+
+    path = box_file(tmp_path)
+    grids = [loaded(.5), loaded(.25)]
+    saved = tmp_path / "torque.json"
+    grids[1].save(saved)
+    grids[1] = topo.Problem.load(saved)
+    study = topo.mesh_study(path, grids, rtol=1)
+    assert study["status"] == "inconclusive"
+    assert study["unverified"] == ["torque_distribution"]
+    assert all(row["cases"]["down" if named else "load"]["deflection"] > 0 for row in study["grids"])
+    with pytest.raises(ValueError, match="changed"):
+        topo.mesh_study(path, [grids[0], loaded(.25, -1.)])
+
+
+def test_torque_cannot_mask_a_redistributed_force(tmp_path):
+    grids = [beam(.5), beam(.25)]
+    p = grids[1]
+    face = p.domain.faces("xmax")
+    # Concentrate the same resultant at the centre, keeping its moment.
+    weights = face.weights * np.where((face.nodes[:, 1:] == 4).all(axis=1), 2., 1.)
+    patch = topo.Surface(face.nodes, weights, face.normals, face.cells, pitch=.25)
+    p.force(face, total=(0, 0, 1))
+    p.force(patch, total=(0, 0, -1))
+    for p in grids:
+        p.torque(p.domain.faces("xmax"), (1, 0, 0))
+    with pytest.raises(ValueError, match="load distribution changed"):
+        topo.mesh_study(box_file(tmp_path), grids)
+
+
+def test_refined_custom_limit_keeps_values_and_requires_same_cap(tmp_path):
+    def limited(h, cap=1.):
+        p = beam(h)
+        height = np.arange(p.fixed_dofs.shape[2]) * h
+        lever = np.zeros(p.fixed_dofs.shape)
+        lever[:, -1, :, 0] = height - height.mean()
+        lever /= (lever[..., 0] * (height - height.mean())).sum()
+
+        def tilt(state):
+            slope = (lever * state.displacement()).sum()
+            return slope**2, state.derivative(2 * slope * lever)
+
+        p.limit(tilt, cap, name="tilt")
+        return p
+
+    path = box_file(tmp_path)
+    study = topo.mesh_study(path, [limited(1.), limited(.5)], rtol=1)
+    assert study["status"] == "inconclusive"
+    assert study["unverified"] == ["custom_functions"]
+    assert all(row["limits"][1]["name"] == "tilt" and row["limits"][1]["value"] > 0 for row in study["grids"])
+    with pytest.raises(ValueError, match="changed"):
+        topo.mesh_study(path, [limited(1.), limited(.5, .5)])
+
+
 def test_independent_assembly_on_a_small_grid(tmp_path):
     pytest.importorskip("skfem")
     problems = [beam(case="down"), beam(.5, case="down")]

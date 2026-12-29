@@ -104,6 +104,19 @@ first grid by virtual work. Review the boundary conditions yourself,
 especially on nonmatching meshes. Equal resultants alone can hide a
 different traction distribution.
 
+Check `study["unverified"]` when the result is `inconclusive`. Two
+differences allow you to inspect the individual grids but prevent a
+conclusion across them, even with a large `rtol`.
+
+- `torque_distribution` means the recorded torque has the same moment,
+  centre and surface bounds but its nodal forces differ in total magnitude
+  or in work on the coarse grid. The discrete inertia of the face changes
+  with pitch. This can also change the force used to normalize deflection.
+- `custom_functions` means the functions have matching names, roles,
+  order and caps but different fingerprints. For example, the
+  [tilt limit](../own-goals.md) uses a new array of weights on each grid.
+  Check that the functions measure the same physical quantity.
+
 Run `python -m pip install . --group validation` in the checkout with
 pip 25.1 or later. Use `independent=True` to assemble the coarsest grid
 with scikit-fem. Start small. Sparse
