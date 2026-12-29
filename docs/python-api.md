@@ -2,6 +2,7 @@
 
 Run `python -m pip install pytopo3d==0.8.0` for the
 [accelerator settings](verification/acceleration.md). For the problem-based API, see [research workflows](research.md).
+For the development checkout see [preflight, solid candidates and mesh studies](verification/solid-design.md).
 The following sections cover the array interface.
 
 Start with the [working cantilever](quickstart.md). The array solve function is [pytopo3d.core.optimizer.top3d](../pytopo3d/core/optimizer.py).

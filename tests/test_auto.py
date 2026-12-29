@@ -235,3 +235,69 @@ def test_same_state_adjoint_reuse_does_not_change_limits():
     assert [i["met"] for i in a.info["limits"]] == [i["met"] for i in b.info["limits"]]
     np.testing.assert_allclose(a.density, b.density, atol=1e-9)
     assert not topo.optimize(p, replace(s, projection=True)).info["reuse_counts"]["adjoint"]
+
+
+def test_later_retries_need_consecutive_batches(runtime, monkeypatch):
+    from pytopo3d.core._cuda_cases import CudaResponses
+    from pytopo3d.core._kcycle import _CheckedCG
+
+    responses = object.__new__(CudaResponses)
+    fast = _CheckedCG(1e-9)
+    fast.allow_fallback = True
+    fast.accepted = 1
+    responses.workers = [SimpleNamespace(device=0, fast=fast, by_role={})]
+    assert responses.finish_fused_trial(0) is None
+    for step in range(1, 6):
+        fast.reject("stalled refinement")
+        if step == 3:
+            fast.accepted += 1
+        assert responses.finish_fused_trial(step) is None
+    fast.reject("stalled refinement")
+    summary = responses.finish_fused_trial(6)
+    assert summary["standard_after"] == 6
+    s = topo.OptimizationSettings(acceleration="cuda")
+    plan = choose(s)
+    monkeypatch.setattr(policy, "HAS_CUPY", False)
+    record = policy.record(policy.effective(s, plan), plan, {"cuda_fused_cg": summary})
+    replay = record.to_settings()
+    assert replay.solver.standard_after == 6
+    assert replay.solver.method == "fused_cg"
+    assert topo.OptimizationSettings(**replay.to_dict()) == replay
+    with pytest.raises(ValueError, match="standard_after"):
+        topo.SolverSettings(method="standard", standard_after=2)
+
+
+def test_history_solves_are_excluded_from_retry_decisions():
+    from pytopo3d.core._cuda_cases import CudaResponses
+    from pytopo3d.core._kcycle import _CheckedCG
+
+    responses = object.__new__(CudaResponses)
+    fast = _CheckedCG(1e-9)
+    responses.workers = [SimpleNamespace(device=0, fast=fast, by_role={})]
+    fast.accepted = 1
+    assert responses.finish_fused_trial(0) is None
+    for step in range(1, 4):
+        fast.accepted += 1  # optional history
+        before = responses.fused_totals()
+        fast.reject("stalled refinement")
+        result = responses.finish_fused_trial(step, before=before)
+        if step < 3:
+            assert result is None
+    assert result["standard_after"] == 3
+
+
+def test_refine_small_equilibrium_residual_with_large_work_error():
+    from pytopo3d.core._kcycle import _CheckedCG
+
+    cg = _CheckedCG(1e-9)
+    cg.u, cg.nb = None, 1.
+    stops = []
+    cg._iterate = stops.append
+
+    def residual(u):
+        cg.work = 1e-12 if stops else 2e-9
+        return 1e-12 if stops else 2e-10
+
+    cg._resid = residual
+    assert cg._refine(2e-10) == 1e-12
+    assert len(stops) == 1 and 0 < stops[0] < (2e-10) ** 2

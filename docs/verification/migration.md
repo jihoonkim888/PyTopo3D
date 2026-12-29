@@ -1,5 +1,19 @@
 # Migration notes
 
+## After 0.8.0 on the development branch
+
+- The defaults for optimization, clamping and contour export stay the same.
+  Reserving a mounting layer with `fix(..., preserve=True)` changes the
+  problem and consumes material. Save it as a new problem.
+- `evaluate` can now report a failed limit on a supplied continuous density,
+  a different sampled STL or its enclosed volume even when the thresholded
+  field passes. Check `report.failed_limits` as well as `report["flags"]`.
+  A user limit must return a finite value on every representation tested.
+- For automatic MMA runs save the execution settings along with the
+  installed version. A replay may contain a `standard_after` update for
+  fused CG. Older PyTopo3D versions cannot replay this new switch.
+  See [solver checks](solver-checks.md) and [solid design checks](solid-design.md).
+
 ## From 0.7.0 to 0.8.0
 
 - Omitting the device now selects `acceleration="auto"` for optimization.

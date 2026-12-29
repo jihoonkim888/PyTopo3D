@@ -207,11 +207,11 @@ extern "C" __global__ void dense(int n,int m,const int* __restrict__ idx,const f
  const int i=blockIdx.x*blockDim.x+threadIdx.x; if(i>=n)return; float t=0; for(int j=0;j<n;j++)t+=B[i+(size_t)j*n]*r[idx[j]]; y[idx[i]]=t; }
 // scalars: 0 rz, 1 zq, 2 pq, 3 beta, 4 alpha, 5 rr
 extern "C" __global__ void fin_beta(int n,const double* part,double* s,int begin){ TOTAL(2) if(threadIdx.x==0){ s[0]=sh[0][0]; s[1]=sh[1][0]; s[3]=begin?0.:-s[1]/s[2]; } }
-extern "C" __global__ void fin_alpha(int n,const double* part,double* s){ TOTAL(1) if(threadIdx.x==0){ s[2]=sh[0][0]; s[4]=s[0]/s[2]; } }
+extern "C" __global__ void fin_alpha(int n,const double* part,double* s){ TOTAL(1) if(threadIdx.x==0){ s[2]=sh[0][0]; s[4]=s[0]>0 && s[2]>0 ? s[0]/s[2] : nan(""); } }
 extern "C" __global__ void fin_rr(int n,const double* part,double* s){ TOTAL(1) if(threadIdx.x==0)s[5]=sh[0][0]; }
 extern "C" __global__ void fin_all(int n,int M,const double* part,double* s){ // plain totals of up to 32 sums, one per thread
  if(threadIdx.x<M){ double t=0.; for(int j=0;j<n;j++)t+=part[j+threadIdx.x*n]; s[threadIdx.x]=t; } }
-extern "C" __global__ void pupd(int n,const double* s,const float* __restrict__ z,float* __restrict__ p){ const int i=blockIdx.x*blockDim.x+threadIdx.x; if(i<n)p[i]=z[i]+(float)s[3]*p[i]; }
+extern "C" __global__ void pupd(int n,const double* s,const float* __restrict__ z,float* __restrict__ p){ const int i=blockIdx.x*blockDim.x+threadIdx.x; if(i<n)p[i]=s[3]==0. ? z[i] : z[i]+(float)s[3]*p[i]; }
 extern "C" __global__ void xr(int n,const double* s,const float* __restrict__ p,const float* __restrict__ q,double* __restrict__ x,float* __restrict__ r,double* part){
  const int i=blockIdx.x*blockDim.x+threadIdx.x; SUMS(1) const float a=(float)s[4]; float t=0; for(int k=0;k<3;k++){const int j=i+k*n; if(i<n){x[j]+=(double)(a*p[j]); const float g=r[j]-a*q[j]; r[j]=g; t+=g*g;}} loc[0]=t; REDUCE(1,part) }
 // K-cycle: k[0] step of the first direction, k[1], k[2] weights of both
@@ -364,23 +364,28 @@ class _CheckedCG:
         self.graphs[begin].launch(cp.cuda.get_current_stream())
         self.calls += 1
 
+    def _iterate(self, stop2):
+        for it in range(128):
+            self._run(it == 0)
+            self.iterations += 1
+            self.cg_iterations += 1
+            rr = float(self.s[5])
+            if not math.isfinite(rr):
+                raise _Rejected("nonfinite CG")
+            if rr <= stop2:
+                break
+
     def _refine(self, r0):
         u = self.u
         goal, self.iterations, self.outer = self.tol, 0, 0
         for self.outer in range(4):
             if self.outer:
                 self.refinements += 1
-            if r0 > 0.9 * goal:
-                stop = 0.9 * goal * self.nb
-                for it in range(128):
-                    self._run(it == 0)
-                    self.iterations += 1
-                    self.cg_iterations += 1
-                    rr = float(self.s[5])
-                    if not math.isfinite(rr):
-                        raise _Rejected("nonfinite CG")
-                    if rr <= stop * stop:
-                        break
+            if r0 > 0.9 * goal or (self.outer and r0 > 0 and self.work > goal):
+                # A warm start can pass the norm test but miss the work
+                # test. In that case the next correction must reduce r0.
+                stop = (0.9 * goal if r0 > 0.9 * goal else 0.1 * r0) * self.nb
+                self._iterate(stop * stop)
             res = self._resid(u)
             if res <= goal and self.work <= goal:
                 break

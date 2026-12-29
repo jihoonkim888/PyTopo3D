@@ -82,8 +82,20 @@ def test_each_rhs_has_its_own_scale_and_start(cuda):
     fields = prepared(loads, [None] * 4)
     assert len(model.ev.residuals) == 4 and model.ev.residuals[-1] == 0
     assert model.ev.residual < 1e-7
+    verify = model.ev.load_checker(modulus)
+    assert verify(loads[0], fields[0]) is not None
+    repeated = (loads * 3)[:10]
+    candidates = (fields * 3)[:10]
+    candidates[-1] = -candidates[-1]
+    checked = verify.batch(repeated, candidates)
+    assert checked == [verify(f, u) for f, u in zip(repeated, candidates)]
+    assert checked[-1] is None
     modulus *= 2
+    with pytest.raises(ValueError, match="prepared modulus"):
+        model.ev.load_checker(modulus)
     other = model.ev.prepare(modulus)(loads, [None] * 4)
+    with pytest.raises(ValueError, match="different design"):
+        verify(loads[0], fields[0])
     again = prepared(loads[::-1], fields)
     for u, v, w, twice in zip(solved, fields, again[::-1], other):
         for got in (v, w, 2 * twice):
@@ -347,7 +359,8 @@ def test_repeat_limits_and_backend_error_are_visible(monkeypatch):
 
 
 @pytest.mark.parametrize("devices", [None, (0, 1)])
-def test_auto_replays_standard_after_all_initial_solves_retry(devices, monkeypatch):
+@pytest.mark.parametrize("history", [False, True])
+def test_auto_replays_standard_after_all_initial_solves_retry(devices, history, monkeypatch):
     from pytopo3d.core._fused_cg import FusedCG
     from pytopo3d.core._kcycle import _Rejected
 
@@ -357,7 +370,8 @@ def test_auto_replays_standard_after_all_initial_solves_retry(devices, monkeypat
     p = two_loads()
     p.self_supporting("+z")
     p.min_thickness(4.0)
-    s = topo.OptimizationSettings(acceleration="cuda", cuda_devices=devices, maxloop=3)
+    s = topo.OptimizationSettings(acceleration="cuda", cuda_devices=devices, maxloop=3,
+                                  save_history=history, history_frequency=1)
     attempts = []
 
     def reject(self):
@@ -374,6 +388,9 @@ def test_auto_replays_standard_after_all_initial_solves_retry(devices, monkeypat
     assert len(attempts) == 2 and "cuda_fused_cg_trial" not in replay.info
     assert result.info["analysis_counts"] == replay.info["analysis_counts"]
     np.testing.assert_array_equal(result.density, replay.density)
+    if history:
+        np.testing.assert_array_equal(result.info["density_history"], replay.info["density_history"])
+        np.testing.assert_array_equal(result.info["objective_history"], replay.info["objective_history"])
 
     # Explicit experimental runs must keep trying the requested method.
     for pinned in (
@@ -488,7 +505,8 @@ def test_fused_cg_graph_and_eager_share_tolerances():
 
 
 @pytest.mark.parametrize("index", range(int(os.environ.get("PYTOPO3D_MMA_SAMPLES", 12))))
-def test_random_fused_fields_and_gradients(index):
+@pytest.mark.parametrize("reused", [False, True], ids=["fresh", "coarse"])
+def test_random_fused_fields_and_gradients(index, reused):
     """Each index is reproducible without running the preceding cases."""
     rng = np.random.default_rng([17, index])
     size = tuple(map(int, rng.integers([4, 3, 2], [10, 7, 6])))
@@ -503,9 +521,17 @@ def test_random_fused_fields_and_gradients(index):
     power = (1.0, 2.0, 3.0, 4.0)[index % 4]
     standard = Model(p, topo.OptimizationSettings(matrix_free=False))
     gpu = Model(p, topo.OptimizationSettings(
-        use_gpu=True, cuda_graph=True, cuda_fused_cg=True, cuda_solver_fallback=False,
-    ))
+        use_gpu=True, cuda_graph=True, cuda_fused_cg=True, cuda_solver_fallback=reused,
+    ), reuse=reused)
+    if reused:
+        # Build the hierarchy for a different material field. For every
+        # power tested, the modulus ratio remains within the reuse bound.
+        previous = np.minimum(rho * rng.uniform(.72, 1.4, rho.shape), 1.)
+        ev = gpu.ev
+        modulus = ev.Emin + (ev.E0 - ev.Emin) * previous**power
+        ev.prepare(modulus)([np.zeros_like(gpu.forces[0])], [None])
     direct, fused = [State(m, rho, power, {}) for m in (standard, gpu)]
+    assert gpu.ev.workers[0].coarse_uses == int(reused)
 
     def check(ref, actual):
         np.testing.assert_allclose(actual, ref, rtol=0, atol=1e-6 * np.abs(ref).max())
@@ -522,3 +548,93 @@ def test_random_fused_fields_and_gradients(index):
     report = gpu.ev.fused_cg_summary()
     assert report["accepted"] == 6 and not report["retries"]
     assert report["max_residual"] <= 1e-9 and report["max_accepted_work_error"] <= 1e-9
+
+
+def test_late_retries_replay_the_transition(monkeypatch):
+    from pytopo3d.core._fused_cg import FusedCG
+    from pytopo3d.core._kcycle import _Rejected
+
+    monkeypatch.setattr("pytopo3d.acceleration._benchmarked", lambda *_: True)
+    solve = FusedCG.solve_rhs
+
+    def fail_later(self):
+        if self.accepted >= 2:
+            raise _Rejected("late rejection")
+        return solve(self)
+
+    monkeypatch.setattr(FusedCG, "solve_rhs", fail_later)
+    p = two_loads()
+    s = topo.OptimizationSettings(acceleration="cuda", maxloop=6)
+    r = topo.optimize(p, s)
+    summary = r.info["cuda_fused_cg"]
+    assert summary["standard_after"] == 3
+    assert r.execution.to_settings().solver.standard_after == 3
+    again = topo.optimize(p, r.execution.to_settings())
+    np.testing.assert_array_equal(again.density, r.density)
+    assert again.info["cuda_fused_cg"]["retries"] == summary["retries"]
+    forced = topo.optimize(p, replace(s, solver=topo.SolverSettings(method="fused_cg")))
+    assert "standard_after" not in forced.info["cuda_fused_cg"]
+
+
+@pytest.mark.parametrize("name", ["worst", "loads", "active", "limits"])
+def test_graph_poll_keeps_first_fused_stop(name, monkeypatch):
+    from pytopo3d.core._fused_cg import FusedCG
+    from pytopo3d.core._kcycle import _CheckedCG
+
+    p, s = scenario(name)
+    settings = replace(s, maxloop=3, use_gpu=True, cuda_graph=True, cuda_fused_cg=True)
+    batch = topo.optimize(p, settings)
+    def every_step(self, stop2):
+        self.s[3] = stop2
+        return _CheckedCG._iterate(self, stop2)
+    monkeypatch.setattr(FusedCG, "_iterate", every_step)
+    single = topo.optimize(p, settings)
+    assert batch.info["cuda_fused_cg"] == single.info["cuda_fused_cg"]
+    np.testing.assert_array_equal(batch.density, single.density)
+
+
+def test_coarse_reuse_updates_fine_operator_and_rebuilds_before_retry(monkeypatch):
+    from pytopo3d.core._kcycle import _Rejected
+
+    p = two_loads(size=(7, 5, 4))
+    s = topo.OptimizationSettings(use_gpu=True, cuda_fused_cg=True, cuda_graph=True)
+    model = Model(p, s, reuse=True)
+    w = model.ev.workers[0]
+    assert w.reuse_coarse
+    modulus = np.full(p.domain.shape, model.ev.E0)
+
+    def field(factor):
+        solve = model.ev.prepare(factor * modulus)
+        return solve(model.forces[:1], [None])[0]
+
+    base = field(1.)
+    for factor in (.5, .25, .75):
+        np.testing.assert_allclose(field(factor) * factor, base, rtol=1e-6, atol=1e-9)
+    assert w.coarse_uses == 3 and w._age == 3
+    field(.5)
+    assert w._age == 0
+    field(.25)
+    field(.1)  # close to .25 but outside the bound from the last build at .5
+    assert w._age == 0
+
+    def reject():
+        raise _Rejected("coarse retry")
+
+    monkeypatch.setattr(w.fast, "solve_rhs", reject)
+    np.testing.assert_allclose(field(.2) * .2, base, rtol=1e-6, atol=1e-9)
+    assert w.coarse_retries == 1 and w._age == 0
+
+
+def test_history_and_replay_do_not_move_the_coarse_refresh():
+    p, settings = scenario("worst")
+    s = replace(settings, acceleration="cuda", maxloop=12)
+    plain = topo.optimize(p, s)
+    saved = topo.optimize(p, replace(s, save_history=True, history_frequency=1))
+    again = topo.optimize(p, plain.execution.to_settings())
+    for other in (saved, again):
+        assert other.info["reuse_counts"] == plain.info["reuse_counts"]
+        np.testing.assert_array_equal(other.density, plain.density)
+    assert plain.info["reuse_counts"]["coarse"] > 0
+    p, settings = scenario("mixed")
+    custom = topo.optimize(p, replace(settings, acceleration="cuda", maxloop=3))
+    assert "coarse" not in custom.info["reuse_counts"]

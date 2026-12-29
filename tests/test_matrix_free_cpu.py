@@ -636,3 +636,20 @@ def test_package_assembly_agrees_with_the_test_matrix():
     A[~free.ravel()] = 0
     A[:, ~free.ravel()] = 0
     np.testing.assert_allclose(assembled(shape, E, K, free), A, rtol=0, atol=1e-13)
+
+
+def test_full_strain_correction_on_an_almost_free_tip():
+    """A force clipped at every DOF need not balance each free piece."""
+    shape = (2, 2, 9)
+    free = supports("clamp", shape)
+    load = np.zeros_like(free, float)
+    load[2, -1, -1, -1] = 1
+    E = np.where(np.random.default_rng(0).random(shape) < 0.35, 1., 1e-9)
+    s = cpu.H8System(shape, lk_H8(0.38), load, free)
+    energy = s.solve(E)
+    take = np.flatnonzero(s.free)
+    matrix = assembled(shape, E, s.K, free)[np.ix_(take, take)]
+    u = np.linalg.solve(matrix, s.F[take])
+    assert s.work == pytest.approx(s.F[take] @ u, rel=1e-4)
+    assert (E * energy).sum() == pytest.approx(s.work, rel=1e-6)
+    assert s.residual <= cpu.ROUNDING_LIMIT and s.iterations <= cpu.MAX_ITERATIONS

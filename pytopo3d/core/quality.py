@@ -36,6 +36,10 @@ def _geometry_flags(result):
         flags.append("disconnected")
     if result["components"] != 1:
         flags.append("components")
+    elif result["load_path"] and result["unanchored_cells"]:
+        # For gravity alone the list of external load nodes is empty.
+        # Reaching all of them says nothing about rigid-body restraint.
+        flags.append("unanchored_cells")
     for key in ("lost_support_patches", "obstacle_intrusions", "missing_solid_cells"):
         if result[key]:
             flags.append(key)
@@ -95,14 +99,15 @@ def verification_summary(report, stop_reason, *, require_stl=False):
     """Separate iteration termination, geometry, reanalysis and study thresholds."""
     if "physical" not in report:
         raise ValueError("Optimizer verification requires an assessed density")
-    outputs = [report["binary"]]
-    if "stl" in report:
-        outputs.append(report["stl"])
-    complete = not require_stl or "stl" in report
+    cases = report.get("cases", {"": report}).values()
+    parts = ("binary", "stl") if require_stl or "stl" in report else ("binary",)
+    complete = all(name in case for case in cases for name in ("physical", *parts))
+    outputs = [case[name] for case in cases for name in parts if name in case]
     geometry = complete and all(not _geometry_flags(item) for item in outputs) and "stl.changed_cells" not in report["flags"]
     solved = complete and all(
         item["status"] == "solved" and item["compliance"] is not None
-        for item in [report["physical"], *outputs]
+        for case in cases
+        for item in (case[name] for name in ("physical", *parts))
     )
     screens = [
         flag for flag in report["flags"] if flag.endswith((".gray", ".volume", ".compliance", ".mesh_volume"))
@@ -110,7 +115,7 @@ def verification_summary(report, stop_reason, *, require_stl=False):
     # The 2% screening flags alone miss smaller violations of explicit limits.
     limits_met = all(
         item["met"]
-        for key in ("physical_limits", "limits")
+        for key in ("physical_limits", "limits", "stl_limits", "mesh_limits")
         for item in report.get(key, ())
     )
     return dict(
@@ -243,7 +248,7 @@ def assess_design(
             volume_fraction=float(cells.sum()) / size,
             relative_volume_error=float(cells.sum()) / target - 1,
         )
-        if not result["load_path"]:
+        if not result["load_path"] or (body_force is not None and result["unanchored_cells"]):
             result.update(status="disconnected", compliance=None)
         elif rho is None and (result["obstacle_intrusions"] or result["missing_solid_cells"]):
             result.update(status="invalid_design", compliance=None)
@@ -298,6 +303,8 @@ def assess_design(
             if result["changed_cells"]:
                 flags.append("stl.changed_cells")
         report["stl"] = check("stl", cells, result)
+        if "volume_fraction" in report["stl"]:
+            report["stl_limits"] = [_volume_limit(report["stl"], volfrac)]
     solid = report["binary"] if rho is not None else report["stl"]
     if "volume_fraction" in solid:
         report["limits"] = [_volume_limit(solid, volfrac)]

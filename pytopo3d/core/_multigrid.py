@@ -269,6 +269,11 @@ class Level:
             spmv(grid(self.N), (256,), (*self.dims, self.A, x, b))
         return b
 
+    def update_fine(self):
+        """Copy the current fine operator and Jacobi weights in place."""
+        self.mat[:] = self.base.mat
+        self.inv[:] = (self.mask.reshape(3, *self.ss) * self.base.inv).ravel()
+
     def setup(self, E=None):
         self.steps += 1
         if self.base is None:
@@ -303,8 +308,7 @@ class Level:
                 cp.float32(6.4), eig * cp.float32(1.30)
             )
         else:
-            self.mat[:] = self.base.mat
-            self.inv[:] = (self.mask.reshape(3, *self.ss) * self.base.inv).ravel()
+            self.update_fine()
         p = self.child
         if self.base is not None:
             q = self.base.mat[self.base.cells]

@@ -4,6 +4,10 @@ Install the package with `python -m pip install pytopo3d==0.8.0`. The
 [migration guide](verification/migration.md) covers what changed since
 earlier versions. See the [quickstart](quickstart.md) for the array API.
 
+The development checkout adds [checks before optimization and after export](verification/solid-design.md).
+It can keep a mounting surface, propose a separate connected part and check
+the same file against several loads on successively finer grids.
+
 PyTopo3D [chooses the optimization device automatically](matrix-free.md).
 Use `acceleration="cpu"` or `"cuda"` in `OptimizationSettings` to require one.
 The default solver never assembles the stiffness matrix. For a direct

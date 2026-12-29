@@ -6,6 +6,10 @@ CI solver and GPU parity cases. Keep failed runs in the audit record.
 Use float64 on small well-conditioned fixtures. These thresholds do not
 promise accuracy on arbitrary ill-conditioned meshes.
 
+The [solid design checks](solid-design.md) apply separately to retained
+cells, the exported surface and its responses under refinement. Preserve the
+original optimization and all failed controls when testing a new candidate.
+
 | Check | Independent evidence and acceptance |
 |---|---|
 | Element | 2x2x2 Gauss integration vs H8 stiffness, absolute error < 1e-12. Six rigid modes, positive remaining eigenvalues. Existing uniaxial patch and bar anchors. |

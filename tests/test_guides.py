@@ -47,6 +47,14 @@ def follow(tmp_path, monkeypatch):
     return run
 
 
+def test_solid_design_workflow(follow):
+    names = follow("verification/solid-design.md", updates=100)
+    assert names["screen"]["issues"] == []
+    assert names["part"].report["status"] == "grid_passed"
+    assert not names["report"].failed_limits
+    assert names["study"]["status"] == "inconclusive"
+
+
 def test_training_data(follow, tmp_path):
     names = follow("training-data.md", updates=5, count=2)
     assert len(list((tmp_path / "data").glob("*.npz"))) == 2

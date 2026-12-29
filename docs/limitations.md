@@ -1,5 +1,10 @@
 # Limits of the solver
 
+- **Solid designs.** On the development branch, `preflight` checks necessary
+  geometric conditions and `solid_design` searches a subset of possible
+  shapes. It can miss a feasible shape. A saved part can change the volume,
+  load path or displacement. Check the [saved surface on several grids](verification/solid-design.md)
+  and review the physical assumptions before using it.
 - **Static loads.** Several [load cases](loads-and-limits.md), own weight and
   turning loads are static. Forces without a case, or with the same one, act
   together. There is no buckling, fatigue, vibration, impact, contact or

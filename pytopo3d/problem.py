@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -292,14 +293,16 @@ class Problem:
             raise ValueError("The surface touches cells that are excluded. Leave them out, for example with where=")
         return tuple(surface.nodes[:, [1, 0, 2]].T)
 
-    def fix(self, surface, axes="xyz"):
-        """Clamp selected world translations at surface nodes."""
+    def fix(self, surface, axes="xyz", *, preserve=False):
+        """Clamp selected world translations. Set preserve=True to keep the mounting surface."""
         self._check_surface(surface)
         if not isinstance(axes, str) or not axes or not set(axes) <= set("xyz"):
             raise ValueError("axes must name one or more of x, y and z")
         idx = tuple(surface._front[:, [1, 0, 2]].T)
         for axis in axes:
             self.fixed_dofs[idx + ("xyz".index(axis),)] = True
+        if preserve:
+            self.solid_mask |= surface._layer
 
     def force(self, surface, *, total, preserve=True, case=None):
         """Distribute a single total force by area. Forces of the same case superpose.
@@ -510,7 +513,13 @@ class Problem:
         idx = np.nonzero(loads.any(axis=-1))
         points = self.domain.origin + np.stack(idx, axis=-1)[:, [1, 0, 2]] * self.domain.pitch
         f = loads[idx]
-        return f.sum(axis=0), np.cross(points - _xyz(about, "about"), f).sum(axis=0)
+
+        # Large opposing contributions can leave a spurious moment when
+        # accumulated in node order. Keep the small terms across cancellation.
+        def total(vectors):
+            return np.array([math.fsum(component) for component in vectors.T])
+
+        return total(f), total(np.cross(points - _xyz(about, "about"), f))
 
     @classmethod
     def from_cells(

@@ -19,10 +19,17 @@ class SolverSettings:
     fallback: bool = True
     reuse: bool | None = None
     graph_fallback: bool = False
+    # Used by ExecutionRecord to replay a mixed run, including its last fast update.
+    standard_after: int | None = None
 
     def __post_init__(self):
         if self.method not in ("auto", "standard", "kcycle", "fused_cg"):
             raise ValueError("solver.method must be auto, standard, kcycle or fused_cg")
+        if self.standard_after is not None and (
+            type(self.standard_after) is not int or self.standard_after < 1
+            or self.method != "fused_cg" or not self.fallback
+        ):
+            raise ValueError("standard_after needs a positive update and fused_cg with fallback")
         if type(self.fallback) is not bool or any(
             v is not None and type(v) is not bool for v in (self.graph, self.reuse)
         ):
@@ -233,6 +240,9 @@ class ExecutionRecord(Execution):
 
 
 def record(settings, plan, info):
+    switch = info.get("cuda_fused_cg", {}).get("standard_after")
+    if switch is not None:
+        plan = replace(plan, reason=f"fused CG through update {switch}, then standard CUDA")
     if "cuda_fused_cg_trial" in info:
         plan = replace(plan, method="standard", reason="standard CUDA after all initial fused solves needed retries")
     # An unsupported graph may have run eagerly. Reflect this in the replay
@@ -243,7 +253,8 @@ def record(settings, plan, info):
         settings, use_gpu=None, acceleration=plan.device, matrix_free=settings.matrix_free is None or bool(settings.matrix_free),
         cuda_graph=False, cuda_kcycle=False, cuda_fused_cg=False, cuda_graph_fallback=False,
         cuda_solver_fallback=True, metal_preconditioner=False,
-        solver=SolverSettings(plan.method, plan.graph, plan.fallback, plan.reuse, graph_fallback=plan.graph_fallback),
+        solver=SolverSettings(plan.method, plan.graph, plan.fallback, plan.reuse,
+                              graph_fallback=plan.graph_fallback, standard_after=switch),
     )
     execution = ExecutionRecord(**plan.to_dict(), _settings=pinned)
     info["execution"] = execution.to_dict()
