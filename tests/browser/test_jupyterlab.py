@@ -111,12 +111,13 @@ def test_run_save_and_open_again(open_page, lab):
     page.wait_for_function(
         "[...document.querySelectorAll('.count')].every(e => !e.textContent.startsWith('update'))", timeout=30000
     )
-    page.keyboard.press("Control+s")
+    page.keyboard.press("ControlOrMeta+s")
     path = lab[0] / "one.ipynb"
     for _ in range(40):
         page.wait_for_timeout(250)
         if "pt3d" in path.read_text(encoding="utf-8"):
             break
+    assert "pt3d" in path.read_text(encoding="utf-8")
     assert path.stat().st_size < 2_500_000
     assert not [e for e in page.errors if "pt3d" in e or "WebGL" in e]
 
