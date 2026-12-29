@@ -115,7 +115,7 @@ result = topo.optimize(problem, topo.OptimizationSettings(maxloop=40))
 
 `gravity` weighs the design itself and needs a density, which the materials of
 `topo.materials` have. `torque` pushes every point of a surface around its
-centroid.
+centroid. The picture shows it as a curved arrow.
 
 ## Check and save
 

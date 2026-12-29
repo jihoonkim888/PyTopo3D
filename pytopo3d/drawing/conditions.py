@@ -1,25 +1,33 @@
 """Read what a Problem prescribes as symbols to draw.
 
-Only the resolved arrays are read, so it does not matter how the problem was written.
+Only the resolved arrays are read, so it does not matter how the problem was written. A torque
+is the exception. Its forces point another way at every node and would fall into many loads.
+The problem remembers its surface and its axis as long as nobody changes the array by hand.
 Points are x, y, z in cells. Arrays are indexed [x, y, z] here.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import product
 
 import numpy as np
 from scipy.ndimage import binary_dilation, binary_erosion, find_objects, label
 from scipy.optimize import nnls
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from ..utils.assembly import incident_nodes
 from .outline import Region, area, bends, coarser, exposed, lift, linked, loops, others, smooth, split, unit
 
 TOUCHING = np.ones((3, 3, 3), bool)
+LENGTH = 0.115  # of an arrow of size 1, as a share of the longest side
 SPACING = 0.06  # least distance between two arrows, as a share of the longest side
 THIN = 0.05  # held cells in a thinner layer than this are drawn as a face
 MOST = 200  # of each kind of mark no more than this are drawn, the largest ones
+ARC = 270  # degrees that the curved arrow of a torque goes around its axis
+LEAST = 0.06  # least radius of such an arrow, as a share of the longest side
 BITS = np.array([1, 2, 4], np.uint8)  # held translations x, y, z as one number for each node
 # Sides from the one that shows best in the usual view to the one that shows least.
 SIDES = [(2, 1), (1, 0), (0, 1), (1, 1), (0, 0), (2, 0)]
@@ -54,6 +62,22 @@ class Load:
     size: float = 1.0
     line: np.ndarray | None = None  # the edge or the strip under a row of arrows
     outlines: list = field(default_factory=list)  # of the loaded face
+    nodes: np.ndarray | None = None  # for which they stand
+
+
+@dataclass
+class Turn:
+    """A curved arrow for one torque, around its axis by the right-hand rule. The viewer has a say
+    in where it begins and at which end of a hole it lies, see Stage.arc."""
+
+    centre: np.ndarray
+    axis: np.ndarray
+    radius: float
+    normal: np.ndarray | None = None  # of the face on which it stands as an arch, if the torque tilts the face
+    start: np.ndarray | None = None  # the direction in which it begins, if only there it stays on its cells
+    ends: tuple | None = None  # how far a hole goes along the axis, to both sides
+    size: float = 1.0
+    outlines: list = field(default_factory=list)  # of the turned face
 
 
 @dataclass
@@ -72,6 +96,7 @@ class Conditions:
     available: int  # cells
     weighs: bool = False  # it carries its own weight, which has no arrows
     case: str = ""  # the only load case that is shown
+    turns: list = field(default_factory=list)  # torques
 
     @property
     def boxed(self):
@@ -120,21 +145,28 @@ def read(problem, case=None):
     solid = inside & ~excluded
     # A force on a held translation goes straight into the support. A node with no other is left out.
     # What acts in every case is drawn once.
-    fields = problem._arrows
+    given = problem._shown
     if case is not None:
         name = problem._case_name(case)
-        fields = fields[:1] + [f for n, f in zip(problem._load_cases, fields[1:]) if n == name]
-    cases = [turn(f) for f in fields]
+        given = given[:1] + [g for n, g in zip(problem._load_cases, given[1:]) if n == name]
+    cases = [turn(f) for f, *_ in given]
     acting = [np.where(((f != 0) & ~fixed).any(-1, keepdims=True), f, 0.0) for f in cases]
+    torques = [[t for t in some if ((t.forces != 0) & ~fixed[tuple(t.nodes.T)]).any()] for _, some, _ in given]
     cases = [np.any([f.any(-1) for f in kind], axis=0) for kind in (cases, acting)]
+    for marked, kind in zip(cases, ([some for _, some, _ in given], torques)):
+        for torque in (torque for some in kind for torque in some):
+            marked[tuple(torque.nodes.T)] = True
     holes, inner = _passages(~inside), _parts(excluded & inside)
     space, empty = inside.copy(), excluded & inside
     for box, part in holes:
         space[box] |= part
         empty[box] |= part
     blocks, supports, held = _supports(fixed, solid, empty)
-    found = [_loads(f, solid, empty) for f in acting if f.any()]
-    loads, applied = [load for some, _ in found for load in some], sum(n for _, n in found)
+    loads, applied = [], 0
+    for f, some, (*_, by_hand) in zip(acting, torques, given):
+        found, count = _loads(f, solid, empty, by_hand) if f.any() else ([], 0)
+        loads, applied = loads + found, applied + (_together(f.any(-1), some) if some else count)
+    turns = _turns([torque for some in torques for torque in some], loads, fixed, solid, empty)
     for support in supports:
         support.busy = _under_arrows(support, loads, SPACING * max(solid.shape))
     return Conditions(
@@ -150,6 +182,7 @@ def read(problem, case=None):
         available=int(solid.sum()),
         weighs=problem._weight_per_volume is not None,
         case=case or "",
+        turns=turns,
     )
 
 
@@ -636,7 +669,7 @@ def _under_arrows(support, loads, room):
 # Loads ------------------------------------------------------------------------------
 
 
-def _loads(force, solid, empty):
+def _loads(force, solid, empty, by_hand):
     """Arrows for every direction of every connected group of loaded nodes, and the number of groups."""
     room, loads, found, pieces = SPACING * max(solid.shape), [], _parts(force.any(-1)), []
     solid, empty = np.pad(solid, 1), np.pad(empty, 1)
@@ -649,9 +682,23 @@ def _loads(force, solid, empty):
         f = np.where(size > 1e-300 * size.max(), f / size.max(), 1e-300 * (f / size))
         flats, normals = _flats(marked.astype(np.uint8), *cells), _normals(nodes, cells[0])
         parts = _directions(f, nodes)
+        # Not for forces in the volume, such as those of a turning part
+        if by_hand and len(parts) > 1 and normals.any(1).mean() > 0.9:
+            swirls, rest = _swirls(f, nodes, cells, room)
+            for load in swirls:
+                load.points, load.nodes = load.points + _low(box), load.nodes + _low(box)
+                load.outlines = [ring + _low(box) for ring in load.outlines]
+            if swirls:
+                loads, parts, marked = loads + swirls, [], np.zeros(marked.shape, bool)
+                marked[tuple(nodes[rest].T)] = True
+                flats, names = _flats(marked.astype(np.uint8), *cells), label(marked, TOUCHING)[0][tuple(nodes.T)]
+                for own in (np.flatnonzero(names == i) for i in range(1, names.max() + 1)):
+                    parts += [own[part] for part in _directions(f[own], nodes[own])]
         most = 12 if len(parts) == 1 else 6 if len(parts) < 6 else 3
         pieces += [(_low(box), part, nodes, f, normals, flats, marked.shape, cells, most) for part in parts]
-    for low, part, nodes, f, normals, flats, shape, cells, most in _largest(pieces, lambda x: len(x[1])):
+    loads = _largest(loads, lambda load: len(load.nodes))
+    pieces = _largest(pieces, lambda x: len(x[1]))[: MOST - len(loads)]
+    for low, part, nodes, f, normals, flats, shape, cells, most in pieces:
 
         def faces(own=nodes[part]):
             """Flat faces of all loads that touch this one, and then those of this one alone."""
@@ -665,11 +712,129 @@ def _loads(force, solid, empty):
             load.points = load.points + low
             load.line = None if load.line is None else load.line + low
             load.outlines = [ring + low for ring in load.outlines]
+            load.nodes = nodes[part] + low
             loads.append(load)
     if len(loads) > 4:
         for load in loads:
             load.size = 0.75
     return loads, len(found)
+
+
+def _swirls(f, nodes, cells, room):
+    """Forces on a flat face that turn from node to node, such as a torque that somebody wrote
+    into the array. They are one load. Gives the other nodes as well."""
+    way, size, place = _way(f), np.linalg.norm(f, axis=1), np.full(nodes.max(0) + 4, -1)
+    place[tuple(nodes.T + 1)] = np.arange(len(nodes))  # with room on all sides
+    even, rows, found = np.zeros((3, len(nodes)), bool), [], []
+    for axis, step in enumerate(np.eye(3, dtype=int)):
+        row = np.stack([place[tuple((nodes + 1 + i * step).T)] for i in (-1, 0, 1, 2)], 1)
+        rows.append(row[row[:, 2] >= 0])
+        a, b = rows[-1][:, 1:3].T
+        even[axis, rows[-1][(way[a] * way[b]).sum(1) > 1 - 1e-9, 1:3]] = True
+    for axis in range(3):
+        b, c = others(axis)
+        # A node of an even load has the same force beside it in both directions of its face. Those
+        # next to it may carry a part of it.
+        calm = np.zeros(place.shape, bool)
+        calm[tuple(nodes[even[b] & even[c]].T + 1)] = True
+        out = np.append(binary_dilation(calm, TOUCHING)[tuple(nodes.T + 1)], True)
+        links = np.concatenate([_steady(f, way, size, np.where(out[row], -1, row)) for row in (rows[b], rows[c])])
+        links = csr_matrix((np.ones(len(links)), links.T), shape=(len(nodes), len(nodes)))
+        names = connected_components(links, directed=False)[1]
+        order = np.argsort(names, kind="stable")
+        pieces = np.split(order, np.flatnonzero(np.diff(names[order])) + 1)
+        found += [(axis, own) for own in pieces if len(own) >= 8]
+    swirls, used = [], np.zeros(len(nodes), bool)
+    idle, near = place < 0, np.zeros(place.shape, bool)
+    for axis, own in sorted(found, key=lambda x: -len(x[1])):
+        own = own[~used[own]]
+        if len(own) >= 8 and _level(nodes[own], idle, cells, axis):
+            swirls.append((axis, own))
+            used[own] = True
+            low = nodes[own].min(0)
+            box = tuple(slice(a, b + 3) for a, b in zip(low, nodes[own].max(0)))
+            marked = np.zeros(place[box].shape, bool)
+            marked[tuple((nodes[own] + 1 - low).T)] = True
+            near[box] |= binary_dilation(marked, TOUCHING)
+    # Where two loads meet, a node carries a part of both. It is no load of its own. Neither is
+    # one that has hardly any force beside those around it.
+    known, mixed = used | (even.sum(0) > 1), []
+    for n in np.flatnonzero(near[tuple(nodes.T + 1)] & ~known):
+        around = place[tuple(slice(a, a + 3) for a in nodes[n])]
+        around = around[around >= 0]
+        around = around[known[around]]
+        parts, off = nnls(f[around].T, f[n])
+        weak = len(around) > 3 and size[n] < 0.1 * size[around].max()
+        if weak or (off < 0.3 * size[n] and parts.sum() < 2.2):
+            mixed.append(n)
+    used[mixed] = idle[tuple(nodes[mixed].T + 1)] = True
+    loads = [_spread_out(nodes[own], f[own], _level(nodes[own], idle, cells, axis), room) for axis, own in swirls]
+    return sum(loads, []), np.flatnonzero(~used)
+
+
+def _steady(f, way, size, row):
+    """Pairs of nodes, the second and the third of rows of four, where the force goes on as it does
+    before or behind them, in equal steps or by equal factors. At the edge of a face it may be
+    smaller, since a node there has fewer cells. A single step across a narrow face may turn it by
+    37 degrees."""
+    row = row[(row[:, 1:3] >= 0).all(1)]
+    alike = (way[row[:, 1]] * way[row[:, 2]]).sum(1)
+    fine, miss = np.zeros(len(row), bool), np.full(len(row), np.inf)
+    for a, b, c in (row[:, :3].T, row[:, :0:-1].T):
+        factor = np.minimum(size[b] / np.maximum(size[a], 1e-300), 1e9)
+        for ahead in (2 * f[b] - f[a], (2 * way[b] - way[a]) * (size[b] * factor)[:, None]):
+            share = size[c] / np.maximum(np.linalg.norm(ahead, axis=1), 1e-300)
+            fine |= (a >= 0) & ((way[c] * _way(ahead)).sum(1) > 0.966) & (share > 0.3) & (share < 1.5)
+            miss = np.where(a >= 0, np.minimum(miss, np.linalg.norm(f[c] - ahead, axis=1)), miss)
+    turning = np.isfinite(miss) & (alike < 1 - 1e-9)
+    if turning.any():  # with room for noise in all of them, but not for another load
+        fine |= miss < min(4 * np.median(miss[turning]), 0.5 * np.median(size[row[turning, 1]]))
+    return row[np.where(np.isfinite(miss), fine, alike > 0.8), 1:3]
+
+
+def _level(own, idle, cells, axis):
+    """The flat faces in one plane across this axis that hold most of these nodes, if there are
+    any. A single node between them that has no load of its own belongs to them."""
+    low, high = own.min(0), own.max(0)
+    marked = np.zeros(high - low + 1, np.uint8)
+    marked[tuple((own - low).T)] = 1
+    padded = np.pad(marked, 1)
+    beside = [np.roll(padded, step, i)[1:-1, 1:-1, 1:-1] for i in others(axis) for step in (1, -1)]
+    marked[idle[tuple(slice(a + 1, b + 2) for a, b in zip(low, high))] & np.all(beside, axis=0)] = 1
+    cells, planes = [a[tuple(slice(i, j + 2) for i, j in zip(low, high))] for a in cells], {}
+    for flat in _flats(marked, *cells):
+        if flat.axis == axis and not flat.inner:
+            flat = replace(flat, at=flat.at + low[axis], low=flat.low + low[others(axis)])
+            planes.setdefault((flat.end, flat.at), []).append(flat)
+    flats = max(planes.values(), key=lambda flats: sum(f.squares.sum() for f in flats), default=[])
+    if not flats or min(np.ptp(np.concatenate([np.argwhere(f.squares) + f.low for f in flats]), axis=0)) < 1:
+        return []
+    return flats if sum(len(f.nodes[0]) for f in flats) >= 0.6 * len(own) else []
+
+
+def _spread_out(nodes, f, flats, room):
+    """Evenly spread arrows on a face, each with the direction of the force at its own node."""
+    axis, size = flats[0].axis, np.linalg.norm(f, axis=1)
+    # Next to the middle of a turned face the forces are small and turn fast. Others fade to nothing.
+    some = (nodes[:, axis] == flats[0].at) & (size > max(0.3 * np.median(size), 1e-3 * size.max()))
+    own, way = nodes[some], _way(f[some])
+    at = own[:, others(axis)]
+    low, long = at.min(0), np.ptp(at, axis=0)
+    # Two to four on a side, and not on neighbouring nodes. Across a narrow face one will do.
+    number = np.minimum(2 + np.digitize(long, [5 * room, 10 * room]), np.maximum(2, long // 2))
+    number[long < 0.4 * long.max()] = 1
+    spots = low + long * (np.argwhere(np.ones(number)) + 0.5) / number
+    off, near = cKDTree(at).query(spots)
+    near = np.unique(near[off < 0.75])
+    if len(near) < max(0.4 * len(spots), min(4, len(spots))):
+        near = np.array(_spread(own.astype(float), 1.8 * room, 12))  # a ring or a frame
+    push = way[near, axis] * (2 * flats[0].end - 1) < -0.45
+    outlines, loads = [ring for flat in flats for _, ring in flat.rings()], []
+    for kind in np.unique(push):
+        chosen = near[push == kind]
+        loads.append(Load(own[chosen].astype(float), way[chosen], bool(kind), 0.75, None, outlines, nodes))
+        outlines = []
+    return loads
 
 
 def _way(f):
@@ -912,3 +1077,172 @@ def _rows(at, f, way, push, room, most, others_at):
         arrows = _on_its_own(arrows, own, others_at)
         loads.append(Load(arrows, _local(arrows, own, f[chain], way), push, 0.75, row if len(row) > 1 else None))
     return loads
+
+
+# Torques ----------------------------------------------------------------------------
+
+
+def _together(marked, torques):
+    """The number of connected groups of loaded nodes. The nodes of one torque are one group."""
+    for torque in torques:
+        marked[tuple(torque.nodes.T)] = True
+    names, count = label(marked, TOUCHING)
+    group = np.arange(count + 1)
+    for torque in torques:
+        found = np.unique(group[names[tuple(torque.nodes.T)]])
+        group[np.isin(group, found)] = found[0]
+    return len(np.unique(group)) - 1
+
+
+def _turns(torques, loads, fixed, solid, empty):
+    """A curved arrow for every torque. The straight arrows of other loads make room for it."""
+    longest, turns = max(solid.shape), []
+    solid, empty = np.pad(solid, 1), np.pad(empty, 1)
+    for torque in sorted(torques, key=lambda t: (-len(t.nodes), -np.abs(t.moment).max())):
+        turn, on = _turn(torque, solid, empty, longest)
+        for other in turns:
+            # Of two that turn the same place in opposite ways, one goes inside the other.
+            apart = np.linalg.norm(other.centre - turn.centre) + abs(other.radius - turn.radius)
+            if apart < 0.2 * other.radius and other.axis @ turn.axis < -0.99:
+                turn.radius *= 0.62
+                break
+        if on is not None:
+            # A held node takes no other load either.
+            _make_room(turn, on, torque.nodes[~fixed[tuple(torque.nodes.T)].all(1)], loads, turns, longest)
+        turns.append(turn)
+    if turns and len(loads) + len(turns) > 4:
+        for mark in [*loads, *turns]:
+            mark.size = min(mark.size, 0.75)
+    return sorted(turns, key=lambda turn: -turn.radius)[:MOST]
+
+
+def _turn(torque, solid, empty, longest):
+    """The arrow of a torque, and a test for points on its cells if they make a flat face."""
+    low = torque.nodes.min(0)
+    nodes, centre, axis = torque.nodes - low, torque.centre - low, _way(torque.moment)
+    box = tuple(slice(a, b + 2) for a, b in zip(low, torque.nodes.max(0)))
+    cells = solid[box], empty[box]  # with a layer around the nodes
+    marked, planes = np.zeros(nodes.max(0) + 1, np.uint8), {}
+    marked[tuple(nodes.T)] = 1
+    for flat in _flats(marked, *cells):
+        if not flat.inner:
+            planes.setdefault((flat.axis, flat.end, flat.at), []).append(flat)
+    face = max(planes.values(), key=lambda flats: sum(f.squares.sum() for f in flats), default=[])
+    if sum(len(f.nodes[0]) for f in face) < 0.6 * len(nodes):
+        face = []  # it is round or slanted
+    else:
+        centre[face[0].axis] = face[0].at  # a CAD face may lie a little behind its cells
+    off = nodes - centre
+    along, across = off @ axis, off - np.outer(off @ axis, axis)
+    away = np.linalg.norm(across, axis=1)
+    turn, normal = Turn(centre + low, axis, away.mean()), None
+    if face:
+        normal = np.eye(3)[face[0].axis] * (2 * face[0].end - 1)
+        turn.outlines = [ring + low for flat in _largest(face, lambda f: f.squares.sum()) for _, ring in flat.rings()]
+        on = _on_squares(face, np.delete(marked.shape, face[0].axis))
+    else:
+        near, normals, lift = cKDTree(nodes), _normals(nodes, cells[0]), 0
+        if np.linalg.norm(normals.mean(0)) > 0.6:
+            normal = unit(normals.mean(0))
+            lift = normal * (off @ normal).max()  # to the top of the steps of its cells
+            centre, turn.centre = centre + lift, turn.centre + lift
+        elif np.abs(normals @ axis).mean() < 0.3:  # walls along the axis
+            if (normals * unit(across)).sum(1).mean() > 0.6:
+                turn.radius = min(away.max(), 1.25 * away.mean())  # around a shaft
+            else:
+                turn.ends, turn.radius = (along.min(), along.max()), 0.74 * away.min()  # in a hole or between several
+        on = lambda points: near.query(points - lift)[0] < 1.2
+    if normal is not None:
+        flat = abs(axis @ normal) > 0.966  # within 15 degrees
+        if flat and face:
+            turn.axis = normal * np.sign(axis @ normal)
+        elif not flat:
+            turn.normal = normal
+        turn.radius, turn.start = _fit(turn, centre, on, away)
+    least, around = LEAST * longest, 1.3 * away.max()
+    if turn.radius < least:
+        turn.radius, turn.start = max(least, around) if around < 2 * least else least, None
+    return turn, None if normal is None else (lambda points: on(points - low))
+
+
+def _on_squares(flats, size):
+    """A test whether points in the plane of these flats lie on their squares."""
+    marked, plane = np.zeros(size, bool), others(flats[0].axis)
+    for flat in flats:
+        marked[tuple(slice(a, a + n) for a, n in zip(flat.low, flat.squares.shape))] |= flat.squares
+
+    def on(points):
+        at = np.floor(points[..., plane]).astype(int)
+        within = ((at >= 0) & (at < marked.shape)).all(-1)
+        at = np.where(within[..., None], at, 0)
+        return within & marked[at[..., 0], at[..., 1]]
+
+    return on
+
+
+def _fit(turn, centre, on, away):
+    """The radius with which an arrow stays on its cells, and where it then has to begin. If there
+    is none, it stays in the free middle between them."""
+    radii = np.linspace(0, 1.1 * away.max(), 200)[1:]
+    if turn.normal is not None:  # an arch needs cells under both feet
+        foot = unit(np.cross(turn.normal, turn.axis))
+        fits = on(centre + radii[:, None, None] * np.array([foot, -foot])).all(1)
+        return (_between(radii, fits, 0.55) if fits.any() else away.mean()), None
+    first = unit(np.cross(turn.axis, np.eye(3)[np.abs(turn.axis).argmin()]))
+    angles = np.radians(np.arange(2.5, 360, 5))
+    ways = np.outer(np.cos(angles), first) + np.outer(np.sin(angles), np.cross(turn.axis, first))
+    under = on(centre + radii[:, None, None] * ways)
+    n, twice = ARC // 5, np.cumsum(np.c_[np.zeros(len(radii)), under, under], axis=1)
+    share = (twice[:, n : n + len(ways)] - twice[:, : len(ways)]) / n  # for every place to begin
+    fits = share.max(1) > 0.985
+    if not fits.any():
+        free = under.any(1).argmax()
+        return 0.74 * radii[free - 1] if free else 0.0, None
+    radius = _between(radii, fits, 0.74)
+    i = np.abs(radii - radius).argmin()
+    if under[i].mean() > 0.985:
+        return radius, None
+    begin = np.flatnonzero(share[i] > share[i].max() - 1e-9)  # neighbours. Take the middle one
+    turned = np.exp(1j * angles[begin]).sum()
+    begin = begin[np.abs(np.exp(1j * angles[begin]) - turned / max(abs(turned), 1e-9)).argmin()]
+    return radius, ways[begin]
+
+
+def _between(radii, fits, share):
+    """A radius from the widest range that fits: this share of a full face, or the middle of a ring."""
+    steps = np.flatnonzero(np.diff(np.r_[0, fits, 0]))
+    ranges = [(radii[a] if a else 0.0, radii[b - 1]) for a, b in zip(steps[::2], steps[1::2])]
+    low, high = max(ranges, key=lambda r: r[1] - r[0])
+    return max(share * high, (low + high) / 2)
+
+
+def _make_room(turn, on, nodes, loads, larger, longest):
+    """Straight arrows on a turned face. If their load acts on all of its cells, one arrow at
+    their middle stands for those. The others step aside from the curved arrow."""
+    normal, room = turn.axis if turn.normal is None else turn.normal, SPACING * longest
+    low, high, turned = nodes.min(0), nodes.max(0), cKDTree(nodes)
+    middles = np.array([other.centre for other in larger]).reshape(-1, 3)
+    for load in loads:
+        # An arrow in the middle of a larger turned face stays there.
+        inside = turned.query(load.points)[0] < 0.75
+        inside &= ~(load.points[:, None] == middles).all(2).any(1)
+        if not inside.any():
+            continue
+        marked = np.zeros(high - low + 1, bool)
+        marked[tuple((load.nodes[((load.nodes >= low) & (load.nodes <= high)).all(1)] - low).T)] = True
+        way, alike = _way(load.directions.sum(0)), (load.directions @ load.directions[0]).min() > 0.9
+        if marked[tuple((nodes - low).T)].mean() > 0.9 and on(turn.centre[None])[0] and alike:
+            if inside.all():
+                load.line, load.size = None, 1.0
+                # Along the face it ends before the curved arrow, or before the foot of an arch.
+                foot = way if turn.normal is None else unit(np.cross(normal, turn.axis))
+                if abs(way @ normal) < 0.9 and abs(way @ foot) > 0.5:
+                    load.size = min(1.0, 0.8 * turn.radius / (LENGTH * longest))
+            load.points = np.r_[load.points[~inside], turn.centre[None]]
+            load.directions = np.r_[load.directions[~inside], way[None]]
+        elif turn.normal is None and load.line is None and alike:
+            gap = lambda points: np.abs(np.linalg.norm(points - turn.centre, axis=1) - turn.radius)
+            free = load.nodes[(np.abs((load.nodes - turn.centre) @ normal) < 1.5) & (gap(load.nodes) >= 0.5 * room)]
+            near = inside & (gap(load.points) < 0.5 * room)
+            if near.any() and len(free):
+                load.points[near] = free[cKDTree(free).query(load.points[near])[1]]

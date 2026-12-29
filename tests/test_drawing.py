@@ -16,7 +16,7 @@ import trimesh
 from PIL import Image
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
-from skimage.measure import find_contours
+from skimage.measure import find_contours, points_in_poly
 
 import pytopo3d as topo
 from pytopo3d.core.physical import project, unproject
@@ -676,6 +676,87 @@ def test_arrows_stay_on_the_page():
         picture = Picture(given, view, fine=1)
         x, y, _ = picture.at(np.concatenate(picture.stage.tips(given.loads[0]))).T
         assert 15 < y.min() and y.max() < 425 and 33 < x.min() and x.max() < 805
+
+
+def turned(side="zmax", moment=(0, 0, 1), size=(12, 12, 9), **options):
+    p = topo.Problem(topo.Box(*size), volume_fraction=0.4)
+    p.torque(p.domain.faces(side, **options), moment)
+    return p
+
+
+def head_of(picture, turn):
+    """The shade of a picture in the middle of the head of a curved arrow."""
+    p = picture.at(picture.stage.arc(turn)[0])[:, :2]
+    size = 11 * turn.size * picture.fine
+    foot = p[np.abs(np.linalg.norm(p - p[-1], axis=1) - size).argmin()]
+    x, y = (p[-1] + 0.6 * size * outline.unit(foot - p[-1])).astype(int)
+    return picture.image[y, x, 0]
+
+
+def test_a_turned_face_holds_nothing_but_its_curved_arrow():
+    """Thick lines used to cross in it like a pinwheel."""
+    given = read(turned(size=(10, 10, 30)))
+    picture = Picture(given, (-55, 28), fine=2)
+    y, x = np.indices(picture.depth.shape)
+    pixels = np.stack([x.ravel(), y.ravel()], 1) + 0.5
+    corners = np.array([[0.4, 0.4, 30], [9.6, 0.4, 30], [9.6, 9.6, 30], [0.4, 9.6, 30]])
+    (turn,) = given.turns
+    arc = picture.at(picture.stage.arc(turn)[0])[:, :2]
+    free = points_in_poly(pixels, picture.at(corners)[:, :2]) & (cKDTree(arc).query(pixels)[0] > 9 * picture.fine)
+    assert free.sum() > 5000 and picture.image[..., 0].ravel()[free].min() > 0.6  # no more than edges behind it
+    assert head_of(picture, turn) == 0
+
+
+@pytest.mark.parametrize("view", [(0, 0), (90, 0), (0, 90), (0, -90), (-55, 28), (35, 0), (10, -3)])
+def test_a_curved_arrow_never_looks_straight(view):
+    for side, moment in (("zmax", (0, 0, 1)), ("xmax", (0, 1, 0)), ("ymin", (1, 0, 1)), ("zmax", (0, 1, 1))):
+        given = read(turned(side, moment))
+        picture = Picture(given, view, fine=1)
+        x, y, _ = picture.at(picture.stage.arc(given.turns[0])[0]).T
+        assert 15 < y.min() and y.max() < 425 and 33 < x.min() and x.max() < 805
+        length, width = np.linalg.svd(np.stack([x - x.mean(), y - y.mean()]), compute_uv=False)
+        assert width > 0.1 * length and head_of(picture, given.turns[0]) in (0, np.float32(0.45))
+
+
+def test_the_head_of_a_curved_arrow_is_on_top():
+    p = turned("zmax", (0, 0, 1), size=(24, 24, 10))
+    y, x, _ = np.indices(p.domain.shape) + 0.5
+    ways = [(0, 0, -1), (1, 0, 0), (0, 0, 1), (0, 1, 0)]
+    for i, j in np.ndindex(4, 4):  # a crowd of arrows
+        where = (np.abs(x - 6 * i - 3) < 3) & (np.abs(y - 6 * j - 3) < 3)
+        p.force(p.domain.faces("zmax", where=where), total=ways[(i + 2 * j) % 4])
+    given = read(p)
+    assert len(given.loads) > 12
+    body = surface.shape(np.ones((24, 24, 10)), (-55, 28), lit=False)
+    for shape in (None, body):
+        for view in ((-55, 28), (20, 60), (160, 15)):
+            assert head_of(Picture(given, view, fine=2, shape=shape), given.turns[0]) == 0
+
+
+def test_a_design_leaves_the_torque_behind_it_grey():
+    given = read(turned("zmin"))
+    body = surface.shape(np.ones((12, 12, 9)), (-55, 28), lit=False)
+    picture = Picture(given, (-55, 28), fine=2, shape=body)
+    assert head_of(picture, given.turns[0]) == np.float32(0.45)
+    assert head_of(Picture(given, (-55, -28), fine=2, shape=body), given.turns[0]) == 0  # and not from below
+
+
+def test_nothing_hides_a_curved_arrow_at_eye_level():
+    for side in ("zmin", "zmax"):
+        given = read(turned(side))
+        assert [head_of(Picture(given, (a, 0), fine=2), given.turns[0]) for a in (-55, 0, 90)] == [0, 0, 0]
+        above, below = (head_of(Picture(given, (-55, e), fine=2), given.turns[0]) for e in (5, -5))
+        assert [above, below] == [np.float32(0.45), 0] if side == "zmin" else [0, np.float32(0.45)]
+
+
+def test_the_page_knows_the_torques():
+    data = unpack(topo.draw(turned())._fragment())
+    (turn,) = data["turns"]
+    assert turn["axis"] == [0, 0, 1] and turn["centre"] == [6, 6, 9] and len(turn["outlines"]) == 1
+    assert turn["normal"] is turn["start"] is turn["ends"] is None and not data["loads"]
+    (arch,) = unpack(topo.draw(turned("xmax", (0, 1, 0)))._fragment())["turns"]
+    assert arch["normal"] == [1, 0, 0]
+    assert not unpack(topo.draw(lesson(1))._fragment())["turns"]
 
 
 def test_level_of_the_command_line():

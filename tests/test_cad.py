@@ -318,6 +318,39 @@ def test_arrows_follow_the_load_on_every_face(tmp_path):
         assert (np.concatenate([load.directions for load in read(p).loads])[:, 0] < 0).any()
 
 
+def test_the_curved_arrow_of_a_torque_lies_on_its_face():
+    """Also if the face lies between two planes of the grid, is slanted, or is the wall of a hole."""
+    from pytopo3d.drawing.conditions import read
+
+    def turned(shape, moment, **face):
+        part = topo.from_cad(shape, pitch=1.0)
+        p = topo.Problem(part, volume_fraction=0.5)
+        p.torque(part.faces(**face), moment)
+        c = read(p)
+        (turn,) = c.turns
+        assert not c.loads and c.counts[0] == 1
+        return part, turn
+
+    part, turn = turned(cq.Workplane("XY").box(20, 16, 12.4, centered=False), (0, 0, 1), side="zmax")
+    assert turn.centre[2] == np.argwhere(part.inside)[:, 2].max() + 1 and turn.outlines
+    wedge = cq.Workplane("XZ").polyline([(0, 0), (30, 0), (30, 5), (0, 17)]).close().extrude(-20)
+    slope = np.array([12, 0, 30]) / np.hypot(12, 30)
+    _, turn = turned(wedge, slope, normal=(12, 0, 30))
+    np.testing.assert_allclose(turn.axis, slope)
+    assert turn.normal is None and 5 < turn.radius < 10
+    _, turn = turned(wedge, (0, 1, 0), normal=(12, 0, 30))
+    assert turn.normal @ slope > 0.99  # it stands on the slope
+    gentle = cq.Workplane("XZ").polyline([(0, 0), (30, 0), (30, 4), (0, 6)]).close().extrude(-20)
+    part, turn = turned(gentle, (2, 0, 30), normal=(2, 0, 30))
+    y, x, z = np.nonzero(part.inside)
+    tops = np.c_[np.r_[x, x + 1], np.r_[y, y + 1], np.r_[z, z] + 1] - turn.centre
+    assert (tops @ turn.axis).max() < 1e-9  # above the steps of the cells, where nothing hides it
+    holes = cq.Workplane("XY").box(60, 40, 8).faces(">Z").workplane().rect(40, 22, forConstruction=True).vertices().hole(8)
+    _, turn = turned(holes, (0, 0, 1), type="cylinder", all=True)
+    np.testing.assert_allclose(turn.ends, [-4, 4], atol=0.2)
+    assert 10 < turn.radius < np.hypot(20, 11) - 4  # between the four of them
+
+
 def test_a_bore_turns_and_pushes_exactly():
     shape = cq.Workplane("XY").box(20, 20, 4).faces(">Z").workplane().hole(9.0)
     part = topo.from_cad(shape, pitch=1.0)

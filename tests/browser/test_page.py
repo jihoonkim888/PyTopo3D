@@ -11,7 +11,7 @@ from scipy.ndimage import gaussian_filter
 import pytopo3d as topo
 from pytopo3d.drawing import page as pages
 from tests.test_drawing import lesson
-from tests.test_drawing_conditions import unusual
+from tests.test_drawing_conditions import block, unusual, wall
 
 READY = "document.querySelectorAll('.pt3d img').length == 0"
 
@@ -188,11 +188,36 @@ def test_front_view_shows_all_sides_of_the_space(show):
             assert (shown[tuple(at)].min(axis) < 0.9).mean() > 0.95
 
 
+def turned(name):
+    """Torques: loads on parts of a face, faces seen from their sides, a hole, and a design that hides one."""
+    if name == "turned hole":
+        p, x, y, _ = block(30, 20, 8, inside=lambda x, y, z: np.hypot(x - 15, y - 10) > 5)
+        p.torque(wall(p, np.hypot(x - 15, y - 10) < 5), (0, 0, 1))
+        return topo.draw(p)
+    if name == "turned behind a wall":
+        p, x, y, z = block(24, 24, 16, inside=lambda x, y, z: (z < 6) | ((y < 5) & (x < 14)))
+        p.torque(wall(p, (y > 6) & (np.abs(z - 6.5) < 0.1), [(0, 0, -1)]), (0, 0, 1))
+        return topo.draw(p, p.domain.inside.astype(float), view=(-80, 6))
+    p, x, y, z = block(24, 24, 10)
+    top = lambda where: p.domain.faces("zmax", where=where)
+    p.torque(top((x < 12) & (y < 12)), (0, 0, 1))
+    p.torque(top((x > 12) & (y > 12)), (0.2, 1, 0))
+    p.force(top((x < 12) & (y < 12)), total=(0, 0, -1))
+    p.force(top((x > 12) & (y < 12)), total=(0, 0, -1))
+    p.torque(p.domain.faces("xmin"), (1, 0, 0))  # behind the space
+    p.torque(top((x < 7) | (y > 17)), (0, 0, -1))
+    view = (35, 4) if name.endswith("from the side") else (0, 0) if name.endswith("from the front") else (-55, 28)
+    rho = np.clip(1.2 - np.hypot(x - 12, y - 12) / 30, 0, 1) * (z > 2)
+    return topo.draw(p, rho if "design" in name else None, view=view)
+
+
 UNUSUAL = ["loaded rim", "held rim", "held ring", "held bore", "held slope", "held twice"]
+TURNED = ["turned", "turned hole", "turned design", "turned behind a wall"]
+TURNED += ["turned, from the side", "turned design, from the front"]
 OTHERS = {"tall and sliding": (0.002, 0.2), "one point": (0.001, 0.15), "dark": (0.0011, 0.2)}
 
 
-@pytest.mark.parametrize("name", ["lesson 1", "lesson 3", "lesson 4", "rotor", "pedestal", "mbb", *UNUSUAL, *OTHERS])
+@pytest.mark.parametrize("name", ["lesson 1", "lesson 3", "lesson 4", "rotor", "pedestal", "mbb", *UNUSUAL, *TURNED, *OTHERS])
 def test_same_picture_as_the_file(show, name):
     """view.js and picture.py draw the same things at the same places."""
     mean, most = OTHERS.get(name, (0.008, 0.35))  # dense hatching differs more
@@ -212,6 +237,8 @@ def test_same_picture_as_the_file(show, name):
     elif name == "dark":
         z = np.indices((4, 12, 6))[2]
         drawing = topo.draw(lesson(1), np.clip(0.2 + z / 5, 0, 1), theme="dark")
+    elif name in TURNED:
+        drawing = turned(name)
     else:
         drawing = topo.draw(unusual(name) if name in UNUSUAL else topo.benchmark(name)[0])
     page = show(drawing)

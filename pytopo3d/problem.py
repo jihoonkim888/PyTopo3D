@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
@@ -72,6 +73,15 @@ class Material:
         """All values that were given."""
         extra = {"density": self.density, "strength": self.strength, "unit": self.unit}
         return self._elastic | {k: v for k, v in extra.items() if v is not None}
+
+
+class _Torque(NamedTuple):
+    """One torque for a picture. Points are x, y, z in cells."""
+
+    centre: np.ndarray  # of the surface. The axis runs through it
+    moment: np.ndarray
+    nodes: np.ndarray  # of the surface, each once
+    forces: np.ndarray  # on these nodes
 
 
 class Problem:
@@ -160,26 +170,46 @@ class Problem:
         return sum(float(np.linalg.norm(v)) for v in total.values())
 
     @property
-    def _arrows(self):
-        """Nodal forces for a picture, those of every case first and then of each case.
+    def _shown(self):
+        """Loads for a picture, those of every case first and then of each case: nodal forces, the
+        torques apart from them, and whether somebody wrote some of the forces into the array.
 
         What acts behind a curved or slanted face stands at the node in front of it.
         """
-        return [self._record(name)[1] for name in (None, *self._load_cases)]
+        out = []
+        for name in (None, *self._load_cases):
+            applied, front, torques = self._record(name)
+            # Files of 0.8.0 and before do not keep torques apart.
+            others = [k for k in applied if not k.startswith(("force", "pressure")) and k not in torques]
+            by_hand = any(_matters(applied[k], *applied.values()) for k in others)
+            out.append((front, [t for t in torques.values() if t.moment.any()], by_hand))
+        return out
+
+    @property
+    def _arrows(self):
+        """The same with the torques among the nodal forces."""
+        out = []
+        for front, torques, _ in self._shown:
+            front = front.copy() if torques else front
+            for torque in torques:
+                front[tuple(torque.nodes[:, [1, 0, 2]].T)] += torque.forces
+            out.append(front)
+        return out
 
     def _record(self, name):
-        """What the methods applied, by surface, and the same forces at the nodes in front.
+        """What the methods applied, by surface, the forces and pressures at the nodes in front,
+        and the torques.
 
         Forces written into the array directly count node by node.
         """
         forces = self.nodal_forces if name is None else self._load_cases[name]
-        applied, front, known = self._applied.get(name, ({}, None, None))
+        applied, front, *torques, known = self._applied.get(name, ({}, None, None))
         if known == _mark(forces):
-            return applied, front
+            return applied, front, torques[0] if torques else {}  # 0.8.0 pickled none
         spread = float(np.linalg.norm(forces, axis=-1).sum())
-        return ({f"nodes of {name}": spread} if spread else {}), forces
+        return ({f"nodes of {name}": spread} if spread else {}), forces, {}
 
-    def _apply(self, case, surface, forces, kind, size):
+    def _apply(self, case, surface, forces, kind, size, moment=None):
         """Add nodal forces to a case and remember how much was applied, and where.
 
         On one surface forces add up as vectors, pressures with their sign and torques about
@@ -187,13 +217,32 @@ class Problem:
         """
         array = self._loads(case)
         name = None if case == "all" else case
-        applied, front = self._record(name)
-        applied, front = dict(applied), front.copy()
-        for field, nodes in ((array, surface.nodes), (front, surface._front)):
-            np.add.at(field, tuple(nodes[:, [1, 0, 2]].T), forces)
+        applied, front, torques = self._record(name)
+        applied, front, torques = dict(applied), front.copy(), dict(torques)
+        np.add.at(array, tuple(surface.nodes[:, [1, 0, 2]].T), forces)
         key = f"{kind} on {hashlib.sha256(surface.nodes.tobytes() + surface.weights.tobytes()).hexdigest()}"
+        # In a file of 0.8.0 or before, an earlier torque on this surface is among the forces.
+        mixed = key not in torques and _matters(applied.get(key, 0.0), size)
         applied[key] = np.asarray(applied.get(key, 0.0), float) + size
-        self._applied[name] = applied, front, _mark(array)
+        if moment is None or mixed:
+            np.add.at(front, tuple(surface._front[:, [1, 0, 2]].T), forces)
+        else:
+            torque = self._in_front(surface, forces, moment)
+            if key in torques:
+                before = torques[key]
+                torque = torque._replace(moment=before.moment + moment, forces=before.forces + torque.forces)
+                if not _matters(torque.moment, moment):  # both cancel out
+                    torque = torque._replace(moment=0 * moment, forces=0 * torque.forces)
+            torques[key] = torque
+        self._applied[name] = applied, front, torques, _mark(array)
+
+    def _in_front(self, surface, forces, moment):
+        """A torque with its forces added up at the nodes in front of its surface."""
+        size = np.array(self.domain.dimensions) + 1
+        ids, at = np.unique(np.ravel_multi_index(surface._front.T, size), return_inverse=True)
+        total = np.stack([np.bincount(at.ravel(), forces[:, i], len(ids)) for i in range(3)], 1)
+        centre = (surface.centroid - self.domain.origin) / self.domain.pitch
+        return _Torque(centre, moment, np.stack(np.unravel_index(ids, size), 1), total)
 
     def _own_weight(self, density):
         """Nodal forces of the weight of a density field."""
@@ -283,7 +332,7 @@ class Problem:
             raise ValueError("A torque needs a surface that is more than a line. Refine the grid")
         push = np.cross(np.linalg.solve(inertia, moment), arm)
         size = float(w @ np.linalg.norm(push, axis=1))
-        self._apply(case, surface, w[:, None] * push, "torque", size * moment / np.linalg.norm(moment))
+        self._apply(case, surface, w[:, None] * push, "torque", size * moment / np.linalg.norm(moment), moment)
         if preserve:
             self.solid_mask |= surface._layer
 
@@ -640,15 +689,18 @@ class Problem:
         data = path.with_name(f"{path.stem}-{ident}.npz")
         if path.exists():
             raise FileExistsError(path)
+        picture = self._picture_data()
         if data.exists():
             with np.load(data, allow_pickle=False) as arrays:
                 for k, a in self._data().items():
-                    b = arrays[k]
-                    if b.dtype != a.dtype or b.shape != a.shape or b.tobytes() != a.tobytes():
+                    if not _same(arrays[k], a):
                         raise ValueError("Existing array archive does not match the problem")
-        else:
+                kept = {k: arrays[k] for k in arrays.files if k.startswith(("arrows", "front", "torque"))}
+            if kept.keys() != picture.keys() or not all(_same(kept[k], a) for k, a in picture.items()):
+                data.unlink()  # an earlier version wrote it, or the same forces came in another way
+        if not data.exists():
             with data.open("xb") as f:
-                np.savez_compressed(f, **self._data(), **{f"arrows{i}": f for i, f in enumerate(self._arrows)})
+                np.savez_compressed(f, **self._data(), **picture)
         # How much each surface was loaded with. Versions that do not know this key ignore it.
         applied = {
             name or "": {k: np.asarray(v, float).tolist() for k, v in self._record(name)[0].items()}
@@ -657,6 +709,16 @@ class Problem:
         with path.open("x", encoding="utf-8") as f:
             json.dump(dict(**self._metadata(), fingerprint=ident, applied=applied), f, indent=2, allow_nan=False)
             f.write("\n")
+
+    def _picture_data(self):
+        """Arrays that only a picture needs. Versions up to 0.8.0 read no more than the arrows."""
+        data = {f"arrows{i}": f for i, f in enumerate(self._arrows)}
+        for i, (_, front, torques) in enumerate(map(self._record, (None, *self._load_cases))):
+            if torques:
+                data.update({f"front{i}": front, f"torques{i}": np.array(list(torques))})
+            for j, (centre, moment, nodes, forces) in enumerate(torques.values()):
+                data[f"torque{i}_{j}"] = np.r_[[np.r_[centre, moment]], np.c_[nodes, forces]]
+        return data
 
     @classmethod
     def load(cls, path):
@@ -682,8 +744,13 @@ class Problem:
             p._load_cases = {name: arrays[f"case{i}"] for i, name in enumerate(rules.get("cases", []))}
             for i, (name, record) in enumerate(meta.get("applied", {}).items()):
                 forces = p._load_cases[name] if name else p.nodal_forces
-                front = arrays[f"arrows{i}"] if f"arrows{i}" in arrays else forces
-                p._applied[name or None] = record, front, _mark(forces)
+                front, torques = arrays[f"arrows{i}"] if f"arrows{i}" in arrays else forces, {}
+                if f"front{i}" in arrays:
+                    front = arrays[f"front{i}"]
+                    for j, key in enumerate(arrays[f"torques{i}"].tolist()):
+                        a = arrays[f"torque{i}_{j}"]
+                        torques[key] = _Torque(a[0, :3], a[0, 3:], a[1:, :3].astype(int), a[1:, 3:])
+                p._applied[name or None] = record, front, torques, _mark(forces)
             p._limits = [
                 limit | ({"share": arrays[f"share{i}"]} if f"share{i}" in arrays else {})
                 for i, limit in enumerate(rules.get("limits", []))
@@ -715,6 +782,15 @@ def _check_entries(meta):
                 continue
             where = f"the {part} of the problem file" if part else "the problem file"
             raise ValueError(f"Unknown {found} in {where}. A later version of PyTopo3D may have written it")
+
+
+def _same(a, b):
+    return a.dtype == b.dtype and a.shape == b.shape and a.tobytes() == b.tobytes()
+
+
+def _matters(size, *others):
+    """Whether it is more than what rounding leaves of these."""
+    return np.abs(size).max() > 1e-9 * max(np.abs(other).max() for other in others)
 
 
 def _mark(array):
