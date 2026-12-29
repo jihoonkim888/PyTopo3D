@@ -19,8 +19,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `topo.mesh_study` compares one saved STL on several grids. The optional
   independent check assembles the coarsest problem with scikit-fem.
 
+### Changed
+
+- `topo.draw` shows a torque as the outline of its cells and one curved arrow, also
+  on a part of a face, in a hole and around a shaft. An arrow that stands on a face
+  like an arch tilts it. A force on the same flat face has one arrow at the middle. See
+  [the marks](docs/drawing.md#read-the-marks).
+- Loads that touch on flat faces have one line between them in `topo.draw`, and each
+  shows its own direction alone. Before, there were two lines a cell or two apart, and
+  arrows near them leaned. Pictures of forces and pressures that do not touch stay the
+  same.
+- Problem files keep the surface and the axis of every torque for the picture.
+  Versions 0.7.0 and 0.8.0 can read them. Files that these versions saved know no
+  torques. Their forces are spread arrows, as below.
+- On small MMA grids, CUDA graph execution checks for convergence on the
+  device each step and polls from the host in groups. Automatic selection
+  can stop repeated failed trials later in the run. Save
+  `result.execution.to_settings()` to replay the switch.
+- Checked fused CG can reuse a coarse preconditioner across similar
+  material fields in built-in multi-load problems. It refreshes the fine
+  operator on every design. See the [solver checks](docs/verification/solver-checks.md).
+
 ### Fixed
 
+- Thick lines crossed like a pinwheel in a face under a torque. Next to another load
+  on the same face both were hard to make out, and beside a much larger force the
+  torque did not show at all.
+- Forces in an array that turn from node to node on a flat face, such as a torque
+  written by hand, had the same lines. They are now evenly spread arrows.
+- Loads that nobody gave, on the border between two others and along the edges of a
+  part with a load on several faces. A round patch in a loaded face had a dozen of
+  them. A strong force along such a border did not show.
+- Thick lines across whole faces if six or more loads touch, such as pressure on all
+  sides of a box. A face with room for them now keeps four arrows and its outline.
 - Retry stalled matrix-free CPU corrections with the full force imbalance
   computed from element strains. The residual and sensitivity tests still apply.
 - Check explicit limits on an external density, the binary field, sampled
@@ -31,16 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Check dependent CUDA load responses against the current material field
   and include a diagonally scaled equilibrium test. Give a small residual
   with a large work error a chance to refine before retrying on standard CUDA.
-
-### Changed
-
-- On small MMA grids, CUDA graph execution checks for convergence on the
-  device each step and polls from the host in groups. Automatic selection
-  can stop repeated failed trials later in the run. Save
-  `result.execution.to_settings()` to replay the switch.
-- Checked fused CG can reuse a coarse preconditioner across similar
-  material fields in built-in multi-load problems. It refreshes the fine
-  operator on every design. See the [solver checks](docs/verification/solver-checks.md).
 
 ## [0.8.0] - 2026-12-28
 

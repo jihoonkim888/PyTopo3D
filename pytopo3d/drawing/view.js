@@ -47,6 +47,7 @@ async function show(root, packed) {
   const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x, i) => s + x*b[i], 0);
   const unit = a => { const l = Math.hypot(...a) || 1; return a.map(x => x/l); };
   const cross = (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
+  const mix = (...parts) => parts[0][1].map((_, i) => parts.reduce((s, [t, a]) => s + t*a[i], 0));  // the sum of t a over all [t, a]
   function camera(azimuth, elevation) {                // to the right, upwards, towards the viewer
     const a = azimuth*Math.PI/180, e = elevation*Math.PI/180;
     const eye = [Math.cos(a)*Math.cos(e), Math.sin(a)*Math.cos(e), Math.sin(e)], right = [-Math.sin(a), Math.cos(a), 0];
@@ -150,16 +151,37 @@ async function show(root, packed) {
     const way = d.map(x => x*long*load.size*longer);
     return load.push ? [sub(p, way), p] : [p, p.map((x, j) => x + way[j])];
   }
+  // Points along the curved arrow of a torque up to its tip, first as the page shows them and then where they are, and the
+  // direction across their plane. One seen from its side leans towards the viewer on the page. The head lies next to the
+  // viewer, unless the arrow stands on a face or its cells leave it no choice.
+  function arc(turn, B) {
+    const eye = B[2], s = dot(turn.axis, eye), off = (a, axis) => unit(mix([1, a], [-dot(a, axis), axis]));
+    const centre = turn.ends ? mix([1, turn.centre], [turn.ends[s > 0 ? 1 : 0], turn.axis]) : turn.centre;
+    let axis = turn.axis, span = 270, first = turn.start;
+    if (Math.abs(s) < .3) axis = mix([Math.sqrt(1 - .3*.3), off(axis, eye)], [s >= 0 ? .3 : -.3, eye]);
+    if (turn.normal) { span = 180; first = cross(turn.normal, axis); }
+    else if (!first) {
+      const near = off(Math.hypot(...cross(axis, eye)) > 1e-3 ? eye : B[1].map(x => -x), axis), back = (15 - 270)*Math.PI/180;
+      first = mix([Math.cos(back), near], [Math.sin(back), cross(axis, near)]);
+    }
+    const around = axis => {
+      const x = off(first, axis), y = cross(axis, x), r = turn.radius;
+      return Array.from({length: span/5 + 1}, (_, i) => mix([1, centre], [r*Math.cos(i*Math.PI/36), x], [r*Math.sin(i*Math.PI/36), y]));
+    };
+    const real = turn.normal ? axis : turn.axis;       // an arch leans over its face, any other arrow stays in its plane
+    return [around(axis), around(real), real];
+  }
   const solid = array(D.solid.cells), grid = D.solid.shape, cell = grid.map((n, i) => D.box[i]/n), half = Math.min(...cell)/2;
   function open(p, eye) {                              // whether the space leaves a point in sight, but for a grazed step
     for (let k = 2, met = 0; k <= 2.5*(grid[0] + grid[1] + grid[2]); k++) {
-      const [x, y, z] = p.map((v, i) => Math.floor((v + eye[i]*half*k)/cell[i]));
+      const at = p.map((v, i) => Math.floor((v + eye[i]*half*k)/cell[i])), [x, y, z] = at;
+      if (at.some((v, i) => v < 0 && eye[i] <= 0 || v >= grid[i] && eye[i] >= 0)) break;  // it does not come back
       if (x >= 0 && y >= 0 && z >= 0 && x < grid[0] && y < grid[1] && z < grid[2] && solid[(x*grid[1] + y)*grid[2] + z] && ++met > 2) return false;
     }
     return true;
   }
   const shapes = corners.map(p => sub(p, middle)), arrows = D.loads.flatMap(l => l.points.map((_, i) => [l, i]));
-  const reaching = B => shapes.concat(arrows.flatMap(([l, i]) => tips(l, i, B).map(p => sub(p, middle))));
+  const reaching = B => shapes.concat(arrows.flatMap(([l, i]) => tips(l, i, B)).concat(D.turns.flatMap(t => arc(t, B)[0])).map(p => sub(p, middle)));
   let first = 0, fitted = null;
   function limits(e) {                                 // the largest scale with room for every direction, and the height it needs
     let x = 0, y = 0;
@@ -194,7 +216,7 @@ async function show(root, packed) {
     const ink = {far: [], space: [], bodies: [], thin: [], grey: [], symbols: [], halos: []}; let to = ink.space;
     const at = p => { const q = sub(p, middle); return [dot(q, B[0])*scale, dot(q, B[1])*scale + up, -dot(q, B[2])/reach]; };
     const facing = n => dot(n, B[2]) > 1e-4, onPage = n => unit([dot(n, B[0]), dot(n, B[1])]);
-    const corner = (list, p, colour) => list.push(p[0]*2/W, p[1]*2/H, Math.max(-.995, p[2]), ...colour);
+    const corner = (list, p, colour) => list.push(p[0]*2/W, p[1]*2/H, Math.min(.995, Math.max(-.995, p[2])), ...colour);
     const quad = (P, colour) => { for (const i of [0, 1, 2, 0, 2, 3]) {
       corner(to, P[i], colour); if (alone && (to == ink.bodies || to == ink.thin)) corner(ink.grey, P[i], colour == C.pen ? C.hidden : colour); } };
     const tone = p => alone && !open(p, B[2]) ? C.hidden : C.pen;
@@ -258,8 +280,8 @@ async function show(root, packed) {
     for (const r of alone ? loaded.blocks.concat(loaded.reserved) : loaded.blocks) for (const P of edges(r)) chain(P, 1.15, C.pen, .004);
 
     // Outlines of loaded and held faces, and regions to leave empty.
-    to = ink.thin;
-    for (const path of D.loads.flatMap(l => l.outlines).concat(D.supports.filter(s => s.loop).flatMap(s => [s.points, ...s.holes]))) chain(closed(path.map(at)), 1, C.pen, .004);
+    to = ink.thin; const held = D.supports.filter(s => s.loop).flatMap(s => [s.points, ...s.holes]);
+    for (const path of D.loads.concat(D.turns).flatMap(l => l.outlines).concat(held)) chain(closed(path.map(at)), 1, C.pen, .004);
     for (const r of loaded.passages) {
       for (const [a, b] of r.edges) dashes([at(a), at(b)]);
       for (const curve of r.curves) dashes(closed(curve.map(at)));
@@ -341,6 +363,36 @@ async function show(root, packed) {
       names(r.axes, [[[Math.max(...x) + 9, middle], [1, 0]], [[Math.min(...x) - 9, middle], [-1, 0]]]);
     }
 
+    // Torques. What is hidden of them is grey. The heads come after all other arrows, for nothing else says which way they
+    // turn. A head is as deep as the plane of its arrow at its place on the page, so that a face below does not cut into it.
+    // An arrow that leans is not where the page shows it. The space alone tells what hides it, also if there is a design.
+    const white = draw => { const from = ink.symbols.length/6; draw(); ink.halos.push([from, ink.symbols.length/6]); };
+    const heads = [...D.turns].sort((a, b) => dot(sub(a.centre, b.centre), B[2])).map(turn => {
+      const [shown, real, across] = arc(turn, B), g = turn.size, n = B.map(b => dot(b, across));
+      const leans = shown.some((p, i) => p.some((x, j) => Math.abs(x - real[i][j]) > 1e-9));
+      const P = shown.map(at).map(p => leans ? [p[0], p[1], -.9] : p), l = lengths(P), end = l[l.length - 1], head = Math.min(11*g, .4*end);
+      const last = P[P.length - 1], foot = spot(P, l, end - head), e = unit([last[0] - foot[0], last[1] - foot[1]]);
+      const line = P.filter((_, i) => l[i] < end - .9*head).concat([spot(P, l, end - .9*head)]);
+      // It lies on one side of its plane or on the other.
+      const seen = p => [.01, -.01].some(aside => open(mix([1, p], [aside, across]), B[2]));
+      const inks = real.slice(1).map((p, i) => !alone && !leans || seen(mix([.5, p], [.5, real[i]])) ? C.pen : C.hidden);
+      const parts = line.slice(1).map((b, i) => [line[i], b, inks[i]]).filter(part => alone || part[2] == C.pen), tone = inks[inks.length - 2];
+      if (!alone) chain(line, 2*g, C.hidden, 9);
+      white(() => { for (const [a, b] of parts) stroke(a, b, 2*g + 2.2, C.paper, .008); });
+      for (const [a, b, colour] of parts) stroke(a, b, 2*g, colour, .01);
+      const tip = (grow, colour, lift) => {
+        const corner = (ahead, aside) => {
+          const x = e[0]*ahead - e[1]*aside, y = e[1]*ahead + e[0]*aside;
+          return [last[0] + x, last[1] + y, last[2] + (leans ? 0 : (n[0]*x + n[1]*y)/n[2]/scale/reach) - lift];
+        };
+        const foot = -head - .9*grow, w = .4*head + 1.25*grow; quad([corner(1.4*grow, 0), corner(foot, w), corner(foot, 0), corner(foot, -w)], colour);
+      };
+      return () => {
+        if (!alone) tip(0, C.hidden, 9);
+        if (alone || tone == C.pen) { white(() => tip(1.1, C.paper, .008)); tip(0, tone, .01); }
+      };
+    });
+
     // Loads.
     for (const load of D.loads) {
       // An arrow is in sight if its middle is. Its end may lie between the steps of a slope.
@@ -355,14 +407,13 @@ async function show(root, packed) {
         };
         return {a, b: [b[0] - e[0]*head*.9, b[1] - e[1]*head*.9, b[2]], tip, colour: tone(middles[i])};
       }).filter(x => x);
-      const white = ink.symbols.length/6;
-      for (const r of arrows) { stroke(r.a, r.b, 2*g + 2.2, C.paper, .008); r.tip(1.1, C.paper, .008); }
-      ink.halos.push([white, ink.symbols.length/6]);
+      white(() => { for (const r of arrows) { stroke(r.a, r.b, 2*g + 2.2, C.paper, .008); r.tip(1.1, C.paper, .008); } });
       if (load.line) for (let i = 0; i + 1 < load.line.length; i++) {
         const [p, q] = [load.line[i], load.line[i + 1]]; stroke(at(p), at(q), 2.4, tone(p.map((x, j) => (x + q[j])/2 + beside[j])), .009);
       }
       for (const r of arrows) { stroke(r.a, r.b, 2*g, r.colour, .01); r.tip(0, r.colour, .01); }
     }
+    for (const head of heads) head();
 
     // The axes, small, in the corner, with room for a letter on every side.
     const x = 37 - W/2, y = 37 - H/2; for (let i = 0; i < 3; i++) axis("xyz"[i], x, y, stub(x, y, i), i);

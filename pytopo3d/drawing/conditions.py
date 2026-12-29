@@ -1,25 +1,35 @@
 """Read what a Problem prescribes as symbols to draw.
 
-Only the resolved arrays are read, so it does not matter how the problem was written.
+Only the resolved arrays are read, so it does not matter how the problem was written. A torque
+is the exception. Its forces point another way at every node and would fall into many loads.
+The problem remembers its surface and its axis as long as nobody changes the array by hand.
 Points are x, y, z in cells. Arrays are indexed [x, y, z] here.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import product
 
 import numpy as np
 from scipy.ndimage import binary_dilation, binary_erosion, find_objects, label
 from scipy.optimize import nnls
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from ..utils.assembly import incident_nodes
-from .outline import Region, area, bends, coarser, exposed, lift, linked, loops, others, smooth, split, unit
+from .outline import Region, area, bends, coarser, exposed, lift, linked, loops, others, smooth, split, together, unit
 
 TOUCHING = np.ones((3, 3, 3), bool)
+LENGTH = 0.115  # of an arrow of size 1, as a share of the longest side
 SPACING = 0.06  # least distance between two arrows, as a share of the longest side
 THIN = 0.05  # held cells in a thinner layer than this are drawn as a face
 MOST = 200  # of each kind of mark no more than this are drawn, the largest ones
+ARC = 270  # degrees that the curved arrow of a torque goes around its axis
+LEAST = 0.06  # least radius of such an arrow, as a share of the longest side
+EVEN = 2e-3  # forces that differ by no more than this share of them are the same
+ALONG = 1 - EVEN**2  # and so are directions with a larger product than this
 BITS = np.array([1, 2, 4], np.uint8)  # held translations x, y, z as one number for each node
 # Sides from the one that shows best in the usual view to the one that shows least.
 SIDES = [(2, 1), (1, 0), (0, 1), (1, 1), (0, 0), (2, 0)]
@@ -54,6 +64,24 @@ class Load:
     size: float = 1.0
     line: np.ndarray | None = None  # the edge or the strip under a row of arrows
     outlines: list = field(default_factory=list)  # of the loaded face
+    nodes: np.ndarray | None = None  # for which they stand
+    faces: list = field(default_factory=list)  # flat faces to outline
+
+
+@dataclass
+class Turn:
+    """A curved arrow for one torque, around its axis by the right-hand rule. The viewer has a say
+    in where it begins and at which end of a hole it lies, see Stage.arc."""
+
+    centre: np.ndarray
+    axis: np.ndarray
+    radius: float
+    normal: np.ndarray | None = None  # of the face on which it stands as an arch, if the torque tilts the face
+    start: np.ndarray | None = None  # the direction in which it begins, if only there it stays on its cells
+    ends: tuple | None = None  # how far a hole goes along the axis, to both sides
+    size: float = 1.0
+    outlines: list = field(default_factory=list)  # of the turned face
+    faces: list = field(default_factory=list)  # flat faces to outline
 
 
 @dataclass
@@ -72,6 +100,7 @@ class Conditions:
     available: int  # cells
     weighs: bool = False  # it carries its own weight, which has no arrows
     case: str = ""  # the only load case that is shown
+    turns: list = field(default_factory=list)  # torques
 
     @property
     def boxed(self):
@@ -120,21 +149,29 @@ def read(problem, case=None):
     solid = inside & ~excluded
     # A force on a held translation goes straight into the support. A node with no other is left out.
     # What acts in every case is drawn once.
-    fields = problem._arrows
+    given = problem._shown
     if case is not None:
         name = problem._case_name(case)
-        fields = fields[:1] + [f for n, f in zip(problem._load_cases, fields[1:]) if n == name]
-    cases = [turn(f) for f in fields]
+        given = given[:1] + [g for n, g in zip(problem._load_cases, given[1:]) if n == name]
+    cases = [turn(f) for f, *_ in given]
     acting = [np.where(((f != 0) & ~fixed).any(-1, keepdims=True), f, 0.0) for f in cases]
+    torques = [[t for t in some if ((t.forces != 0) & ~fixed[tuple(t.nodes.T)]).any()] for _, some, _ in given]
     cases = [np.any([f.any(-1) for f in kind], axis=0) for kind in (cases, acting)]
+    for marked, kind in zip(cases, ([some for _, some, _ in given], torques)):
+        for torque in (torque for some in kind for torque in some):
+            marked[tuple(torque.nodes.T)] = True
     holes, inner = _passages(~inside), _parts(excluded & inside)
     space, empty = inside.copy(), excluded & inside
     for box, part in holes:
         space[box] |= part
         empty[box] |= part
     blocks, supports, held = _supports(fixed, solid, empty)
-    found = [_loads(f, solid, empty) for f in acting if f.any()]
-    loads, applied = [load for some, _ in found for load in some], sum(n for _, n in found)
+    loads, applied = [], 0
+    for f, some, (whole, _, by_hand) in zip(acting, torques, given):
+        found, count = _loads(turn(whole), f.any(-1), solid, empty, by_hand) if f.any() else ([], 0)
+        loads, applied = loads + found, applied + (_together(f.any(-1), some) if some else count)
+    turns = _turns([torque for some in torques for torque in some], loads, fixed, solid, empty)
+    _outline([*loads, *turns])
     for support in supports:
         support.busy = _under_arrows(support, loads, SPACING * max(solid.shape))
     return Conditions(
@@ -150,6 +187,7 @@ def read(problem, case=None):
         available=int(solid.sum()),
         weighs=problem._weight_per_volume is not None,
         case=case or "",
+        turns=turns,
     )
 
 
@@ -288,8 +326,15 @@ class _Flat:
         return tuple(lift(flat, self.axis, self.at).astype(int).T)
 
     def rings(self):
-        """Its outlines, first those around it and then those of its holes. The end of a passage
-        is left out, for it has dashes of its own."""
+        """Its outlines, first those around it and then those of its holes."""
+        return [(area(path) > 0, lift(smooth(path), self.axis, self.at)) for path in self.paths()]
+
+    def moved(self, low):
+        return replace(self, at=self.at + low[self.axis], low=self.low + low[others(self.axis)])
+
+    def paths(self):
+        """The corners along its outlines. The end of a passage is left out, for it has dashes of
+        its own."""
         out = []
         for path in sorted(loops(self.squares), key=lambda path: area(path) < 0):
             if area(path) < 0:
@@ -298,7 +343,7 @@ class _Flat:
                 hole = step + (along + np.stack([along[:, 1], -along[:, 0]], 1)) / 2  # its outer squares
                 if self.empty[tuple(np.floor(hole).astype(int).T)].mean() > 0.9:
                     continue
-            out.append((area(path) > 0, lift(smooth(path) + self.low, self.axis, self.at)))
+            out.append(path + self.low)
         return out
 
     def supports(self):
@@ -636,40 +681,486 @@ def _under_arrows(support, loads, room):
 # Loads ------------------------------------------------------------------------------
 
 
-def _loads(force, solid, empty):
-    """Arrows for every direction of every connected group of loaded nodes, and the number of groups."""
-    room, loads, found, pieces = SPACING * max(solid.shape), [], _parts(force.any(-1)), []
+def _loads(force, acts, solid, empty, by_hand):
+    """Arrows for every load of every connected group of loaded nodes, and the number of groups.
+    Nodes where the supports take all of the force are left out."""
+    room, loads, pieces, count = SPACING * max(solid.shape), [], [], label(acts, TOUCHING)[1]
     solid, empty = np.pad(solid, 1), np.pad(empty, 1)
-    for box, marked in _largest(found):
-        nodes, box = np.argwhere(marked), tuple(slice(s.start, s.stop + 1) for s in box)
+    groups = _parts(force.any(-1) | _cancelled(force, solid, empty))
+    for box, marked in _largest([(box, marked) for box, marked in groups if acts[box][marked].any()]):
+        nodes, low, box = np.argwhere(marked), _low(box), tuple(slice(s.start, s.stop + 1) for s in box)
         cells = solid[box], empty[box]  # with a layer around the nodes
-        f = force[tuple((nodes + _low(box)).T)]
+        f, on = (a[tuple((nodes + low).T)] for a in (force, acts))
         size = np.abs(f).max(1, keepdims=True)
         # A force keeps its direction even where it vanishes beside a larger one.
-        f = np.where(size > 1e-300 * size.max(), f / size.max(), 1e-300 * (f / size))
+        f = np.where(size > 1e-300 * size.max(), f / size.max(), 1e-300 * (f / np.where(size > 0, size, 1)))
         flats, normals = _flats(marked.astype(np.uint8), *cells), _normals(nodes, cells[0])
-        parts = _directions(f, nodes)
-        most = 12 if len(parts) == 1 else 6 if len(parts) < 6 else 3
-        pieces += [(_low(box), part, nodes, f, normals, flats, marked.shape, cells, most) for part in parts]
-    for low, part, nodes, f, normals, flats, shape, cells, most in _largest(pieces, lambda x: len(x[1])):
+        even, rest, squares = _even_loads(f, nodes, flats)
 
-        def faces(own=nodes[part]):
-            """Flat faces of all loads that touch this one, and then those of this one alone."""
+        def told_apart(left):
+            """Every connected part of what is left, by its directions."""
+            names, out = label(_marked(nodes[left], marked.shape), TOUCHING)[0][tuple(nodes[left].T)], []
+            for own in (left[some] for some in _by_name(names)):
+                near = None
+                if even and np.ptp(nodes[own], axis=0).all():
+                    # Beside a slope or a round wall an even load may end a square too early.
+                    near = lambda i, own=own: squares.beside(own[i])
+                out += [own[part] for part in _directions(rest[own], nodes[own], near)]
+            return [own for own in out if on[own].any()]
+
+        stays = on | ~f.any(1)  # not where the supports take all of the force
+        left = np.flatnonzero(rest.any(1) & stays)
+        others = told_apart(left)
+        # Not for forces in the volume, such as those of a turning part
+        if by_hand and len(others) > 1 and normals[left].any(1).mean() > 0.9:
+            swirls, more = _swirls(rest[left], nodes[left], cells, room)
+            for load in swirls:
+                load.points, load.nodes = load.points + low, load.nodes + low
+                load.faces = [flat.moved(low) for flat in load.faces]
+            if swirls:
+                loads, left = loads + swirls, left[more]
+                others = told_apart(left)
+        parts, shown = [], on.copy()
+        shown[left] = True
+        for own, g, some in even:
+            if on[own].any():
+                at, side = stays[own], squares.facing(some)[own]
+                shown[own[at]] = True
+                parts.append((own[at], g[at], side[at], squares.faces(some, stays)))
+        if len(left) < len(nodes):
+            flats = _flats(_marked(nodes[left], marked.shape), *cells)
+        for own in others:
+            side = squares.facing(squares.within(own))[own] if even else np.zeros((len(own), 3))
+            parts.append((own, rest[own], np.where(side.any(1)[:, None], side, normals[own]), flats))
+        names = label(_marked(nodes[shown], marked.shape), TOUCHING)[0]
+        names = [names[tuple(nodes[own[0]])] for own, *_ in parts]
+        number = Counter(names)
+        for part, name in zip(parts, names):
+            most = 12 if number[name] == 1 else 6 if number[name] < 6 else 3
+            pieces.append((low, nodes, shown, *part, marked.shape, cells, most, bool(even)))
+    loads = _largest(loads, lambda load: len(load.nodes))
+    pieces = _largest(pieces, lambda x: len(x[3]))[: MOST - len(loads)]
+    for low, nodes, shown, own, f, normals, flats, shape, cells, most, shared in pieces:
+
+        def faces():
+            """Its own flat faces if it is an even load. If not, those of all such loads that touch
+            this one, and then those of this one alone."""
             yield flats
-            alone = np.zeros(shape, np.uint8)
-            alone[tuple(own.T)] = 1
-            yield _flats(alone, *cells)
+            yield _flats(_marked(nodes[own], shape), *cells)
 
-        beside = np.delete(nodes, part, axis=0)
-        for load in _arrows(nodes[part], f[part], normals[part], room, most, beside, faces()):
+        beside = shown.copy()
+        beside[own] = False
+        for load in _arrows(nodes[own], f, normals, room, most, nodes[beside], faces(), shared):
             load.points = load.points + low
             load.line = None if load.line is None else load.line + low
-            load.outlines = [ring + low for ring in load.outlines]
+            load.faces = [flat.moved(low) for flat in load.faces]
+            load.nodes = nodes[own] + low
             loads.append(load)
     if len(loads) > 4:
         for load in loads:
             load.size = 0.75
-    return loads, len(found)
+    return _largest(loads, lambda load: len(load.nodes)), count
+
+
+def _outline(marks):
+    """Lines around loaded and turned faces, and only one where two of them meet."""
+    planes = {}
+    for mark in marks:
+        for flat in mark.faces:
+            for path in flat.paths():
+                planes.setdefault((flat.axis, flat.at), []).append((mark, path))
+    for (axis, at), rings in planes.items():
+        for (mark, _), curve in zip(rings, together([path for _, path in rings])):
+            mark.outlines.append(lift(curve, axis, at))
+
+
+def _by_name(names):
+    """The places of every name."""
+    order = np.argsort(names, kind="stable")
+    return np.split(order, np.flatnonzero(np.diff(names[order])) + 1) if len(names) else []
+
+
+def _marked(nodes, shape):
+    out = np.zeros(shape, np.uint8)
+    out[tuple(nodes.T)] = 1
+    return out
+
+
+def _cancelled(force, solid, empty):
+    """Nodes where loads meet that leave nothing there. Both kinds of cells have a layer around them.
+
+    Such a node looks like one in a gap between two loads. The loaded nodes around it tell which it
+    is. Beside a gap the loads on whole squares explain all of their force. Where loads meet,
+    quarters of a known load are missing."""
+    loaded, out = force.any(-1), np.zeros(force.shape[:3], bool)
+    opposed, closed = _opposed(force, solid)
+    some = opposed | closed
+    for box, marked in _parts(loaded | some) if some.any() else []:
+        if not some[box][marked].any():
+            continue
+        nodes, around = np.argwhere(marked), tuple(slice(s.start, s.stop + 1) for s in box)
+        f = force[box][marked] / np.abs(force[box][marked]).max()
+        squares = _Squares(nodes, _flats(marked.astype(np.uint8), solid[around], empty[around]), f.any(1))
+        squares.tell(f)
+        rest, loads, doubt = squares.left(f), squares.near(slice(None)), squares.touching(squares.out)
+        along, size = np.einsum("nj,nkj->nk", rest, loads), np.linalg.norm(loads, axis=2)
+        missing = along > ALONG * np.linalg.norm(rest, axis=1)[:, None] * size
+        missing = (missing & (np.abs(4 * along - doubt[:, None] * size**2) < 0.05 * size**2)).any(1) & (doubt > 0)
+        whole = f.any(1) & ~rest.any(1) & (squares.touching(squares.known) == squares.around)
+        beside = lambda which: squares.touching(squares.out & which[squares.corner].any(1))
+        meet = closed[box][marked] & (beside(whole) < doubt) | (beside(missing) > 0)
+        out[box][tuple(nodes[meet].T)] = True
+    return out & ~loaded
+
+
+def _opposed(force, solid):
+    """Nodes of the surface without a force between loads that run against each other, and those
+    whose squares all have another corner with a force."""
+    loaded = force.any(-1)
+    near, off = np.zeros((2, *loaded.shape), bool)
+    for axis in range(3):
+        m, s, to, free = (np.moveaxis(a, axis, 0) for a in (loaded, solid, near, off))
+        surface = s[:-1, 1:-1, 1:-1] != s[1:, 1:-1, 1:-1]
+        some = m[:, :-1, :-1] | m[:, 1:, :-1] | m[:, :-1, 1:] | m[:, 1:, 1:]
+        for i, j in np.ndindex(2, 2):
+            at = slice(None), slice(i, i + some.shape[1]), slice(j, j + some.shape[2])
+            to[at] |= surface & some
+            free[at] |= surface & ~some
+    at = np.argwhere(near & ~loaded)
+    out = np.zeros(loaded.shape, bool)
+    if len(at):
+        around = np.pad(force, ((1, 1), (1, 1), (1, 1), (0, 0)))
+        ways = np.stack([_way(around[tuple((at + step).T)]) for step in np.ndindex(3, 3, 3)], 1)
+        # From any of them the one farthest from it, and from that one the farthest again
+        first = ways[np.arange(len(at)), ways.any(2).argmax(1)]
+        for _ in range(2):
+            along = np.where(ways.any(2), np.einsum("nkj,nj->nk", ways, first), 1)
+            first, last = ways[np.arange(len(at)), along.argmin(1)], first
+        out[tuple(at[(first * last).sum(1) < -0.3].T)] = True
+    return out, near & ~off & ~loaded
+
+
+class _Squares:
+    """The squares of the surface whose corners are all loaded, and the load of each as far as it
+    can be told. A square brings a quarter of its load to every corner."""
+
+    def __init__(self, nodes, flats, loaded=True):
+        self.flats, self.nodes, self.count = [flat for flat in flats if not flat.inner], nodes, len(nodes)
+        self.place = np.full(nodes.max(0) + 3, -1)  # with room on all sides
+        self.place[tuple(nodes.T + 1)] = np.arange(self.count)
+        corner, side, cell = [np.zeros((0, 4), int)], [np.zeros((0, 3))], [np.zeros((0, 3), int)]
+        for number, flat in enumerate(self.flats):
+            at = np.argwhere(flat.squares)
+            corners = (at[:, None] + list(np.ndindex(2, 2)) + flat.low).reshape(-1, 2)
+            corner.append(self.place[tuple(lift(corners, flat.axis, flat.at).astype(int).T + 1)].reshape(-1, 4))
+            side.append(np.tile(np.eye(3)[flat.axis] * (2 * flat.end - 1), (len(at), 1)))
+            cell.append(np.c_[np.full(len(at), number), at])
+        self.corner, self.side, self.cell = (np.concatenate(some) for some in (corner, side, cell))
+        self.load, self.known = np.zeros((len(self.corner), 3)), np.zeros(len(self.corner), bool)
+        self.out = ~np.broadcast_to(loaded, len(nodes))[self.corner].all(1)  # those that have no load
+        self.around = self.touching(~self.out)
+        # The squares around every node, as a table filled up with -1
+        number = self.touching(slice(None))
+        order, column = np.argsort(self.corner.ravel(), kind="stable") // 4, np.arange(number.max())
+        at = np.where(column < number[:, None], (np.cumsum(number) - number)[:, None] + column, -1)
+        self.fan = np.append(order, -1)[at]
+
+    def touching(self, some):
+        """The number of these squares around every node."""
+        return np.bincount(self.corner[some].ravel(), minlength=self.count)
+
+    def brought(self, load, some):
+        """The nodes of these squares, and what the squares bring to each of them."""
+        at, i = np.unique(self.corner[some], return_inverse=True)
+        parts = np.repeat(load[some], 4, axis=0) / 4
+        return at, np.stack([np.bincount(i.ravel(), parts[:, k], len(at)) for k in range(3)], 1)
+
+    def left(self, f):
+        """What the known loads do not bring, without what rounding leaves."""
+        rest, size = f.copy(), np.linalg.norm(f, axis=1)
+        at, parts = self.brought(self.load, self.known)
+        rest[at] -= parts
+        most = np.repeat(np.linalg.norm(self.load[self.known], axis=1), 4) / 4
+        size += np.bincount(self.corner[self.known].ravel(), most, self.count)
+        return np.where((np.linalg.norm(rest, axis=1) > 5 * EVEN * size)[:, None], rest, 0)
+
+    def near(self, nodes):
+        """The known loads on the squares around these nodes, and no numbers for the others."""
+        at = self.fan[nodes]
+        return np.where(((at >= 0) & self.known[at])[..., None], self.load[at], np.nan)
+
+    def beside(self, node):
+        """The known loads on the squares around this node and those next to it."""
+        some = self.place[tuple(slice(a, a + 3) for a in self.nodes[node])]
+        at = self.fan[some[some >= 0]].ravel()
+        return np.unique(self.load[at[(at >= 0) & self.known[at]]], axis=0)
+
+    def within(self, nodes):
+        """The other squares that have all of their corners here."""
+        here = np.zeros(self.count, bool)
+        here[nodes] = True
+        return np.flatnonzero(~self.known & here[self.corner].all(1))
+
+    def facing(self, some):
+        """The direction out of the material on these squares at every node, zero beside them."""
+        out = np.zeros((self.count, 3))
+        at, side = self.brought(self.side, some)
+        out[at] = unit(side)
+        return out
+
+    def joined(self, some, load):
+        """These squares in groups that hang together along their sides and are loaded in the same
+        direction."""
+        sides = np.sort(self.corner[some][:, [[0, 1], [2, 3], [0, 2], [1, 3]]].reshape(-1, 2), 1) @ [self.count, 1]
+        order, way = np.argsort(sides, kind="stable"), _way(load[some])
+        sides, own = sides[order], order // 4
+        # Up to four squares have a side in common.
+        pairs = [np.stack([own[:-n], own[n:]])[:, sides[:-n] == sides[n:]] for n in (1, 2, 3)]
+        a, b = np.concatenate(pairs, axis=1)
+        alike = (way[a] * way[b]).sum(1) > ALONG
+        links = csr_matrix((np.ones(alike.sum()), (a[alike], b[alike])), shape=(len(some),) * 2)
+        return [some[own] for own in _by_name(connected_components(links, directed=False)[1])]
+
+    def faces(self, some, stays):
+        """The flat faces that these squares make up, as far as all of their corners stay."""
+        some, out = some[stays[self.corner[some]].all(1)], []
+        for own in _by_name(self.cell[some, 0]):
+            number, *at = self.cell[some[own]].T
+            flat = self.flats[number[0]]
+            squares = np.zeros(flat.squares.shape, bool)
+            squares[tuple(at)] = True
+            names, _ = label(squares)
+            for i, box in enumerate(find_objects(names), 1):
+                out.append(replace(flat, low=flat.low + _low(box), squares=names[box] == i, empty=flat.empty[box]))
+        return out
+
+    def undisputed(self, some, full):
+        """These squares without narrow rows of them that their neighbours dispute. A row of squares
+        with the same load on both sides has a half of each at all corners. It looks as if it had
+        one load as well."""
+        rows, owner = self.joined(some, full[self.corner[:, 0]]), np.full(self.count, -1)
+        for number, own in enumerate(rows):
+            owner[self.corner[own]] = number
+        beside = (owner[self.corner] >= 0).any(1)
+        beside[some] = False
+        corner = self.corner[beside]
+        by, load = owner[corner] >= 0, full[corner]
+        # A square cannot have the loads of two rows at once.
+        both = by & (by[:, None] & ~_same(load[:, None], load[:, :, None])).any(2)
+        disputed = np.zeros(self.count, bool)
+        disputed[corner[both]] = True
+        return np.sort(np.concatenate([some[:0], *(own for own in rows if disputed[self.corner[own]].mean() <= 0.5)]))
+
+    def tell(self, f):
+        """Find the load of every square, as far as the forces at the nodes tell it.
+
+        If the corners of a square have the same force, for as many squares as there are around
+        each of them, this is its load, and that of all others around these corners."""
+        corner, full = self.corner, 4 * f / np.maximum(self.around, 1)[:, None]
+        alike = ~self.out & f[corner[:, 0]].any(1) & _same(full[corner], full[corner[:, :1]]).all(1)
+        if not alike.any():
+            return
+        sure = (self.touching(self.undisputed(np.flatnonzero(alike), full)) > 0)[corner]
+        new = full[corner[np.arange(len(corner)), sure.argmax(1)]]
+        agree = ~self.out & sure.any(1) & (_same(full[corner], new[:, None]) | ~sure).all(1)
+        self.load[agree], self.known[agree] = new[agree], True
+        # A square in the bend of a border may touch no such corner. If it is the last one at a
+        # node, a quarter of its load is left there. It has to be that of a square beside it.
+        some = np.flatnonzero(~self.known & ~self.out)
+        rest, missing = self.left(f), self.touching(some)
+        while len(some):
+            last = missing[corner[some]] == 1
+            at, last = some[last.any(1)], last[last.any(1)]
+            beside = self.near(corner[at]).reshape(-1, 4 * self.fan.shape[1], 3)
+            fits = (_same(4 * rest[corner[at]][:, :, None], beside[:, None], 5 * EVEN) & last[..., None]).any(1)
+            found = fits.any(1)
+            if not found.any():
+                break
+            at = at[found]
+            self.load[at], self.known[at] = beside[found, fits[found].argmax(1)], True
+            np.subtract.at(rest, corner[at].ravel(), np.repeat(self.load[at], 4, axis=0) / 4)
+            np.subtract.at(missing, corner[at].ravel(), 1)
+            some = some[~self.known[some]]
+
+    def whole(self, f):
+        """The nodes that have the loads around them in full and not in quarters, as if somebody
+        gave the forces node by node."""
+        near = self.near(slice(None))
+        again = np.array([_same(near[:, i, None], near[:, :i]).any(1) for i in range(near.shape[1])]).T
+        return f.any(1) & _same(f, np.where(again[..., None], 0, np.nan_to_num(near)).sum(1))
+
+    def against(self, rest, nodes, to):
+        """Where a square beside these nodes has a load against this direction at all corners."""
+        some = self.fan[nodes]
+        against = (_way(rest[self.corner[some]]) @ to < -0.9).all(-1)
+        return (against & (some >= 0) & ~self.known[some]).any(1)
+
+    def goes_on(self, f, some):
+        """The share of the corners of these squares behind which the same force acts."""
+        corner = self.corner[some]
+        behind = self.place[tuple(np.moveaxis(self.nodes[corner] - self.side[some][:, None].astype(int) + 1, 2, 0))]
+        return ((behind >= 0) & ((_way(f[behind]) * _way(f[corner])).sum(2) > ALONG)).mean()
+
+    def wide(self, some):
+        """Whether these squares lie side by side in both directions of a face."""
+        side = (self.side[some] @ [1, 2, 3]).astype(int)[:, None]
+        return np.unique(self.corner[some] * 7 + side, return_counts=True)[1].max() > 3
+
+
+def _same(a, b, share=EVEN):
+    return np.abs(a - b).max(-1) <= share * np.linalg.norm(b, axis=-1)
+
+
+def _even_loads(f, nodes, flats):
+    """Even loads on flat faces, apart from everything else that acts at the nodes. A node on the
+    border of two of them carries a part of both.
+
+    Gives every load as its nodes, its own forces there and its squares, then what is left at every
+    node, and all squares."""
+    if (_way(f[f.any(1)]) @ _way(f.sum(0)) > ALONG).all():
+        return [], f, None  # a single load, or several that look like one
+    squares = _Squares(nodes, flats)
+    squares.tell(f)
+    load, full = squares.load, 4 * f / np.maximum(squares.around, 1)[:, None]
+    regions = squares.joined(np.flatnonzero(squares.known), load) if squares.known.any() else []
+    while regions:
+        rest, whole, fits = squares.left(f), squares.whole(f), []
+        for own in regions:
+            to, corner = _way(load[own].sum(0)), squares.corner[own]
+            rim = np.unique(corner[~_same(full[corner], load[own][:, None])])
+            # Forces do not come in quarters on the steps of a slope, nor where somebody gave them
+            # node by node. Quarters against the load are fine where a narrow load beside it brings
+            # them.
+            beyond = _way(rest[rim]) @ to
+            quarters = 4 * np.linalg.norm(rest[rim], axis=1) / np.linalg.norm(load[own[0]])
+            uneven = (np.abs(beyond) > ALONG) & ((beyond > 0) | (np.abs(quarters - np.round(quarters)) > 0.05))
+            odd = whole[rim] | uneven | (beyond < -0.9) & ~squares.against(rest, rim, to)
+            # A strip of single squares tells too little, and a load that goes on inside the material
+            # is none on the surface.
+            fits.append(odd.sum() <= 0.2 * len(rim) and squares.wide(own) and squares.goes_on(f, own) < 0.5)
+        if all(fits):
+            return [(*squares.brought(load, own), own) for own in regions], rest, squares
+        for own, fit in zip(regions, fits):
+            squares.known[own] = fit
+        regions = [own for own, fit in zip(regions, fits) if fit]
+    return [], f, None
+
+
+def _swirls(f, nodes, cells, room):
+    """Forces on a flat face that turn from node to node, such as a torque that somebody wrote
+    into the array. They are one load. Gives the other nodes as well."""
+    way, size, place = _way(f), np.linalg.norm(f, axis=1), np.full(nodes.max(0) + 4, -1)
+    place[tuple(nodes.T + 1)] = np.arange(len(nodes))  # with room on all sides
+    even, rows, found = np.zeros((3, len(nodes)), bool), [], []
+    for axis, step in enumerate(np.eye(3, dtype=int)):
+        row = np.stack([place[tuple((nodes + 1 + i * step).T)] for i in (-1, 0, 1, 2)], 1)
+        rows.append(row[row[:, 2] >= 0])
+        a, b = rows[-1][:, 1:3].T
+        even[axis, rows[-1][(way[a] * way[b]).sum(1) > 1 - 1e-9, 1:3]] = True
+    for axis in range(3):
+        b, c = others(axis)
+        # A node of an even load has the same force beside it in both directions of its face. Those
+        # next to it may carry a part of it.
+        calm = np.zeros(place.shape, bool)
+        calm[tuple(nodes[even[b] & even[c]].T + 1)] = True
+        out = np.append(binary_dilation(calm, TOUCHING)[tuple(nodes.T + 1)], True)
+        links = np.concatenate([_steady(f, way, size, np.where(out[row], -1, row)) for row in (rows[b], rows[c])])
+        links = csr_matrix((np.ones(len(links)), links.T), shape=(len(nodes), len(nodes)))
+        names = connected_components(links, directed=False)[1]
+        order = np.argsort(names, kind="stable")
+        pieces = np.split(order, np.flatnonzero(np.diff(names[order])) + 1)
+        found += [(axis, own) for own in pieces if len(own) >= 8]
+    swirls, used = [], np.zeros(len(nodes), bool)
+    idle, near = place < 0, np.zeros(place.shape, bool)
+    for axis, own in sorted(found, key=lambda x: -len(x[1])):
+        own = own[~used[own]]
+        if len(own) >= 8 and _level(nodes[own], idle, cells, axis):
+            swirls.append((axis, own))
+            used[own] = True
+            low = nodes[own].min(0)
+            box = tuple(slice(a, b + 3) for a, b in zip(low, nodes[own].max(0)))
+            marked = np.zeros(place[box].shape, bool)
+            marked[tuple((nodes[own] + 1 - low).T)] = True
+            near[box] |= binary_dilation(marked, TOUCHING)
+    # Where two loads meet, a node carries a part of both. It is no load of its own. Neither is
+    # one that has hardly any force beside those around it.
+    known, mixed = used | (even.sum(0) > 1), []
+    for n in np.flatnonzero(near[tuple(nodes.T + 1)] & ~known):
+        around = place[tuple(slice(a, a + 3) for a in nodes[n])]
+        around = around[around >= 0]
+        around = around[known[around]]
+        parts, off = nnls(f[around].T, f[n])
+        weak = len(around) > 3 and size[n] < 0.1 * size[around].max()
+        if weak or (off < 0.3 * size[n] and parts.sum() < 2.2):
+            mixed.append(n)
+    used[mixed] = idle[tuple(nodes[mixed].T + 1)] = True
+    loads = [_spread_out(nodes[own], f[own], _level(nodes[own], idle, cells, axis), room) for axis, own in swirls]
+    return sum(loads, []), np.flatnonzero(~used)
+
+
+def _steady(f, way, size, row):
+    """Pairs of nodes, the second and the third of rows of four, where the force goes on as it does
+    before or behind them, in equal steps or by equal factors. At the edge of a face it may be
+    smaller, since a node there has fewer cells. A single step across a narrow face may turn it by
+    37 degrees."""
+    row = row[(row[:, 1:3] >= 0).all(1)]
+    alike = (way[row[:, 1]] * way[row[:, 2]]).sum(1)
+    fine, miss = np.zeros(len(row), bool), np.full(len(row), np.inf)
+    for a, b, c in (row[:, :3].T, row[:, :0:-1].T):
+        factor = np.minimum(size[b] / np.maximum(size[a], 1e-300), 1e9)
+        for ahead in (2 * f[b] - f[a], (2 * way[b] - way[a]) * (size[b] * factor)[:, None]):
+            share = size[c] / np.maximum(np.linalg.norm(ahead, axis=1), 1e-300)
+            fine |= (a >= 0) & ((way[c] * _way(ahead)).sum(1) > 0.966) & (share > 0.3) & (share < 1.5)
+            miss = np.where(a >= 0, np.minimum(miss, np.linalg.norm(f[c] - ahead, axis=1)), miss)
+    turning = np.isfinite(miss) & (alike < 1 - 1e-9)
+    if turning.any():  # with room for noise in all of them, but not for another load
+        fine |= miss < min(4 * np.median(miss[turning]), 0.5 * np.median(size[row[turning, 1]]))
+    return row[np.where(np.isfinite(miss), fine, alike > 0.8), 1:3]
+
+
+def _level(own, idle, cells, axis):
+    """The flat faces in one plane across this axis that hold most of these nodes, if there are
+    any. A single node between them that has no load of its own belongs to them."""
+    low, high = own.min(0), own.max(0)
+    marked = np.zeros(high - low + 1, np.uint8)
+    marked[tuple((own - low).T)] = 1
+    padded = np.pad(marked, 1)
+    beside = [np.roll(padded, step, i)[1:-1, 1:-1, 1:-1] for i in others(axis) for step in (1, -1)]
+    marked[idle[tuple(slice(a + 1, b + 2) for a, b in zip(low, high))] & np.all(beside, axis=0)] = 1
+    cells, planes = [a[tuple(slice(i, j + 2) for i, j in zip(low, high))] for a in cells], {}
+    for flat in _flats(marked, *cells):
+        if flat.axis == axis and not flat.inner:
+            flat = replace(flat, at=flat.at + low[axis], low=flat.low + low[others(axis)])
+            planes.setdefault((flat.end, flat.at), []).append(flat)
+    flats = max(planes.values(), key=lambda flats: sum(f.squares.sum() for f in flats), default=[])
+    if not flats or min(np.ptp(np.concatenate([np.argwhere(f.squares) + f.low for f in flats]), axis=0)) < 1:
+        return []
+    return flats if sum(len(f.nodes[0]) for f in flats) >= 0.6 * len(own) else []
+
+
+def _spread_out(nodes, f, flats, room):
+    """Evenly spread arrows on a face, each with the direction of the force at its own node."""
+    axis, size = flats[0].axis, np.linalg.norm(f, axis=1)
+    # Next to the middle of a turned face the forces are small and turn fast. Others fade to nothing.
+    some = (nodes[:, axis] == flats[0].at) & (size > max(0.3 * np.median(size), 1e-3 * size.max()))
+    own, way = nodes[some], _way(f[some])
+    at = own[:, others(axis)]
+    low, long = at.min(0), np.ptp(at, axis=0)
+    # Two to four on a side, and not on neighbouring nodes. Across a narrow face one will do.
+    number = np.minimum(2 + np.digitize(long, [5 * room, 10 * room]), np.maximum(2, long // 2))
+    number[long < 0.4 * long.max()] = 1
+    spots = low + long * (np.argwhere(np.ones(number)) + 0.5) / number
+    off, near = cKDTree(at).query(spots)
+    near = np.unique(near[off < 0.75])
+    if len(near) < max(0.4 * len(spots), min(4, len(spots))):
+        near = np.array(_spread(own.astype(float), 1.8 * room, 12))  # a ring or a frame
+    push = way[near, axis] * (2 * flats[0].end - 1) < -0.45
+    loads = []
+    for kind in np.unique(push):
+        chosen = near[push == kind]
+        loads.append(Load(own[chosen].astype(float), way[chosen], bool(kind), 0.75, nodes=nodes, faces=flats))
+        flats = []
+    return loads
 
 
 def _way(f):
@@ -679,7 +1170,7 @@ def _way(f):
     return unit(f / np.where(largest > 0, largest, 1))
 
 
-def _directions(f, nodes):
+def _directions(f, nodes, even=None):
     """The nodes that share a direction. Pressure around a corner or in a bore has several."""
     way, size = _way(f), np.linalg.norm(f, axis=1) + 1e-9
     if (way @ _way(f.sum(0)) > 0.95).all():
@@ -700,37 +1191,53 @@ def _directions(f, nodes):
     place = np.full(nodes.max(0) + 3, -1)
     place[tuple(nodes.T + 1)] = np.arange(len(nodes))
     i = 0
-    while i < len(seeds) and len(seeds) > 2:
-        if _explained(way, np.array(seeds[:i] + seeds[i + 1 :]), place, nodes):
+    while i < len(seeds) and len(seeds) + (even is not None) > 2:
+        others = np.array(seeds[:i] + seeds[i + 1 :])
+        follows = way @ others.T
+        own = np.where(follows.max(1) > 0.85, follows.argmax(1), -1)
+        if _explained(np.flatnonzero(own < 0), own, others, f, size, nodes, place, even):
             del seeds[i]
         else:
             i += 1
-    follows = way @ np.array(seeds).T
-    own, parts = follows.argmax(1), []
+    seeds, pieces, parts = np.array(seeds), [], []
+    follows = way @ seeds.T
+    own = np.where(follows.max(1) > 0, follows.argmax(1), -1)  # against all of them only beside an even load
     for i in range(len(seeds)):
-        # Separate pieces are loads of their own, if they are more than the edge of others.
-        marked = np.zeros(nodes.max(0) + 1, np.int64)
-        marked[tuple(nodes[own == i].T)] = 1
         at = np.flatnonzero(own == i)
-        names = label(marked, TOUCHING)[0][tuple(nodes[at].T)]
-        order = np.argsort(names, kind="stable")
-        pieces = np.split(at[order], np.flatnonzero(np.diff(names[order])) + 1)
-        parts += [part for part in pieces if len(part) and follows[part, i].max() > 0.85]
+        names = label(_marked(nodes[at], nodes.max(0) + 1), TOUCHING)[0][tuple(nodes[at].T)]
+        pieces += [at[some] for some in _by_name(names) if follows[at[some], i].max() > 0.85]
+    if len(seeds) < 3 or len(pieces) > MOST:
+        return pieces
+    # Separate pieces are loads of their own, if they are more than the edge of others.
+    for part in pieces:
+        i, own[part] = own[part[0]], -1
+        if not _explained(part, own, seeds, f, size, nodes, place, even):
+            parts.append(part)
+        own[part] = i
     return parts
 
 
-def _explained(way, seeds, place, nodes):
-    """Whether every force follows one of these directions, or is a sum of some on its sides."""
-    follows = way @ seeds.T
-    own = np.where(follows.max(1) > 0.85, follows.argmax(1), -1)
-    for n in np.flatnonzero(own < 0):
+def _explained(some, own, seeds, f, size, nodes, place, even):
+    """Whether the forces at these nodes are no more than sums of the loads on their sides. The
+    other nodes each belong to one of these directions."""
+    for n in some:
         around = place[tuple(slice(a, a + 3) for a in nodes[n])]
-        beside = np.unique(own[around[around >= 0]])
+        around = around[around >= 0]
+        beside = np.unique(own[around])
         beside = beside[beside >= 0]
-        if len(beside) < 2:
+        number, loads = len(beside), [seeds[i] * size[around[own[around] == i]].max() for i in beside]
+        if number and even is not None:
+            known = even(n)
+            loads += [*known, *-known]
+        if len(loads) < 2:
             return False
-        parts, off = nnls(seeds[beside].T, way[n])
-        if off > 0.3 or (parts > 0.1).sum() < 2 or parts.sum() > 2:  # two opposite ones add up to anything
+        most = np.linalg.norm(loads, axis=1)
+        # Of several sums the one with the least of the even loads
+        few = 0.01 * most.max() * (np.arange(len(loads)) >= number)
+        parts, off = nnls(np.c_[loads, few].T, np.r_[f[n], 0])
+        # Opposite ones may leave next to nothing.
+        several = (parts * most > 0.1 * size[n]).sum() > 1 or size[n] < 0.3 * most.max()
+        if off > 0.3 * most.max() or not several or parts[:number].sum() > 3.1 or parts[number:].sum() > 0.8:
             return False
     return True
 
@@ -765,7 +1272,7 @@ def _sag(points, i, axis):
     return abs(middle - (height[0] + height[-1]) / 2) / max(1.0, np.ptp(points[:, i]))
 
 
-def _numbers(at, normals, way, push, axis, room, most):
+def _numbers(at, normals, way, push, axis, room, most, even):
     """The number of arrows along both directions of a face, and the nodes they may stand on."""
     b, c = others(axis)
     keep, number = np.ones(len(at), bool), {}
@@ -789,6 +1296,8 @@ def _numbers(at, normals, way, push, axis, room, most):
             if (normals[edge, i] * way).mean() > 0.45:
                 keep = edge
                 break
+    # A single row on a wide face would say that an even load acts along a line.
+    most = max(most, 4) if even and min(number.values()) > 1 else most
     while number[b] * number[c] > most:
         number[max((b, c), key=number.get)] -= 1
     return number, keep
@@ -801,13 +1310,15 @@ def _filled(flat):
     return bool((m[:-1, :-1] & m[1:, :-1] & m[:-1, 1:] & m[1:, 1:]).any())
 
 
-def _arrows(nodes, f, normals, room, most, others_at, faces):
-    """One load as arrows on the face where they meet the material. A bent line makes several rows."""
+def _arrows(nodes, f, normals, room, most, others_at, faces, shared):
+    """One load as arrows on the face where they meet the material. A bent line makes several rows.
+    The nodes on its border may be shared with other loads."""
     way = _way(f.sum(0))
     push, axis, end, chosen = _contact(way, normals)
     at = nodes[chosen]
     b, c = others(axis)
-    number, keep = _numbers(at, normals[chosen], way, push, axis, room, most)
+    even = (_way(f[chosen]) @ way > 0.999).mean() > 0.8  # unlike the pressure in a bore
+    number, keep = _numbers(at, normals[chosen], way, push, axis, room, most, even)
     filled = _filled(at[:, [b, c]])
     if 1 not in number.values() and not filled:
         return _rows(at, f[chosen], way, push, room, most, others_at)
@@ -832,7 +1343,7 @@ def _arrows(nodes, f, normals, room, most, others_at, faces):
     else:
         # On the face, and beside it at its nearest node.
         points = np.where(off[:, None] <= 0.75, lift(spots, axis, near[:, axis]), near)[fits]
-    points = _on_its_own(points, at, others_at)
+    points = _on_its_own(points, at, others_at, shared)
     # An arrow speaks for all nodes near it, also for those on another side of the material.
     load = Load(points, _local(points, nodes, f, way), push, 1.0 if len(points) == 1 else 0.75)
     if row and len(points) > 1:
@@ -852,7 +1363,7 @@ def _arrows(nodes, f, normals, room, most, others_at, faces):
         same = [x for x in flats if (x.axis, x.end, x.inner) == (axis, end, False) and min(x.squares.shape) > 1]
         main = max(same, key=lambda x: own[x.nodes].sum(), default=None)
         if main and own[main.nodes].sum() >= 0.6 * size and len(main.nodes[0]) <= 1.6 * size:
-            load.outlines = [ring for _, ring in main.rings()]
+            load.faces = [main]
             break
     return [load]
 
@@ -864,13 +1375,16 @@ def _local(points, at, f, way):
     return np.array([_way(g) if g.any() else way for g in total])
 
 
-def _on_its_own(points, at, others_at):
-    """Where another load lies between the nodes of a load, its arrow moves to the nearest of them."""
+def _on_its_own(points, at, others_at, shared=False):
+    """Where another load lies between the nodes of a load, its arrow moves to the nearest of them.
+    So does one in the middle between both, if the other load begins at a node of this one."""
     if not len(others_at):
         return points
     gap = lambda to: np.linalg.norm(points[:, None] - to, axis=2)
     own = gap(at)
-    away = gap(others_at).min(1) < own.min(1) - 1e-9
+    far = own.min(1).max() + 1  # no other node behind this one matters
+    near = ((others_at >= points.min(0) - far) & (others_at <= points.max(0) + far)).all(1)
+    away = gap(others_at[near]).min(1, initial=np.inf) < own.min(1) + (1e-9 if shared else -1e-9)
     return np.where(away[:, None], at[own.argmin(1)], points)
 
 
@@ -912,3 +1426,172 @@ def _rows(at, f, way, push, room, most, others_at):
         arrows = _on_its_own(arrows, own, others_at)
         loads.append(Load(arrows, _local(arrows, own, f[chain], way), push, 0.75, row if len(row) > 1 else None))
     return loads
+
+
+# Torques ----------------------------------------------------------------------------
+
+
+def _together(marked, torques):
+    """The number of connected groups of loaded nodes. The nodes of one torque are one group."""
+    for torque in torques:
+        marked[tuple(torque.nodes.T)] = True
+    names, count = label(marked, TOUCHING)
+    group = np.arange(count + 1)
+    for torque in torques:
+        found = np.unique(group[names[tuple(torque.nodes.T)]])
+        group[np.isin(group, found)] = found[0]
+    return len(np.unique(group)) - 1
+
+
+def _turns(torques, loads, fixed, solid, empty):
+    """A curved arrow for every torque. The straight arrows of other loads make room for it."""
+    longest, turns = max(solid.shape), []
+    solid, empty = np.pad(solid, 1), np.pad(empty, 1)
+    for torque in sorted(torques, key=lambda t: (-len(t.nodes), -np.abs(t.moment).max())):
+        turn, on = _turn(torque, solid, empty, longest)
+        for other in turns:
+            # Of two that turn the same place in opposite ways, one goes inside the other.
+            apart = np.linalg.norm(other.centre - turn.centre) + abs(other.radius - turn.radius)
+            if apart < 0.2 * other.radius and other.axis @ turn.axis < -0.99:
+                turn.radius *= 0.62
+                break
+        if on is not None:
+            # A held node takes no other load either.
+            _make_room(turn, on, torque.nodes[~fixed[tuple(torque.nodes.T)].all(1)], loads, turns, longest)
+        turns.append(turn)
+    if turns and len(loads) + len(turns) > 4:
+        for mark in [*loads, *turns]:
+            mark.size = min(mark.size, 0.75)
+    return sorted(turns, key=lambda turn: -turn.radius)[:MOST]
+
+
+def _turn(torque, solid, empty, longest):
+    """The arrow of a torque, and a test for points on its cells if they make a flat face."""
+    low = torque.nodes.min(0)
+    nodes, centre, axis = torque.nodes - low, torque.centre - low, _way(torque.moment)
+    box = tuple(slice(a, b + 2) for a, b in zip(low, torque.nodes.max(0)))
+    cells = solid[box], empty[box]  # with a layer around the nodes
+    marked, planes = np.zeros(nodes.max(0) + 1, np.uint8), {}
+    marked[tuple(nodes.T)] = 1
+    for flat in _flats(marked, *cells):
+        if not flat.inner:
+            planes.setdefault((flat.axis, flat.end, flat.at), []).append(flat)
+    face = max(planes.values(), key=lambda flats: sum(f.squares.sum() for f in flats), default=[])
+    if sum(len(f.nodes[0]) for f in face) < 0.6 * len(nodes):
+        face = []  # it is round or slanted
+    else:
+        centre[face[0].axis] = face[0].at  # a CAD face may lie a little behind its cells
+    off = nodes - centre
+    along, across = off @ axis, off - np.outer(off @ axis, axis)
+    away = np.linalg.norm(across, axis=1)
+    turn, normal = Turn(centre + low, axis, away.mean()), None
+    if face:
+        normal = np.eye(3)[face[0].axis] * (2 * face[0].end - 1)
+        turn.faces = [flat.moved(low) for flat in _largest(face, lambda f: f.squares.sum())]
+        on = _on_squares(face, np.delete(marked.shape, face[0].axis))
+    else:
+        near, normals, lift = cKDTree(nodes), _normals(nodes, cells[0]), 0
+        if np.linalg.norm(normals.mean(0)) > 0.6:
+            normal = unit(normals.mean(0))
+            lift = normal * (off @ normal).max()  # to the top of the steps of its cells
+            centre, turn.centre = centre + lift, turn.centre + lift
+        elif np.abs(normals @ axis).mean() < 0.3:  # walls along the axis
+            if (normals * unit(across)).sum(1).mean() > 0.6:
+                turn.radius = min(away.max(), 1.25 * away.mean())  # around a shaft
+            else:
+                turn.ends, turn.radius = (along.min(), along.max()), 0.74 * away.min()  # in a hole or between several
+        on = lambda points: near.query(points - lift)[0] < 1.2
+    if normal is not None:
+        flat = abs(axis @ normal) > 0.966  # within 15 degrees
+        if flat and face:
+            turn.axis = normal * np.sign(axis @ normal)
+        elif not flat:
+            turn.normal = normal
+        turn.radius, turn.start = _fit(turn, centre, on, away)
+    least, around = LEAST * longest, 1.3 * away.max()
+    if turn.radius < least:
+        turn.radius, turn.start = max(least, around) if around < 2 * least else least, None
+    return turn, None if normal is None else (lambda points: on(points - low))
+
+
+def _on_squares(flats, size):
+    """A test whether points in the plane of these flats lie on their squares."""
+    marked, plane = np.zeros(size, bool), others(flats[0].axis)
+    for flat in flats:
+        marked[tuple(slice(a, a + n) for a, n in zip(flat.low, flat.squares.shape))] |= flat.squares
+
+    def on(points):
+        at = np.floor(points[..., plane]).astype(int)
+        within = ((at >= 0) & (at < marked.shape)).all(-1)
+        at = np.where(within[..., None], at, 0)
+        return within & marked[at[..., 0], at[..., 1]]
+
+    return on
+
+
+def _fit(turn, centre, on, away):
+    """The radius with which an arrow stays on its cells, and where it then has to begin. If there
+    is none, it stays in the free middle between them."""
+    radii = np.linspace(0, 1.1 * away.max(), 200)[1:]
+    if turn.normal is not None:  # an arch needs cells under both feet
+        foot = unit(np.cross(turn.normal, turn.axis))
+        fits = on(centre + radii[:, None, None] * np.array([foot, -foot])).all(1)
+        return (_between(radii, fits, 0.55) if fits.any() else away.mean()), None
+    first = unit(np.cross(turn.axis, np.eye(3)[np.abs(turn.axis).argmin()]))
+    angles = np.radians(np.arange(2.5, 360, 5))
+    ways = np.outer(np.cos(angles), first) + np.outer(np.sin(angles), np.cross(turn.axis, first))
+    under = on(centre + radii[:, None, None] * ways)
+    n, twice = ARC // 5, np.cumsum(np.c_[np.zeros(len(radii)), under, under], axis=1)
+    share = (twice[:, n : n + len(ways)] - twice[:, : len(ways)]) / n  # for every place to begin
+    fits = share.max(1) > 0.985
+    if not fits.any():
+        free = under.any(1).argmax()
+        return 0.74 * radii[free - 1] if free else 0.0, None
+    radius = _between(radii, fits, 0.74)
+    i = np.abs(radii - radius).argmin()
+    if under[i].mean() > 0.985:
+        return radius, None
+    begin = np.flatnonzero(share[i] > share[i].max() - 1e-9)  # neighbours. Take the middle one
+    turned = np.exp(1j * angles[begin]).sum()
+    begin = begin[np.abs(np.exp(1j * angles[begin]) - turned / max(abs(turned), 1e-9)).argmin()]
+    return radius, ways[begin]
+
+
+def _between(radii, fits, share):
+    """A radius from the widest range that fits: this share of a full face, or the middle of a ring."""
+    steps = np.flatnonzero(np.diff(np.r_[0, fits, 0]))
+    ranges = [(radii[a] if a else 0.0, radii[b - 1]) for a, b in zip(steps[::2], steps[1::2])]
+    low, high = max(ranges, key=lambda r: r[1] - r[0])
+    return max(share * high, (low + high) / 2)
+
+
+def _make_room(turn, on, nodes, loads, larger, longest):
+    """Straight arrows on a turned face. If their load acts on all of its cells, one arrow at
+    their middle stands for those. The others step aside from the curved arrow."""
+    normal, room = turn.axis if turn.normal is None else turn.normal, SPACING * longest
+    low, high, turned = nodes.min(0), nodes.max(0), cKDTree(nodes)
+    middles = np.array([other.centre for other in larger]).reshape(-1, 3)
+    for load in loads:
+        # An arrow in the middle of a larger turned face stays there.
+        inside = turned.query(load.points)[0] < 0.75
+        inside &= ~(load.points[:, None] == middles).all(2).any(1)
+        if not inside.any():
+            continue
+        marked = np.zeros(high - low + 1, bool)
+        marked[tuple((load.nodes[((load.nodes >= low) & (load.nodes <= high)).all(1)] - low).T)] = True
+        way, alike = _way(load.directions.sum(0)), (load.directions @ load.directions[0]).min() > 0.9
+        if marked[tuple((nodes - low).T)].mean() > 0.9 and on(turn.centre[None])[0] and alike:
+            if inside.all():
+                load.line, load.size = None, 1.0
+                # Along the face it ends before the curved arrow, or before the foot of an arch.
+                foot = way if turn.normal is None else unit(np.cross(normal, turn.axis))
+                if abs(way @ normal) < 0.9 and abs(way @ foot) > 0.5:
+                    load.size = min(1.0, 0.8 * turn.radius / (LENGTH * longest))
+            load.points = np.r_[load.points[~inside], turn.centre[None]]
+            load.directions = np.r_[load.directions[~inside], way[None]]
+        elif turn.normal is None and load.line is None and alike:
+            gap = lambda points: np.abs(np.linalg.norm(points - turn.centre, axis=1) - turn.radius)
+            free = load.nodes[(np.abs((load.nodes - turn.centre) @ normal) < 1.5) & (gap(load.nodes) >= 0.5 * room)]
+            near = inside & (gap(load.points) < 0.5 * room)
+            if near.any() and len(free):
+                load.points[near] = free[cKDTree(free).query(load.points[near])[1]]

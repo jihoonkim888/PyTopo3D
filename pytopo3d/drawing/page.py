@@ -146,6 +146,19 @@ def pack(conditions, states, *, view, step, theme):
             )
             for l in c.loads
         ],
+        turns=[
+            dict(
+                centre=_numbers(t.centre),
+                axis=_numbers(t.axis, 5),
+                radius=round(float(t.radius), 3),
+                normal=None if t.normal is None else _numbers(t.normal, 5),
+                start=None if t.start is None else _numbers(t.start, 5),
+                ends=None if t.ends is None else _numbers(t.ends),
+                size=t.size,
+                outlines=[_numbers(p) for p in t.outlines],
+            )
+            for t in c.turns
+        ],
     )
     text = json.dumps(header, separators=(",", ":")).encode()
     data = len(text).to_bytes(4, "little") + text + b"".join(blob.bytes)

@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import binary_dilation, find_objects, gaussian_filter, label
 from scipy.spatial import cKDTree
 
+from .conditions import ARC, LENGTH
 from .outline import bends, unit
 from .surface import camera, contour_step, dusk, tone
 
@@ -21,6 +22,7 @@ FONTS = Path(__file__).with_name("fonts")
 SHAPE_OUTLINE, BLOCK_OUTLINE, CUT, CONTOUR = 1.55, 0.92, 1.15, 0.95
 GROUND, TICK, DASH, THIN, ARROW = 2.0, 1.25, 1.25, 1.0, 2.0
 FOLD = 30  # length of the shortest fold that is drawn on its own
+LEAN = 0.3  # least width of a curved arrow seen from its side, as a share of its height
 
 
 def _grey(value):
@@ -46,12 +48,13 @@ class Stage:
         size = conditions.size
         self.middle, self.axes = size / 2, camera(*view)
         self.reach = 1.2 * np.linalg.norm(size)
-        self.arrow = 0.115 * size.max()
+        self.arrow = LENGTH * size.max()
         corners = np.array([p for p in np.ndindex(2, 2, 2)]) * size
 
         def around(axes):
             tips = [end for load in conditions.loads for end in self.tips(load, axes)]
-            return np.concatenate([corners, *tips]) - self.middle
+            arcs = [self.arc(turn, axes)[0] for turn in conditions.turns]
+            return np.concatenate([corners, *tips, *arcs]) - self.middle
 
         turns = [camera(a, view[1]) for a in range(0, 360, 15)]
         x, y = np.max([np.abs(around(axes) @ axes[:2].T).max(0) for axes in turns], 0)
@@ -66,6 +69,35 @@ class Stage:
         flat = np.linalg.norm(load.directions @ axes[:2].T, axis=1, keepdims=True)
         way = load.directions * load.size * self.arrow * np.maximum(1, 0.72 / np.maximum(flat, 0.2))
         return (load.points - way, load.points) if load.push else (load.points, load.points + way)
+
+    def arc(self, turn, axes=None):
+        """Points along a curved arrow up to its tip, first as the page shows them and then where
+        they are, and the direction across their plane. An arrow seen from its side would look
+        straight. On the page it leans towards the viewer."""
+        _, up, eye = self.axes if axes is None else axes
+        centre, axis = turn.centre, turn.axis
+        facing = axis @ eye
+        if turn.ends is not None:
+            centre = centre + axis * turn.ends[int(facing > 0)]
+        if abs(facing) < LEAN:
+            axis = unit(axis - facing * eye) * np.sqrt(1 - LEAN**2) + eye * (LEAN if facing >= 0 else -LEAN)
+        span, first = ARC, turn.start
+        if turn.normal is not None:
+            span, first = 180, np.cross(turn.normal, axis)
+        elif first is None:
+            # The head lies next to the viewer, where the page shows it best.
+            near = eye if np.linalg.norm(np.cross(axis, eye)) > 1e-3 else -up
+            near, back = unit(near - (near @ axis) * axis), np.radians(15 - ARC)
+            first = np.cos(back) * near + np.sin(back) * np.cross(axis, near)
+        t = np.radians(np.linspace(0, span, span // 5 + 1))
+
+        def around(axis):
+            x = unit(first - (first @ axis) * axis)
+            return centre + turn.radius * (np.outer(np.cos(t), x) + np.outer(np.sin(t), np.cross(axis, x)))
+
+        # An arch leans over the face on which it stands. Any other arrow stays in its plane.
+        real = axis if turn.normal is not None else turn.axis
+        return around(axis), around(real), real
 
     def faces_us(self, normal):
         return np.dot(normal, self.axes[2]) > 1e-4
@@ -212,6 +244,8 @@ class Picture:
             self.stroke(a, b, width, colour, lift, over)
 
     def polygon(self, corners, depth, colour, lift):
+        """A filled figure on the page. Its depth is a number, or a function of the place if it
+        leans. Without one it is in front of everything."""
         found = self._window(corners, 1)
         if found is None:
             return
@@ -219,7 +253,9 @@ class Picture:
         after = np.roll(corners, -1, 0)
         side = [(q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]) for p, q in zip(corners, after)]
         on = np.all([s >= 0 for s in side], 0) | np.all([s <= 0 for s in side], 0)
-        self._paint(rows, columns, on, colour, np.full(on.shape, depth + lift * self.stage.reach))
+        if depth is not None:
+            depth = np.full(on.shape, (depth(x, y) if callable(depth) else depth) + lift * self.stage.reach)
+        self._paint(rows, columns, on, colour, depth)
 
     def dashes(self, points):
         """A chain as dashes, black in sight and grey behind something."""
@@ -438,7 +474,7 @@ class Picture:
     def _symbols(self):
         c = self.conditions
         held = [path for s in c.supports if s.loop for path in (s.points, *s.holes)]
-        for path in [path for load in c.loads for path in load.outlines] + held:
+        for path in [path for load in [*c.loads, *c.turns] for path in load.outlines] + held:
             self.chain(self.at(path), THIN, "pen", 0.004, closed=True)
         for region in c.passages:
             self._passage(region)
@@ -448,8 +484,11 @@ class Picture:
         for block in c.blocks:
             if block.axes != "xyz":
                 self._names_beside(block)
+        heads = [self._turn(turn) for turn in sorted(c.turns, key=lambda turn: turn.centre @ self.stage.axes[2])]
         for load in c.loads:
             self._load(load)
+        for head in heads:  # above all else, for nothing but the head says which way it turns
+            head()
 
     def _tones(self, points):
         """Black for points in sight and grey for those behind the empty space."""
@@ -612,15 +651,8 @@ class Picture:
             length = np.hypot(*(b - a)[:2])
             if length < 5 * k:
                 continue  # it points straight at the viewer
-            on = (b - a)[:2] / length
-            side, head = np.array([-on[1], on[0]]), min(11 * g * k, 0.55 * length)
-
-            def tip(grow, b=b, on=on, side=side, head=head):
-                foot = b[:2] - on * (head + 0.9 * grow)
-                wide = side * (0.4 * head + 1.25 * grow)
-                return np.array([b[:2] + on * 1.4 * grow, foot + wide, foot - wide])
-
-            arrows.append((a, np.r_[b[:2] - on * head * 0.9, b[2]], b[2], tip, ink))
+            on, head = (b - a)[:2] / length, min(11 * g * k, 0.55 * length)
+            arrows.append((a, np.r_[b[:2] - on * head * 0.9, b[2]], b[2], _tip(b[:2], on, head), ink))
         if len(arrows) > 1 and not self.alone:
             # The head of an arrow alone, where it comes out of the design, is a speck.
             seen = np.array([self._in_sight(a, b) for a, b, *_ in arrows])
@@ -635,6 +667,49 @@ class Picture:
         for a, b, z, tip, ink in arrows:
             self.stroke(a, b, ARROW * g, ink, 0.01)
             self.polygon(tip(0.0), z, ink, 0.01)
+
+    def _turn(self, turn):
+        """The curved arrow of a torque without its head, and a function that draws the head. What is
+        hidden of it is grey, since no other arrow tells this load."""
+        k, g, (*_, eye) = self.fine, turn.size, self.stage.axes
+        shown, real, across = self.stage.arc(turn)
+        p, leans, inks = self.at(shown), np.abs(shown - real).max() > 1e-9, ["pen"] * (len(real) - 1)
+        if self.alone or leans:
+            # It lies on one side of its plane or on the other. One that leans is not where the page
+            # shows it. The space alone tells what hides it, also if there is a design.
+            middles = (real[1:] + real[:-1]) / 2
+            seen = [self.conditions.open(middles + aside * across, eye) for aside in (0.01, -0.01)]
+            inks = np.where(np.any(seen, axis=0), "pen", "hidden").tolist()
+        if leans:
+            p[:, 2], rise = self.stage.reach, (0, 0)
+        else:
+            # The head is as large from every side. It is as deep as the plane of the arrow at its
+            # place on the page, so that a face below does not cut into it.
+            n = self.stage.axes @ across
+            rise = [-1, 1] * n[:2] / n[2] / (self.stage.scale * k)
+        depth = lambda x, y: p[-1, 2] + rise[0] * (x - p[-1, 0]) + rise[1] * (y - p[-1, 1])
+        l = np.r_[0, np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]
+        head = min(11 * g * k, 0.4 * l[-1])
+        spot = lambda t: np.array([np.interp(t, l, p[:, i]) for i in range(3)])
+        on, neck = unit((p[-1] - spot(l[-1] - head))[:2]), l[-1] - 0.9 * head
+        line = np.r_[p[l < neck], [spot(neck)]]
+        if not self.alone:
+            self.chain(line, ARROW * g, "hidden", over=True)
+        parts = [part for part in zip(line[:-1], line[1:], inks) if self.alone or part[2] == "pen"]
+        for a, b, _ in parts:
+            self.stroke(a, b, ARROW * g + 2.2, "paper", 0.008)
+        for a, b, ink in parts:
+            self.stroke(a, b, ARROW * g, ink, 0.01)
+        tip = _tip(p[-1, :2], on, head)
+
+        def draw():
+            if not self.alone:
+                self.polygon(tip(0.0), None, "hidden", 0)
+            if self.alone or inks[-2] == "pen":
+                self.polygon(tip(1.1 * k), depth, "paper", 0.008)
+                self.polygon(tip(0.0), depth, inks[-2], 0.01)
+
+        return draw
 
     def _in_sight(self, a, b):
         """The share of a stroke that nothing hides."""
@@ -702,6 +777,17 @@ def _font(name, size):
         return ImageFont.truetype(str(FONTS / f"{name}.woff"), size)
     except OSError:  # a FreeType built without WOFF
         return ImageFont.load_default(size)
+
+
+def _tip(end, on, size):
+    """The corners of an arrow head on the page, or of one that is larger on all sides."""
+
+    def corners(grow):
+        foot = end - on * (size + 0.9 * grow)
+        side = np.array([-on[1], on[0]]) * (0.4 * size + 1.25 * grow)
+        return np.array([end + on * 1.4 * grow, foot + side, foot - side])
+
+    return corners
 
 
 def _disc(radius):

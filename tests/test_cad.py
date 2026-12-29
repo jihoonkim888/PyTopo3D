@@ -318,6 +318,162 @@ def test_arrows_follow_the_load_on_every_face(tmp_path):
         assert (np.concatenate([load.directions for load in read(p).loads])[:, 0] < 0).any()
 
 
+def test_the_curved_arrow_of_a_torque_lies_on_its_face():
+    """Also if the face lies between two planes of the grid, is slanted, or is the wall of a hole."""
+    from pytopo3d.drawing.conditions import read
+
+    def turned(shape, moment, **face):
+        part = topo.from_cad(shape, pitch=1.0)
+        p = topo.Problem(part, volume_fraction=0.5)
+        p.torque(part.faces(**face), moment)
+        c = read(p)
+        (turn,) = c.turns
+        assert not c.loads and c.counts[0] == 1
+        return part, turn
+
+    part, turn = turned(cq.Workplane("XY").box(20, 16, 12.4, centered=False), (0, 0, 1), side="zmax")
+    assert turn.centre[2] == np.argwhere(part.inside)[:, 2].max() + 1 and turn.outlines
+    wedge = cq.Workplane("XZ").polyline([(0, 0), (30, 0), (30, 5), (0, 17)]).close().extrude(-20)
+    slope = np.array([12, 0, 30]) / np.hypot(12, 30)
+    _, turn = turned(wedge, slope, normal=(12, 0, 30))
+    np.testing.assert_allclose(turn.axis, slope)
+    assert turn.normal is None and 5 < turn.radius < 10
+    _, turn = turned(wedge, (0, 1, 0), normal=(12, 0, 30))
+    assert turn.normal @ slope > 0.99  # it stands on the slope
+    gentle = cq.Workplane("XZ").polyline([(0, 0), (30, 0), (30, 4), (0, 6)]).close().extrude(-20)
+    part, turn = turned(gentle, (2, 0, 30), normal=(2, 0, 30))
+    y, x, z = np.nonzero(part.inside)
+    tops = np.c_[np.r_[x, x + 1], np.r_[y, y + 1], np.r_[z, z] + 1] - turn.centre
+    assert (tops @ turn.axis).max() < 1e-9  # above the steps of the cells, where nothing hides it
+    holes = cq.Workplane("XY").box(60, 40, 8).faces(">Z").workplane().rect(40, 22, forConstruction=True).vertices().hole(8)
+    _, turn = turned(holes, (0, 0, 1), type="cylinder", all=True)
+    np.testing.assert_allclose(turn.ends, [-4, 4], atol=0.2)
+    assert 10 < turn.radius < np.hypot(20, 11) - 4  # between the four of them
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_every_loaded_face_shows_and_no_edge_between_them(seed):
+    """The nodes on an edge carry a part of every load around it, also on slopes and in a hole."""
+    from pytopo3d.drawing.conditions import read
+
+    roof = cq.Workplane("XZ").polyline([(0, 0), (24, 0), (24, 6), (12, 13), (0, 6)]).close().extrude(-16)
+    bored = cq.Workplane("XY").box(24, 24, 10).faces(">Z").workplane().hole(10)
+    level = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1)]
+    for shape, faces in (
+        (roof, [dict(normal=way) for way in (*level, (7, 0, 12), (-7, 0, 12))]),
+        (bored, [dict(normal=way) for way in (*level, (0, 0, 1))] + [dict(type="cylinder")]),
+    ):
+        part = topo.from_cad(shape, pitch=1.0)
+        p, rng, given = topo.Problem(part, volume_fraction=0.4), np.random.default_rng(seed), []
+        for face in faces:
+            surface = part.faces(**face)
+            nodes, ways = {*map(tuple, surface._front.tolist())}, rng.normal(size=(4000, 3))
+            ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+            beside = [way for other, way in given if nodes & other]
+            way = next(way for way in ways if all(way @ other < 0.6 for other in beside))
+            p.force(surface, total=100 * way, preserve=False)
+            given.append((nodes, way))
+        shown = np.array([load.directions.mean(0) for load in read(p).loads]) @ np.transpose([way for _, way in given])
+        assert shown.shape == (len(faces), len(faces)) and (shown.max(0) > 0.97).all() and (shown.max(1) > 0.97).all()
+
+
+@pytest.mark.parametrize("sides", [5, 6])
+def test_pressure_on_all_sides_of_a_prism(sides):
+    """Beside a slanted wall the last cells of a level one carry a part of both loads."""
+    from pytopo3d.drawing.conditions import read
+
+    part = topo.from_cad(cq.Workplane("XY").polygon(sides, 22).extrude(10), pitch=1.0)
+    p, angles = topo.Problem(part, volume_fraction=0.4), 2 * np.pi * (np.arange(sides) + 0.5) / sides
+    normals = np.array([(0, 0, 1), (0, 0, -1), *np.stack([np.cos(angles), np.sin(angles), 0 * angles], 1)])
+    for normal in normals:
+        p.pressure(part.faces(normal=normal), 1, preserve=False)
+    shown = np.array([load.directions.mean(0) for load in read(p).loads]) @ -normals.T
+    assert shown.shape == (sides + 2, sides + 2) and (shown.max(0) > 0.97).all() and (shown.max(1) > 0.97).all()
+
+
+def test_a_load_on_a_round_wall_beside_even_ones():
+    """The nodes at its ends look to both faces. The arrows stand on the wall."""
+    from pytopo3d.drawing.conditions import read
+
+    boss = cq.Workplane("XY").box(24, 24, 6).faces(">Z").workplane().circle(7).extrude(6)
+    part = topo.from_cad(boss, pitch=1.0)
+    p = topo.Problem(part, volume_fraction=0.4)
+    p.force(part.faces(type="cylinder"), total=(100, 0, 0))
+    p.pressure(part.faces("zmax"), 1)
+    p.pressure(part.faces(normal=(0, 0, 1), point=(10, 10, 3)), 1)
+    loads = read(p).loads
+    assert len(loads) == 3 and all(load.line is None for load in loads)
+    side = max(loads, key=lambda load: load.directions[0, 0])
+    np.testing.assert_allclose(side.directions, [[1, 0, 0]] * len(side.points), atol=0.02)
+    assert (side.points[:, 2] > 6).all() and (side.points[:, 2] < 12).all()
+    # Pressure on a thin shaft has a line along each of its sides, alone and beside other loads.
+    part = topo.from_cad(cq.Workplane("XY").circle(2.75).extrude(10), pitch=1.0)
+    p = topo.Problem(part, volume_fraction=0.4)
+    p.pressure(part.faces(type="cylinder"), 1)
+    for number in (6, 8):
+        loads = [load for load in read(p).loads if abs(load.directions[0, 2]) < 0.5]
+        assert len(loads) == 6 and all(load.line is not None for load in loads) and len(read(p).loads) == number
+        for side in ("zmin", "zmax"):
+            p.pressure(part.faces(side), 1)
+
+
+def test_pressure_pushes_on_the_crown_of_a_half_round_bar():
+    """The highest row of cells is one cell wide there. It is no even load of its own."""
+    from pytopo3d.drawing.conditions import read
+
+    bar = cq.Workplane("XZ").moveTo(-4.5, 0).threePointArc((0, 4.5), (4.5, 0)).close().extrude(12)
+    part = topo.from_cad(bar, pitch=1.0)
+    p = topo.Problem(part, volume_fraction=0.4)
+    p.fix(part.faces("zmin"))
+    p.pressure(part.faces(type="cylinder"), 1)
+    loads = read(p).loads
+    assert len(loads) == 3 and all(load.push and load.line is not None for load in loads)
+
+
+def test_an_arrow_between_two_directions_of_one_pressure_stays_where_it_is():
+    """Only a load of its own beside it moves an arrow."""
+    from pytopo3d.drawing.conditions import read
+
+    tilted = cq.Workplane("XY").circle(2).extrude(60, both=True).rotate((0, 0, 0), (1, 0.3, 0), 25)
+    part = topo.from_cad(cq.Workplane("XY").box(16, 16, 14).cut(tilted), pitch=1.3)
+    p = topo.Problem(part, volume_fraction=0.4)
+    p.pressure(part.faces(type="cylinder", all=True), 1)
+    points = np.concatenate([load.points for load in read(p).loads])
+    assert np.abs(points - [8, 6.25, 5.5]).max(1).min() < 1e-9
+
+
+def test_opposite_loads_along_an_inner_edge():
+    """They cancel there, up to the ends of the edge, where a face without a load begins."""
+    from pytopo3d.drawing.conditions import read
+
+    bracket = cq.Workplane("XZ").polyline([(0, 0), (18, 0), (18, 8), (8, 8), (8, 18), (0, 18)]).close().extrude(-24)
+    part = topo.from_cad(bracket, pitch=1.0)
+    p = topo.Problem(part, volume_fraction=0.4)
+    p.force(part.faces(normal=(1, 0, 0), point=(8, 6, 14)), total=(0, 60, 0))
+    p.force(part.faces(normal=(0, 0, 1), point=(14, 6, 8)), total=(0, -60, 0))
+    loads = read(p).loads
+    assert len(loads) == 2
+    for load in loads:
+        assert (np.abs(load.directions[:, 1]) == 1).all() and [len(ring) for ring in load.outlines] == [4]
+        assert sorted(np.ptp(load.outlines[0], axis=0)) == [0, 10, 24]
+
+
+def test_a_face_between_grid_planes_has_one_load_also_by_hand():
+    """Its forces act on two layers of nodes. Scaled in the array they show there."""
+    from pytopo3d.drawing.conditions import read
+
+    part = topo.from_cad(cq.Workplane("XY").box(20, 16, 10.7), pitch=1.0)
+    p = topo.Problem(part, volume_fraction=0.4)
+    p.force(part.faces("zmax"), total=(0, 0, -100))
+    p.force(part.faces("xmax"), total=(0, 50, 20))
+    for _ in range(2):
+        loads = read(p).loads
+        ways = np.array([load.directions.mean(0) for load in loads])
+        assert len(loads) == 2 and all(load.line is None for load in loads)
+        assert ((ways @ np.transpose([(0, 0, -1), np.array([0, 5, 2]) / 29**0.5])).max(0) > 0.98).all()
+        p.nodal_forces *= 2
+
+
 def test_a_bore_turns_and_pushes_exactly():
     shape = cq.Workplane("XY").box(20, 20, 4).faces(">Z").workplane().hole(9.0)
     part = topo.from_cad(shape, pitch=1.0)

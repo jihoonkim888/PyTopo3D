@@ -66,20 +66,33 @@ domain if cells were excluded.
 | Hatched block | Cells held all over, or the wall of a held hole or slope |
 | Small axes beside a support | It holds only the translations they name. Small circles mean that it slides. |
 | Arrow | A load. The head touches the part where the load pushes. The tail touches it where the load pulls or acts along a face. |
+| Curved arrow | A torque. It turns the outlined cells the way it points. One that stands on a face like an arch tilts that face. |
 | Thick line through a row of arrows | A load along an edge or a strip |
-| Thin outline around an arrow or several | The loaded face |
+| Thin outline around an arrow or several | The loaded cells of a face. Loads that touch have one line between them. |
 | Dashed line | A region to keep empty |
 | White block | Cells kept solid, as long as there is no design. Those right under an arrow are left out. |
 | Light grey line | The design space. Before there is a design its hidden edges show as well, lighter still. |
 | Any other mark in grey | It lies behind the design space, or behind the design |
 
 Arrows show directions. Their length does not show the size of a force,
-and one arrow can stand for many nodes. An arrow that leans can point two
-ways in a single view. Turn the drawing, or pass another `view`.
+and one arrow can stand for many nodes. Where a force acts on the same flat
+face as a torque, one arrow at the middle stands for it, unless there is a
+hole. An arrow that leans can point two ways in a single view. Turn the
+drawing, or pass another `view`.
 
-The caption counts connected groups of loaded or held nodes. Round and
-slanted outlines are evened out by less than one cell. The solver keeps
-the cells.
+Several loads on the same cells crowd the picture. If they belong to different
+cases, `case` shows one at a time. Loads that touch and point the same way look
+like one. A load only one or two cells wide may not show among others. Between
+sloped or round faces with loads of their own, an edge can still look loaded.
+
+A torque is a curved arrow as long as it comes from `problem.torque` and nobody
+changes the array of forces by hand afterwards. Forces that you write into an array
+yourself are told apart by their directions. Where they turn from node to node on a
+flat face, evenly spread arrows show them.
+
+The caption counts connected groups of loaded or held nodes. The nodes of
+one torque are one group. Round and slanted outlines are evened out by less
+than one cell. The solver keeps the cells.
 
 Contour lines on the design join points of equal height, as on a map.
 They are a round number of cells apart, chosen to suit the picture. The

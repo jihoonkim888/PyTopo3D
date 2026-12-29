@@ -16,7 +16,7 @@ import trimesh
 from PIL import Image
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
-from skimage.measure import find_contours
+from skimage.measure import find_contours, points_in_poly
 
 import pytopo3d as topo
 from pytopo3d.core.physical import project, unproject
@@ -68,6 +68,88 @@ def test_steps_become_the_line_they_stand_for():
     assert np.ptp(away) < 1e-9 and abs(away.mean() - 15) < 0.1
     square = outline.loops((np.abs(x - 30) < 9) & (np.abs(y - 20) < 4))[0]
     assert outline.smooth(square) is square
+
+
+def test_outlines_that_share_a_border_have_one_line_there():
+    x, y = np.indices((60, 40)) + 0.5
+    low, disc = y < 8 + x / 7, np.hypot(x - 30, y - 25) < 9
+    regions = low & ~disc, ~low & ~disc, disc
+    curves = outline.together([path for region in regions for path in outline.loops(region)])
+    a, b, ring, (disc,) = curves[0], curves[1], curves[2:-1], curves[-1:]
+    line = lambda curve: curve[(curve[:, 0] > 2) & (curve[:, 0] < 15) & (np.abs(curve[:, 1] - 10) < 2.5)]
+    assert len(line(a)) == len(line(b)) > 10
+    np.testing.assert_array_equal(np.unique(line(a), axis=0), np.unique(line(b), axis=0))
+    assert np.abs(line(a)[:, 1] - 8 - line(a)[:, 0] / 7).max() < 0.8  # no steps
+    away = np.linalg.norm(disc - disc.mean(0), axis=1)
+    assert np.ptp(away) < 1e-9 and np.abs(disc.mean(0) - [30, 25]).max() < 0.3  # still round
+    alone = outline.loops(low)
+    np.testing.assert_array_equal(outline.together(alone)[0], outline.smooth(alone[0]))
+
+
+def nearest(points, ring):
+    """The nearest point of a closed line to each of these."""
+    along = np.roll(ring, -1, 0) - ring
+    t = ((points[:, None] - ring) * along).sum(2) / np.maximum((along**2).sum(1), 1e-12)
+    on = ring + np.clip(t, 0, 1)[..., None] * along
+    return on[np.arange(len(points)), np.linalg.norm(points[:, None] - on, axis=2).argmin(1)]
+
+
+def away(points, ring):
+    return np.linalg.norm(nearest(points, ring) - points, axis=1)
+
+
+@pytest.mark.parametrize("radius", [2.6, 4, 7.3])
+def test_a_disc_on_the_border_of_two_regions_stays_round(radius):
+    """Its neighbours follow it and are straight elsewhere, even where the whole loop has few steps."""
+    x, y = np.indices((40, 30)) + 0.5
+    disc = np.hypot(x - 20, y - 14.6) < radius
+    regions = (x < 20) & ~disc, (x > 20) & ~disc, disc
+    left, right, ring = outline.together([outline.loops(region)[0] for region in regions])
+    centre = ring.mean(0)
+    size = np.linalg.norm(ring - centre, axis=1)
+    assert np.ptp(size) < 1e-9 and abs(size.mean() - radius) < 0.5
+    for curve in (left, right):
+        near = np.linalg.norm(curve - centre, axis=1) < size.mean() + 0.95
+        assert near.sum() >= 5 and np.abs(np.linalg.norm(curve[near] - centre, axis=1) - size.mean())[1:-1].max() < 0.5
+        assert (away(curve[~near], np.array([[0, 0], [20, 0], [20, 30], [0, 30]]) + [20 * (curve is right), 0]) < 1e-9).all()
+
+
+def test_all_borders_of_random_regions_have_one_line():
+    for seed in range(60):
+        rng = np.random.default_rng(seed)
+        x, y = np.indices((36, 28)) + 0.5
+        names = np.zeros(x.shape, int)
+        for k in range(1, 5):
+            a, b, r, slope = rng.uniform(4, 32), rng.uniform(4, 24), rng.uniform(2.6, 9), rng.uniform(-1, 1)
+            kinds = np.hypot(x - a, y - b) < r, x < a, y + slope * x > b + slope * 18, (abs(x - a) < r) & (abs(y - b) < 4)
+            names[kinds[rng.integers(4)]] = k
+        paths = [path for k in np.unique(names) for path in outline.loops(names == k)]
+        curves, edges = outline.together(paths), []
+        for path in paths:
+            steps = np.abs(np.roll(path, -1, 0) - path).sum(1).astype(int)
+            corners = np.concatenate([np.linspace(a, b, n, endpoint=False) for a, b, n in zip(path, np.roll(path, -1, 0), steps)])
+            edges.append({(*a, *b) for a, b in zip(corners.tolist(), np.roll(corners, -1, 0).tolist())})
+        for i in range(len(paths)):
+            assert away(curves[i], paths[i]).max() < 1, seed
+            for j in range(i):
+                both = [(*edge[:2], *edge[2:]) for edge in edges[i] if (*edge[2:], *edge[:2]) in edges[j]]
+                if len(both) > 9:
+                    first = nearest(np.array(both).reshape(-1, 2, 2).mean(1), curves[i])
+                    gap = away(first, curves[j])
+                    assert np.median(gap) < 0.05 and gap.max() < 0.6, (seed, i, j)
+
+
+def test_a_straight_outline_stays_straight_beside_a_circle():
+    """One that only lies over it or touches it, such as a load of another case."""
+    x, y = np.indices((40, 40)) + 0.5
+    square, disc = (np.abs(x - 12) < 8) & (np.abs(y - 20) < 8), np.hypot(x - 24, y - 20) < 9
+    (box,), (path,) = outline.loops(square), outline.loops(disc)
+    first, second = outline.together([box, path])
+    np.testing.assert_array_equal(first, box)
+    np.testing.assert_array_equal(second, outline.smooth(path))
+    (rest,) = outline.loops(disc & ~square)
+    first, second = outline.together([box, rest])  # now they have a border in common
+    assert away(first, box).max() < 1e-9 and away(second[second[:, 0] < 20.5], box).max() < 0.5
 
 
 def regions():
@@ -676,6 +758,87 @@ def test_arrows_stay_on_the_page():
         picture = Picture(given, view, fine=1)
         x, y, _ = picture.at(np.concatenate(picture.stage.tips(given.loads[0]))).T
         assert 15 < y.min() and y.max() < 425 and 33 < x.min() and x.max() < 805
+
+
+def turned(side="zmax", moment=(0, 0, 1), size=(12, 12, 9), **options):
+    p = topo.Problem(topo.Box(*size), volume_fraction=0.4)
+    p.torque(p.domain.faces(side, **options), moment)
+    return p
+
+
+def head_of(picture, turn):
+    """The shade of a picture in the middle of the head of a curved arrow."""
+    p = picture.at(picture.stage.arc(turn)[0])[:, :2]
+    size = 11 * turn.size * picture.fine
+    foot = p[np.abs(np.linalg.norm(p - p[-1], axis=1) - size).argmin()]
+    x, y = (p[-1] + 0.6 * size * outline.unit(foot - p[-1])).astype(int)
+    return picture.image[y, x, 0]
+
+
+def test_a_turned_face_holds_nothing_but_its_curved_arrow():
+    """Thick lines used to cross in it like a pinwheel."""
+    given = read(turned(size=(10, 10, 30)))
+    picture = Picture(given, (-55, 28), fine=2)
+    y, x = np.indices(picture.depth.shape)
+    pixels = np.stack([x.ravel(), y.ravel()], 1) + 0.5
+    corners = np.array([[0.4, 0.4, 30], [9.6, 0.4, 30], [9.6, 9.6, 30], [0.4, 9.6, 30]])
+    (turn,) = given.turns
+    arc = picture.at(picture.stage.arc(turn)[0])[:, :2]
+    free = points_in_poly(pixels, picture.at(corners)[:, :2]) & (cKDTree(arc).query(pixels)[0] > 9 * picture.fine)
+    assert free.sum() > 5000 and picture.image[..., 0].ravel()[free].min() > 0.6  # no more than edges behind it
+    assert head_of(picture, turn) == 0
+
+
+@pytest.mark.parametrize("view", [(0, 0), (90, 0), (0, 90), (0, -90), (-55, 28), (35, 0), (10, -3)])
+def test_a_curved_arrow_never_looks_straight(view):
+    for side, moment in (("zmax", (0, 0, 1)), ("xmax", (0, 1, 0)), ("ymin", (1, 0, 1)), ("zmax", (0, 1, 1))):
+        given = read(turned(side, moment))
+        picture = Picture(given, view, fine=1)
+        x, y, _ = picture.at(picture.stage.arc(given.turns[0])[0]).T
+        assert 15 < y.min() and y.max() < 425 and 33 < x.min() and x.max() < 805
+        length, width = np.linalg.svd(np.stack([x - x.mean(), y - y.mean()]), compute_uv=False)
+        assert width > 0.1 * length and head_of(picture, given.turns[0]) in (0, np.float32(0.45))
+
+
+def test_the_head_of_a_curved_arrow_is_on_top():
+    p = turned("zmax", (0, 0, 1), size=(24, 24, 10))
+    y, x, _ = np.indices(p.domain.shape) + 0.5
+    ways = [(0, 0, -1), (1, 0, 0), (0, 0, 1), (0, 1, 0)]
+    for i, j in np.ndindex(4, 4):  # a crowd of arrows
+        where = (np.abs(x - 6 * i - 3) < 3) & (np.abs(y - 6 * j - 3) < 3)
+        p.force(p.domain.faces("zmax", where=where), total=ways[(i + 2 * j) % 4])
+    given = read(p)
+    assert len(given.loads) > 12
+    body = surface.shape(np.ones((24, 24, 10)), (-55, 28), lit=False)
+    for shape in (None, body):
+        for view in ((-55, 28), (20, 60), (160, 15)):
+            assert head_of(Picture(given, view, fine=2, shape=shape), given.turns[0]) == 0
+
+
+def test_a_design_leaves_the_torque_behind_it_grey():
+    given = read(turned("zmin"))
+    body = surface.shape(np.ones((12, 12, 9)), (-55, 28), lit=False)
+    picture = Picture(given, (-55, 28), fine=2, shape=body)
+    assert head_of(picture, given.turns[0]) == np.float32(0.45)
+    assert head_of(Picture(given, (-55, -28), fine=2, shape=body), given.turns[0]) == 0  # and not from below
+
+
+def test_nothing_hides_a_curved_arrow_at_eye_level():
+    for side in ("zmin", "zmax"):
+        given = read(turned(side))
+        assert [head_of(Picture(given, (a, 0), fine=2), given.turns[0]) for a in (-55, 0, 90)] == [0, 0, 0]
+        above, below = (head_of(Picture(given, (-55, e), fine=2), given.turns[0]) for e in (5, -5))
+        assert [above, below] == [np.float32(0.45), 0] if side == "zmin" else [0, np.float32(0.45)]
+
+
+def test_the_page_knows_the_torques():
+    data = unpack(topo.draw(turned())._fragment())
+    (turn,) = data["turns"]
+    assert turn["axis"] == [0, 0, 1] and turn["centre"] == [6, 6, 9] and len(turn["outlines"]) == 1
+    assert turn["normal"] is turn["start"] is turn["ends"] is None and not data["loads"]
+    (arch,) = unpack(topo.draw(turned("xmax", (0, 1, 0)))._fragment())["turns"]
+    assert arch["normal"] == [1, 0, 0]
+    assert not unpack(topo.draw(lesson(1))._fragment())["turns"]
 
 
 def test_level_of_the_command_line():

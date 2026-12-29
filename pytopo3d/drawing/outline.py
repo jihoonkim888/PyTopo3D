@@ -8,6 +8,7 @@ Arrays are indexed [x, y, z] here and lengths are in cells.
 import numpy as np
 from scipy import sparse
 from scipy.ndimage import binary_erosion, binary_opening, label
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import Delaunay
 from skimage.measure import points_in_poly
 
@@ -107,11 +108,85 @@ def area(path):
 
 def smooth(path):
     """The curve a stepped loop stands for. A loop with few or long steps stays as it is."""
-    side = np.abs(np.roll(path, -1, 0) - path).sum(1)
-    if len(path) < 8 or (side <= 1).mean() < 0.4:
+    if not _stepped(path):
         return path
     circle = _circle(path)
-    return _even(path, side) if circle is None else circle
+    if circle is not None:
+        return circle
+    points, side = _steps(path)
+    here = np.arange(len(points))
+    held = _held(path, side, _true(path))
+    return _even(points, held, np.r_[here, here], np.r_[np.roll(here, -1), np.roll(here, 1)])
+
+
+def together(paths):
+    """The same for loops in one plane. Two loops on both sides of a border share its curve."""
+    if not paths:
+        return []
+    steps = [_steps(path) for path in paths]
+    size = np.array([len(points) for points, _ in steps])
+    places, at = np.unique(np.concatenate([points for points, _ in steps]), axis=0, return_inverse=True)
+    at = np.split(at.ravel(), np.cumsum(size)[:-1])
+    here, after = np.concatenate(at), np.concatenate([np.roll(own, -1) for own in at])
+    # Squares lie on the left of a loop, so the other side of a border runs the other way.
+    way, back, ring = here * len(places) + after, after * len(places) + here, np.repeat(np.arange(len(paths)), size)
+    order = np.argsort(way, kind="stable")
+    other = order[np.minimum(np.searchsorted(way[order], back), len(way) - 1)]
+    meet = way[other] == back
+    links = sparse.csr_matrix((np.ones(meet.sum()), (ring[meet], ring[other[meet]])), shape=(len(paths),) * 2)
+    group, out = connected_components(links, directed=False)[1], [None] * len(paths)
+    for own in (np.flatnonzero(group == name) for name in np.unique(group)):
+        some, group_paths = np.isin(ring, own), [(paths[i], steps[i][1], at[i], ~meet[ring == i]) for i in own]
+        for i, curve in zip(own, _meeting(group_paths, places, here[some], after[some])):
+            out[i] = curve
+    return out
+
+
+def _meeting(loops, places, here, after):
+    """Curves for loops that share borders. Each comes with the side and the place of its corners,
+    and whether nothing lies on the other side after them. The places are given by number, those
+    side by side as here and after."""
+    paths, sides, at, bare = zip(*loops)
+    if len(paths) == 1:
+        return [smooth(paths[0])]
+    free, stays, moved = np.zeros(len(places), bool), np.zeros(places.shape, bool), places.copy()
+    circles, curved = [_circle(path) if _stepped(path) else None for path in paths], np.zeros(len(places), bool)
+    for path, circle, own in zip(paths, circles, at):
+        free[own] |= _stepped(path)
+        curved[own] |= circle is not None
+    # Where a straight side of one loop goes on in the next one, both are true.
+    true, ends = [_true(path) for path in paths], {}
+    for i, (path, own, side, free_) in enumerate(zip(paths, at, sides, bare)):
+        first, across = own[_first(side)], (path == np.roll(path, -1, 0)).argmax(1)
+        for j in np.flatnonzero(np.bincount(side, ~free_, len(path)) == 0):
+            for place in (first[j], first[(j + 1) % len(path)]):
+                ends.setdefault((place, across[j]), []).append((i, j))
+    for i, j in (one for both in ends.values() if len(both) > 1 for one in both):
+        true[i][j] = True
+    for path, circle, own, side, straight in zip(paths, circles, at, sides, true):
+        if circle is None:
+            # A side that lies on a circle from end to end is a part of it.
+            off = np.bincount(side, ~curved[own], len(path)) + ~curved[np.roll(own[_first(side)], -1)]
+            stays[own] |= _held(path, side, straight & (off > 0))
+    pulled = free & ~stays.any(1)
+    edges = np.unique(np.sort(np.stack([here, after], 1), 1), axis=0)
+    stays |= ~free[:, None] | (np.bincount(edges.ravel(), minlength=len(places)) > 2)[:, None]  # where borders meet
+    for own, circle in zip(at, circles):
+        if circle is not None:
+            centre, some = circle.mean(0), own[pulled[own]]
+            moved[some] = centre + np.linalg.norm(circle[0] - centre) * unit(places[some] - centre)
+            stays[some] = True
+    moved = _even(moved, stays, edges.T.ravel(), edges[:, ::-1].T.ravel())
+    out = []
+    for path, circle, own in zip(paths, circles, at):
+        if circle is None:
+            circle = moved[own] if (moved[own] != places[own]).any() else path
+        out.append(circle)
+    return out
+
+
+def _stepped(path):
+    return len(path) >= 8 and (np.abs(np.roll(path, -1, 0) - path).sum(1) <= 1).mean() >= 0.4
 
 
 def _circle(path, slack=0.95):
@@ -129,26 +204,43 @@ def _circle(path, slack=0.95):
     return centre + radius * np.stack([np.cos(t), np.sin(t)], 1)
 
 
-def _even(path, side):
-    n = len(path)
+def _even(points, held, i, j):
+    """Straighten the lines from points i to their neighbours j where nothing holds them."""
+    free = ~held.all(1)[i]
+    bend = away_from_mean(i[free], j[free], len(points))
+    return least_bending(points, bend, np.where(held, 0.0, REACH), rounds=600)
+
+
+def _steps(path):
+    """The corners of the squares along a loop, and the side of the loop on which each of them lies."""
+    along = np.roll(path, -1, 0) - path
+    pieces = np.maximum(1, np.ceil(np.abs(along).sum(1))).astype(int)
+    side = np.repeat(np.arange(len(path)), pieces)
+    step = np.arange(len(side)) - np.repeat(np.cumsum(pieces) - pieces, pieces)
+    return path[side] + along[side] * step[:, None] / pieces[side][:, None], side
+
+
+def _true(path):
+    """Which sides of a loop are straight, and no steps of a curve."""
+    n, side = len(path), np.abs(np.roll(path, -1, 0) - path).sum(1)
     # The longest run on an arc is at most 4.8 times the next one. A longer one is a true side.
     nearby = [
         max(side[(i + 2 * s) % n] if side[(i + s) % n] <= 1 else 0 for s in (-1, 1)) for i in range(n)
     ]
-    true = (side >= 3) & (side >= 5.5 * np.array(nearby))
-    points, held = [], []
-    for i in range(n):
-        a, b = path[i], path[(i + 1) % n]
-        pieces = max(1, int(np.ceil(side[i])))
-        across = a == b  # the direction that is the same at both ends
-        points.append(a + (b - a) * np.arange(pieces)[:, None] / pieces)
-        first = (across & true[i]) | ((path[i - 1] == a) & true[i - 1])
-        held.append(np.where(np.arange(pieces)[:, None] == 0, first, across & true[i]))
-    points, held = np.concatenate(points), np.concatenate(held)
-    m = len(points)
-    free = np.flatnonzero(~held.all(1))
-    bend = away_from_mean(np.r_[free, free], np.r_[(free + 1) % m, (free - 1) % m], m)
-    return least_bending(points, bend, np.where(held, 0.0, REACH), rounds=600)
+    return (side >= 3) & (side >= 5.5 * np.array(nearby))
+
+
+def _first(side):
+    """The places of the first corner on every side."""
+    return np.flatnonzero(np.diff(side, prepend=-1))
+
+
+def _held(path, side, true):
+    """The directions in which each corner stays, across these true sides."""
+    hold = (path == np.roll(path, -1, 0)) & true[:, None]
+    held = hold[side]
+    held[_first(side)] |= np.roll(hold, 1, 0)
+    return held
 
 
 def away_from_mean(i, j, count):
