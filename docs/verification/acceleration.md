@@ -65,6 +65,31 @@ comparisons agreed on the masks, decisions and selected updates. In the
 last pair, the ratios were 4.24× for loads, 4.18× for constraints, 2.42×
 for tighter mixed limits, 1.34× for minimax and 1.66× for the arm with limits.
 
+### GeForce RTX 3060
+
+We repeated the full comparison twice on one 12 GB RTX 3060 under Windows
+with Python 3.13, CuPy 14.3.0 and CUDA 12.9, including the STL recheck. The
+second pair ran auto first. Other programs used the host during both pairs.
+
+| Scenario | Reference | Auto | First pair | Second pair |
+| --- | ---: | ---: | ---: | ---: |
+| OC with projection | 65.29 s | 15.40 s | 4.24× | 4.14× |
+| MMA minimax arm | 18.10 s | 11.19 s | 1.62× | 1.59× |
+| Weighted sum | 16.45 s | 8.71 s | 1.89× | 1.71× |
+| Eight load directions | 8.08 s | 1.14 s | 7.08× | 6.04× |
+| Eight user constraints | 17.11 s | 3.29 s | 5.20× | 3.81× |
+| Displacement limits | 38.56 s | 22.57 s | 1.71× | 1.67× |
+| Three independent loads and mixed limits | 8.05 s | 2.76 s | 2.91× | 2.14× |
+| Tighter mixed limits | 12.94 s | 4.48 s | 2.89× | 2.37× |
+| Combined shape rules, standard CUDA on both sides | 5.27 s | 4.32 s | 1.22× | 0.80× |
+
+All 40 comparisons agreed on the masks, decisions, update counts and
+selected updates. Relative objective differences stayed below 2.3e-06.
+On the 15 cases that used fused CG the ratios were 1.10× to 7.08×.
+Auto chose the CPU for `oc`, `passive` and `stl`, and standard CUDA for
+`shape`. Only `projection` used the K-cycle. The device name also matches
+the RTX 3060 Ti and laptop variants. They have not run this comparison.
+
 ### Repeating the disconnected control
 
 The timing table above predates a repeatability fix. In a later comparison
