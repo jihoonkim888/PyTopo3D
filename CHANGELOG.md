@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Auto and `acceleration="cuda"` now use fused CG, the K-cycle and graphs on
+  the RTX 3060, as they do on the RTX 4090 and RTX PRO 6000. The device
+  name also matches the RTX 3060 Ti and laptop variants, which are not
+  measured. See the [measurements](docs/verification/acceleration.md#geforce-rtx-3060).
+
 ## [0.9.0] - 2026-12-29
 
 ### Migration

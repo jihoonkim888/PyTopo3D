@@ -86,8 +86,9 @@ def _device_name(runtime, index):
 
 
 def _benchmarked(runtime, devices):
-    return all(_device_name(runtime, i).startswith(("NVIDIA GeForce RTX 4090", "NVIDIA RTX PRO 6000"))
-               for i in devices)
+    return all(_device_name(runtime, i).startswith((
+        "NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 4090", "NVIDIA RTX PRO 6000",
+    )) for i in devices)
 
 
 def _automatic(shape, loads, limits, oc):

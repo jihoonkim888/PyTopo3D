@@ -49,7 +49,7 @@ required device or graph support is missing.
   starting Python on shared systems. With several unassigned GPUs, or
   inside Slurm without a visible assignment, auto stays on CPU. Explicit
   distribution of MMA cases across devices remains available.
-- On the tested RTX 4090 and RTX PRO 6000 families the matrix-free policy
+- On the tested RTX 4090 and RTX PRO 6000 families and the RTX 3060 the matrix-free policy
   uses fused CG for MMA and a K-cycle for OC with at least 4,096 cells and
   two cells along each axis. Combined symmetry, extrusion and minimum
   thickness stay on standard CUDA. Other GPU models use standard CUDA.

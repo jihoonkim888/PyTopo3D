@@ -113,6 +113,16 @@ def test_auto_solver_coverage_and_overrides(runtime):
     assert plan.device == "cuda" and not plan.graph and not plan.reuse
 
 
+@pytest.mark.parametrize("name", [
+    b"NVIDIA GeForce RTX 3060", b"NVIDIA GeForce RTX 4090", b"NVIDIA RTX PRO 6000 Blackwell",
+])
+def test_measured_devices_use_the_accelerated_solvers(runtime, name):
+    runtime.getDeviceProperties = lambda i: dict(name=name)
+    plan = choose()
+    assert plan.device == "cuda" and plan.method == "fused_cg" and plan.graph
+    assert choose(oc=True, shape=(16, 16, 16)).method == "kcycle"
+
+
 @pytest.mark.parametrize("retries, accepted", [(0, 0), (0, 1), (1, 1), (1, 0)])
 def test_initial_fused_trial_counts_all_workers_and_pins_replay(runtime, monkeypatch, retries, accepted):
     from pytopo3d.core._cuda_cases import CudaResponses
